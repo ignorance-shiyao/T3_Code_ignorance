@@ -7,6 +7,7 @@ import {
   formatUsd,
 } from "@t3tools/shared/usageFormat";
 import type { DailyTotals, HourlyTotals, ModelTotals } from "@t3tools/shared/usageMerge";
+import type { EnvironmentUsageStatus } from "../../state/usage";
 import { T, useGT, useLocale } from "gt-react";
 import { useState } from "react";
 
@@ -233,11 +234,48 @@ function DualAreaChart({
   );
 }
 
+export interface PeriodExtras {
+  readonly cacheSavingsUsd: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly records: number;
+}
+
+export type PeriodExtrasMap = ReadonlyMap<string, PeriodExtras>;
+
+/** Per-day or per-hour fields the merged totals no longer carry, summed from the raw buckets. */
+export function collectPeriodExtras(
+  environments: readonly EnvironmentUsageStatus[],
+  resolution: "day" | "hour",
+): PeriodExtrasMap {
+  const byPeriod = new Map<string, PeriodExtras>();
+  for (const environment of environments) {
+    for (const bucket of environment.summary?.buckets ?? []) {
+      const key = resolution === "hour" ? bucket.hourStart : bucket.day;
+      if (key === undefined) continue;
+      const previous = byPeriod.get(key);
+      const { totals } = bucket;
+      byPeriod.set(key, {
+        cacheSavingsUsd: (previous?.cacheSavingsUsd ?? 0) + bucket.cacheSavingsUsd,
+        inputTokens:
+          (previous?.inputTokens ?? 0) +
+          totals.uncachedInputTokens +
+          totals.cachedInputTokens +
+          totals.cacheCreationTokens,
+        outputTokens: (previous?.outputTokens ?? 0) + totals.outputTokens,
+        records: (previous?.records ?? 0) + bucket.records,
+      });
+    }
+  }
+  return byPeriod;
+}
+
 export function UsageCacheTrendChart({
   days,
   daily,
   hours,
   hourly,
+  extras,
   resolution,
   timeZone,
   hour12,
@@ -246,6 +284,7 @@ export function UsageCacheTrendChart({
   readonly daily: readonly DailyTotals[];
   readonly hours: readonly string[];
   readonly hourly: readonly HourlyTotals[];
+  readonly extras: PeriodExtrasMap;
   readonly resolution: "day" | "hour";
   readonly timeZone: string;
   readonly hour12: boolean;
@@ -262,7 +301,7 @@ export function UsageCacheTrendChart({
   const points: SeriesPoint[] = periods.map((period) => {
     const entry = byPeriod.get(period);
     const actual = entry?.costUsd ?? 0;
-    const withoutCache = actual + (entry?.cacheSavingsUsd ?? 0);
+    const withoutCache = actual + (extras.get(period)?.cacheSavingsUsd ?? 0);
     return {
       key: period,
       label:
@@ -290,17 +329,15 @@ export function UsageCacheTrendChart({
 
 export function UsageInputOutputChart({
   days,
-  daily,
   hours,
-  hourly,
+  extras,
   resolution,
   timeZone,
   hour12,
 }: {
   readonly days: readonly string[];
-  readonly daily: readonly DailyTotals[];
   readonly hours: readonly string[];
-  readonly hourly: readonly HourlyTotals[];
+  readonly extras: PeriodExtrasMap;
   readonly resolution: "day" | "hour";
   readonly timeZone: string;
   readonly hour12: boolean;
@@ -308,22 +345,15 @@ export function UsageInputOutputChart({
   const gt = useGT();
   const locale = useLocale();
   const periods = resolution === "hour" ? hours : days;
-  const byPeriod = new Map<string, DailyTotals | HourlyTotals>(
-    resolution === "hour"
-      ? hourly.map((entry) => [entry.hourStart, entry])
-      : daily.map((entry) => [entry.day, entry]),
-  );
-
   const points: SeriesPoint[] = periods.map((period) => {
-    const entry = byPeriod.get(period);
     return {
       key: period,
       label:
         resolution === "hour"
           ? formatHourShort(period, timeZone, hour12, locale)
           : formatDayShort(period, locale),
-      a: entry?.inputTokens ?? 0,
-      b: entry?.outputTokens ?? 0,
+      a: extras.get(period)?.inputTokens ?? 0,
+      b: extras.get(period)?.outputTokens ?? 0,
     };
   });
 
@@ -451,7 +481,9 @@ export function UsageActivityHeatmap({
   daily,
   activeDays,
   metric,
+  extras,
 }: {
+  readonly extras: PeriodExtrasMap;
   readonly days: readonly string[];
   readonly daily: readonly DailyTotals[];
   readonly activeDays?: ReadonlySet<string>;
@@ -467,7 +499,7 @@ export function UsageActivityHeatmap({
     const entry = byPeriod.get(period);
     const costUsd = entry?.costUsd ?? 0;
     const totalTokens = entry?.totalTokens ?? 0;
-    const records = entry?.records ?? 0;
+    const records = extras.get(period)?.records ?? 0;
     return {
       key: period,
       label: formatDayShort(period, locale),

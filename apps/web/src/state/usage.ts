@@ -148,7 +148,7 @@ function sameSet<T>(a: ReadonlySet<T> | null, b: ReadonlySet<T> | null): boolean
   return true;
 }
 
-function withoutProviders(
+export function withoutProviders(
   environments: readonly EnvironmentUsageStatus[],
   hiddenProviders: ReadonlySet<UsageProviderKind>,
 ): readonly EnvironmentUsageStatus[] {

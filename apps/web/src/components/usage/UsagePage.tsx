@@ -57,7 +57,7 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import { useUsage, withoutProviders, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   enumerateDays,
@@ -101,6 +101,8 @@ import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import {
+  collectPeriodExtras,
+  type PeriodExtrasMap,
   UsageActivityHeatmap,
   UsageCacheTrendChart,
   UsageInputOutputChart,
@@ -293,11 +295,11 @@ export function UsagePage() {
   } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
   const [heatmap180dWindow] = useState(() => makeWindow(180, undefined, "day"));
   const heatmapQueryWindow = windowDays >= 180 ? window : heatmap180dWindow;
-  const { merged: heatmapAnsweredUsage, shown: heatmapShown } = useUsage(
-    heatmapQueryWindow,
-    selectedEnvironmentIds,
-    hiddenProviders,
-  );
+  const {
+    merged: heatmapAnsweredUsage,
+    shown: heatmapShown,
+    selectedEnvironments: heatmapSelectedEnvironments,
+  } = useUsage(heatmapQueryWindow, selectedEnvironmentIds, hiddenProviders);
   const heatmapMerged =
     windowDays >= 180
       ? (shown?.merged ?? answeredUsage)
@@ -308,6 +310,25 @@ export function UsagePage() {
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
+  const periodExtras = collectPeriodExtras(
+    withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+    shownHourly ? "hour" : "day",
+  );
+  const heatmapExtras =
+    windowDays >= 180
+      ? shownHourly
+        ? collectPeriodExtras(
+            withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+            "day",
+          )
+        : periodExtras
+      : collectPeriodExtras(
+          withoutProviders(
+            heatmapShown?.environments ?? heatmapSelectedEnvironments,
+            hiddenProviders,
+          ),
+          "day",
+        );
   const refreshingUsage = isRefreshing && !showingLimits;
   const showingKept = shown !== null && shown.window !== window;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -764,6 +785,8 @@ export function UsagePage() {
                 days={days}
                 heatmapDays={heatmapDays}
                 heatmapDaily={heatmapMerged.daily}
+                periodExtras={periodExtras}
+                heatmapExtras={heatmapExtras}
                 hours={hours}
                 showingKept={showingKept}
                 metric={metric === "tokens" ? "tokens" : "cost"}
@@ -814,6 +837,8 @@ function UsageOverview({
   days,
   heatmapDays,
   heatmapDaily,
+  periodExtras,
+  heatmapExtras,
   hours,
   showingKept,
   metric,
@@ -829,6 +854,8 @@ function UsageOverview({
   readonly days: readonly string[];
   readonly heatmapDays: readonly string[];
   readonly heatmapDaily: MergedUsage["daily"];
+  readonly periodExtras: PeriodExtrasMap;
+  readonly heatmapExtras: PeriodExtrasMap;
   readonly hours: readonly string[];
   readonly showingKept: boolean;
   readonly metric: "tokens" | "cost";
@@ -1212,6 +1239,7 @@ function UsageOverview({
                   daily={merged.daily}
                   hours={hours}
                   hourly={merged.hourly}
+                  extras={periodExtras}
                   resolution={shownHourly ? "hour" : "day"}
                   timeZone={shownWindow.timeZone}
                   hour12={hour12}
@@ -1223,9 +1251,8 @@ function UsageOverview({
           <section className="flex min-w-0 flex-col justify-between rounded-xl border border-border/55 bg-card/60 p-4">
             <UsageInputOutputChart
               days={days}
-              daily={merged.daily}
               hours={hours}
-              hourly={merged.hourly}
+              extras={periodExtras}
               resolution={shownHourly ? "hour" : "day"}
               timeZone={shownWindow.timeZone}
               hour12={hour12}
@@ -1247,6 +1274,7 @@ function UsageOverview({
             <UsageActivityHeatmap
               days={heatmapDays}
               daily={heatmapDaily}
+              extras={heatmapExtras}
               activeDays={new Set(days)}
               metric={metric}
             />
