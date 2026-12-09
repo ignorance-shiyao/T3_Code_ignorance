@@ -1,4 +1,4 @@
-From cf8675d7ba4197170b5c58614a434172e9ad0f33 Mon Sep 17 00:00:00 2001
+From dc21a05447cd5a92913440e6a9d3e1a3c78da375 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:43:33 +0800
 Subject: [PATCH 11/15] feat(web): approval and input status icons nudge to
@@ -11,7 +11,7 @@ Threads waiting on the user looked as static as finished ones. Their icon now po
  2 files changed, 19 insertions(+)
 
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 04265b4150..5e576f7160 100644
+index 64c24746b5..08b8ee00bf 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -675,6 +675,8 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className:
@@ -24,7 +24,7 @@ index 04265b4150..5e576f7160 100644
        )}
      />
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 7dbbbdeee7..ffad5cff64 100644
+index 54fc631d47..5d7dbe5329 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -241,6 +241,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
@@ -35,7 +35,7 @@ index 7dbbbdeee7..ffad5cff64 100644
    /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
       The row alternates two identical keyframes so each stash restarts it without a remount. */
    --animate-stash-pulse-row: stash-pulse-row 1400ms;
-@@ -350,6 +351,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -349,6 +350,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
        color: var(--color-primary);
      }
    }

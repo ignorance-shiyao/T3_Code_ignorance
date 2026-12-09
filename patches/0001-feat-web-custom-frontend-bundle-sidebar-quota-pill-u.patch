@@ -1,4 +1,4 @@
-From 1d12ba1d65441e14603d3e8706e4a511cf13d04d Mon Sep 17 00:00:00 2001
+From 15d7de68bc19bc1106ab7253985c645ece32492f Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 10:14:46 +0800
 Subject: [PATCH 01/15] feat(web): custom frontend bundle (sidebar quota pill,
@@ -72,10 +72,10 @@ Subject: [PATCH 01/15] feat(web): custom frontend bundle (sidebar quota pill,
  create mode 100644 apps/web/src/routes/_chat.agent-board.tsx
 
 diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
-index 683076299e..e84224cb2b 100644
+index d8a570e9e5..09d37e0610 100644
 --- a/apps/web/src/components/CommandPalette.tsx
 +++ b/apps/web/src/components/CommandPalette.tsx
-@@ -82,6 +82,7 @@ import {
+@@ -83,6 +83,7 @@ import {
    MonitorIcon,
    PinIcon,
    PinOffIcon,
@@ -83,7 +83,7 @@ index 683076299e..e84224cb2b 100644
    PlugIcon,
    SquarePenIcon,
    TextSearchIcon,
-@@ -1901,6 +1902,17 @@ function OpenCommandPaletteDialog(props: {
+@@ -1934,6 +1935,17 @@ function OpenCommandPaletteDialog(props: {
      });
    }
  
@@ -10565,11 +10565,11 @@ index 1aeaefc43d..cb3b47da9e 100644
  });
  export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
 diff --git a/apps/web/src/hooks/useCopyToClipboard.ts b/apps/web/src/hooks/useCopyToClipboard.ts
-index c12fe7b1ac..8b642f012e 100644
+index 1265fc68a2..ae6592f644 100644
 --- a/apps/web/src/hooks/useCopyToClipboard.ts
 +++ b/apps/web/src/hooks/useCopyToClipboard.ts
-@@ -212,6 +212,7 @@ export async function writeTextToClipboard(
-     await navigator.clipboard.writeText(value);
+@@ -213,6 +213,7 @@ export async function writeTextToClipboard(
+     await focusedClipboard().writeText(value);
      return true;
    } catch (cause) {
 +    if (writeTextWithExecCommand(value, extraFlavors, options?.requireHtml)) return true;
@@ -10577,7 +10577,7 @@ index c12fe7b1ac..8b642f012e 100644
    }
  }
 diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
-index ccbacd50aa..ea445b8920 100644
+index 0724713ea4..32510d654c 100644
 --- a/apps/web/src/i18n/translations/de.json
 +++ b/apps/web/src/i18n/translations/de.json
 @@ -6747,6 +6747,7 @@
@@ -10638,7 +10638,7 @@ index ccbacd50aa..ea445b8920 100644
    "6299380f954608f7": "Diese Umgebung ist nicht erreichbar. Versuche es erneut.",
    "697606d455431465": "Dieser Anmeldelink ist unvollständig",
    "f3232d0fa98c4014": "Schließe diese Seite und starte die Anmeldung erneut über deinen Agenten.",
-@@ -9852,7 +9896,6 @@
+@@ -9854,7 +9898,6 @@
    "e8077c880effb48e": "Klicken, um das Konto auszublenden",
    "6df4c22a9ae17336": "Nutzung verwalten",
    "afdcf9a76edcdcff": [["additions"], " Hinzufügungen, ", ["deletions"], " Löschungen"],
@@ -10646,7 +10646,7 @@ index ccbacd50aa..ea445b8920 100644
    "348af08b0abfeedd": "Projekt hinzufügen",
    "1bbfd30a652f7e0f": "oder ohne Projekt starten",
    "f003a9f95602d5f5": [
-@@ -10570,6 +10613,32 @@
+@@ -10574,6 +10617,32 @@
    "0e88ab9f5175886c": [["item"], " bei ", ["target"], " abgelegt."],
    "01c4c228140e4c4d": [["name"], " verschieben"],
    "3ed9c97f8d57c3ee": "Thread-Details",
@@ -10679,7 +10679,7 @@ index ccbacd50aa..ea445b8920 100644
    "43c5fbd02c6f330a": "Weniger anzeigen",
    "28d123ab4d64cf98": [
      {
-@@ -10797,7 +10866,6 @@
+@@ -10801,7 +10870,6 @@
    "4dd4656ecbf1e048": "Einrichten",
    "f70dcd91536eb023": "Kontextfenster",
    "000eb0d8ff801e9b": "Kontext",
@@ -10687,7 +10687,7 @@ index ccbacd50aa..ea445b8920 100644
    "dd447f5d45485234": [["usedTokens"], " Tokens genutzt"],
    "a082cfba804653ff": ["Kontext: ", ["used"], " % genutzt"],
    "c881c77ced4aa81e": ["Kontext: ", ["usedTokens"], " Tokens genutzt"],
-@@ -11299,7 +11367,6 @@
+@@ -11303,7 +11371,6 @@
    "9b71ef8d48c55e91": "Mikrofon",
    "b526890a6850ee95": "Mikrofone aktualisieren",
    "9ed5508f0bc1e2fa": "Andere Modelle",
@@ -10695,7 +10695,7 @@ index ccbacd50aa..ea445b8920 100644
    "a749074814609067": "Modell herunterladen",
    "49ded0dd78951482": "Download erfordert einen Admin",
    "efd1be7cc04dd85d": [
-@@ -15401,7 +15468,6 @@
+@@ -15405,7 +15472,6 @@
    "982b7558f3bba684": "Älteste angezeigt",
    "570cc7f3230efa0a": "Größte angezeigt",
    "6e494a3d9c29d14a": "Kleinste angezeigt",
@@ -10703,7 +10703,7 @@ index ccbacd50aa..ea445b8920 100644
    "4fc09b0b8e318d50": ["Konflikte mit ", ["baseBranch"]],
    "d967b0104ee266d8": "Hat Konflikte",
    "00fa39796ba143d1": "Läuft",
-@@ -16820,7 +16886,6 @@
+@@ -16824,7 +16890,6 @@
    "d04a21c084ed59ec": "Neueste Fehler",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "Ursache",
@@ -10711,7 +10711,7 @@ index ccbacd50aa..ea445b8920 100644
    "1be55b1db636492b": "Beendet",
    "f8d774cd63910456": "Fehler werden geladen...",
    "e16e6c3287976323": "Keine fehlgeschlagenen Spans gefunden.",
-@@ -17873,7 +17938,6 @@
+@@ -17877,7 +17942,6 @@
    "ac497701853768ee": [["provider"], " ist ausgeschaltet."],
    "200ff55eaf23c2f1": [["provider"], " ist nicht verfügbar."],
    "97c143e17621f8a1": "Standardmodell nicht gespeichert",
@@ -10719,7 +10719,7 @@ index ccbacd50aa..ea445b8920 100644
    "3ff3dc70aa94787d": "Modell für neue Threads in diesem Projekt.",
    "d7aedaf2fd73c419": "Standardmodell für neue Threads, automatisch ausgewählt. Projekte können es überschreiben.",
    "da6b32170d640ab8": "Standardmodell für neue Threads. Projekte können es überschreiben.",
-@@ -18742,7 +18806,6 @@
+@@ -18746,7 +18810,6 @@
    "cab08d42617e77cc": "Gib den Pfad des Checkouts ein, in dem die Aufgabe laufen soll.",
    "e9cb2528597b7ea5": "Geplante Aufgabe konnte nicht gespeichert werden",
    "9c285087ff3b7120": "Aufgabe bearbeiten",
@@ -10727,7 +10727,7 @@ index ccbacd50aa..ea445b8920 100644
    "54a91ff60df73f67": "Läuft auf",
    "38a217dd7e45602f": "Umgebung nicht verfügbar",
    "7fb7c49543b38696": "z. B. Nach Sentry-Issues suchen",
-@@ -18792,7 +18855,6 @@
+@@ -18796,7 +18859,6 @@
        }
      ]
    ],
@@ -10735,7 +10735,7 @@ index ccbacd50aa..ea445b8920 100644
    "732147fca729ea83": "Aufgabe erstellen",
    "5baf27d764acc26d": "Nur ausführen, wenn alle Filter zutreffen. Andere Anfragen werden als gefiltert protokolliert. Trenne „ist eines von“-Werte mit Kommas; ein Wert darf kein Komma enthalten.",
    "1abe7fdace9bed26": "Filter hinzufügen",
-@@ -20883,7 +20945,6 @@
+@@ -20885,7 +20947,6 @@
    "4aff6a945816a99f": "Namen und Begriffe in deiner Schreibweise, auf diesem Gerät gespeichert.",
    "745975a3581da25c": "Transkripte bereinigen",
    "5d9225bd1bc83965": "Standardmäßig aus. Sendet das Transkript und angrenzenden Entwurfstext, nie Audio, an das Bereinigungsmodell.",
@@ -10743,7 +10743,7 @@ index ccbacd50aa..ea445b8920 100644
    "ce53e96e7b145637": "Deine eigenen Anweisungen für die Bereinigung.",
    "0c21176a74dca79a": "Zeichensetzung, Zahlen, Listen und gesprochene Korrekturen beheben.",
    "4ce02140c8e4c830": "Bereinigungsanweisungen",
-@@ -22041,7 +22102,6 @@
+@@ -22042,7 +22103,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], " % des Kontingents"],
    "1d276746d73a51bd": "Reset-Guthaben wird verwendet…",
    "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % übrig"],
@@ -10752,7 +10752,7 @@ index ccbacd50aa..ea445b8920 100644
    "809a44f7d19a7a67": "Nutzung verwalten",
    "a00e74aaa421c524": "übrig",
 diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
-index 57ed2db2ae..c47a3bd40f 100644
+index f1e68d5af2..1be3d4b62e 100644
 --- a/apps/web/src/i18n/translations/en.json
 +++ b/apps/web/src/i18n/translations/en.json
 @@ -6544,6 +6544,7 @@
@@ -10813,7 +10813,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "6299380f954608f7": "Could not reach this environment. Try again.",
    "697606d455431465": "This sign-in link is incomplete",
    "f3232d0fa98c4014": "Close this page and start the sign-in again from your agent.",
-@@ -9602,7 +9646,6 @@
+@@ -9604,7 +9648,6 @@
    "e8077c880effb48e": "Click to hide account",
    "6df4c22a9ae17336": "Manage usage",
    "afdcf9a76edcdcff": [["additions"], " additions, ", ["deletions"], " deletions"],
@@ -10821,7 +10821,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "348af08b0abfeedd": "Add a project",
    "1bbfd30a652f7e0f": "or start without a project",
    "f003a9f95602d5f5": [
-@@ -10301,6 +10344,32 @@
+@@ -10305,6 +10348,32 @@
    "0e88ab9f5175886c": ["Dropped ", ["item"], " at ", ["target"], "."],
    "01c4c228140e4c4d": ["Move ", ["name"]],
    "3ed9c97f8d57c3ee": "Thread details",
@@ -10854,7 +10854,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "43c5fbd02c6f330a": "Show less",
    "28d123ab4d64cf98": [
      "Show ",
-@@ -10505,7 +10574,6 @@
+@@ -10509,7 +10578,6 @@
    "4dd4656ecbf1e048": "Set up",
    "f70dcd91536eb023": "Context window",
    "000eb0d8ff801e9b": "Context",
@@ -10862,7 +10862,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "dd447f5d45485234": [["usedTokens"], " tokens used"],
    "a082cfba804653ff": ["Context: ", ["used"], "% used"],
    "c881c77ced4aa81e": ["Context: ", ["usedTokens"], " tokens used"],
-@@ -11003,7 +11071,6 @@
+@@ -11007,7 +11075,6 @@
    "9b71ef8d48c55e91": "Microphone",
    "b526890a6850ee95": "Refresh microphones",
    "9ed5508f0bc1e2fa": "Other models",
@@ -10870,7 +10870,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "a749074814609067": "Download model",
    "49ded0dd78951482": "Needs an admin to download",
    "efd1be7cc04dd85d": [
-@@ -15145,7 +15212,6 @@
+@@ -15149,7 +15216,6 @@
    "982b7558f3bba684": "Oldest shown",
    "570cc7f3230efa0a": "Largest shown",
    "6e494a3d9c29d14a": "Smallest shown",
@@ -10878,7 +10878,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "4fc09b0b8e318d50": ["Conflicts with ", ["baseBranch"]],
    "d967b0104ee266d8": "Has conflicts",
    "00fa39796ba143d1": "Running",
-@@ -16542,7 +16608,6 @@
+@@ -16546,7 +16612,6 @@
    "d04a21c084ed59ec": "Latest Failures",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "Cause",
@@ -10886,7 +10886,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "1be55b1db636492b": "Ended",
    "f8d774cd63910456": "Loading failures...",
    "e16e6c3287976323": "No failed spans found.",
-@@ -17578,7 +17643,6 @@
+@@ -17582,7 +17647,6 @@
    "ac497701853768ee": [["provider"], " is turned off."],
    "200ff55eaf23c2f1": [["provider"], " is unavailable."],
    "97c143e17621f8a1": "Default model not saved",
@@ -10894,7 +10894,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "3ff3dc70aa94787d": "Model for new threads in this project.",
    "d7aedaf2fd73c419": "Default model for new threads, selected automatically. Projects can override it.",
    "da6b32170d640ab8": "Default model for new threads. Projects can override it.",
-@@ -18456,7 +18520,6 @@
+@@ -18460,7 +18524,6 @@
    "cab08d42617e77cc": "Enter the path of the checkout to run in.",
    "e9cb2528597b7ea5": "Could not save scheduled task",
    "9c285087ff3b7120": "Edit task",
@@ -10902,7 +10902,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "54a91ff60df73f67": "Runs on",
    "38a217dd7e45602f": "Unavailable environment",
    "7fb7c49543b38696": "e.g. Check for Sentry issues",
-@@ -18506,7 +18569,6 @@
+@@ -18510,7 +18573,6 @@
        }
      ]
    ],
@@ -10910,7 +10910,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "732147fca729ea83": "Create task",
    "5baf27d764acc26d": "Run only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.",
    "1abe7fdace9bed26": "Add filter",
-@@ -20556,7 +20618,6 @@
+@@ -20558,7 +20620,6 @@
    "4aff6a945816a99f": "Names and terms to spell your way, saved on this device.",
    "745975a3581da25c": "Clean up transcripts",
    "5d9225bd1bc83965": "Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.",
@@ -10918,7 +10918,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "ce53e96e7b145637": "Your own instructions for cleanup.",
    "0c21176a74dca79a": "Fix punctuation, numbers, lists, and spoken corrections.",
    "4ce02140c8e4c830": "Cleanup instructions",
-@@ -21680,7 +21741,6 @@
+@@ -21681,7 +21742,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], "% of pool"],
    "1d276746d73a51bd": "Using reset credit…",
    "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% left"],
@@ -10927,7 +10927,7 @@ index 57ed2db2ae..c47a3bd40f 100644
    "809a44f7d19a7a67": "Manage usage",
    "a00e74aaa421c524": "left",
 diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
-index 03e641a5ff..a8a15a6d1b 100644
+index 0fc60245eb..1406538de8 100644
 --- a/apps/web/src/i18n/translations/es.json
 +++ b/apps/web/src/i18n/translations/es.json
 @@ -6673,6 +6673,7 @@
@@ -10988,7 +10988,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "6299380f954608f7": "No se pudo acceder a este entorno. Vuelve a intentarlo.",
    "697606d455431465": "Este enlace de inicio de sesión está incompleto",
    "f3232d0fa98c4014": "Cierra esta página y vuelve a iniciar sesión desde tu agente.",
-@@ -9757,7 +9801,6 @@
+@@ -9759,7 +9803,6 @@
    "e8077c880effb48e": "Clic para ocultar la cuenta",
    "6df4c22a9ae17336": "Gestionar uso",
    "afdcf9a76edcdcff": [["additions"], " adiciones, ", ["deletions"], " eliminaciones"],
@@ -10996,7 +10996,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "348af08b0abfeedd": "Añade un proyecto",
    "1bbfd30a652f7e0f": "o empieza sin proyecto",
    "f003a9f95602d5f5": [
-@@ -10458,6 +10501,32 @@
+@@ -10462,6 +10505,32 @@
    "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
    "01c4c228140e4c4d": ["Mover ", ["name"]],
    "3ed9c97f8d57c3ee": "Detalles del hilo",
@@ -11029,7 +11029,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "43c5fbd02c6f330a": "Mostrar menos",
    "28d123ab4d64cf98": [
      "Mostrar ",
-@@ -10662,7 +10731,6 @@
+@@ -10666,7 +10735,6 @@
    "4dd4656ecbf1e048": "Configurar",
    "f70dcd91536eb023": "Ventana de contexto",
    "000eb0d8ff801e9b": "Contexto",
@@ -11037,7 +11037,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "dd447f5d45485234": [["usedTokens"], " tokens usados"],
    "a082cfba804653ff": ["Contexto: ", ["used"], " % usado"],
    "c881c77ced4aa81e": ["Contexto: ", ["usedTokens"], " tokens usados"],
-@@ -11164,7 +11232,6 @@
+@@ -11168,7 +11236,6 @@
    "9b71ef8d48c55e91": "Micrófono",
    "b526890a6850ee95": "Actualizar micrófonos",
    "9ed5508f0bc1e2fa": "Otros modelos",
@@ -11045,7 +11045,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "a749074814609067": "Descargar modelo",
    "49ded0dd78951482": "Necesita un administrador para descargarlo",
    "efd1be7cc04dd85d": [
-@@ -15334,7 +15401,6 @@
+@@ -15338,7 +15405,6 @@
    "982b7558f3bba684": "Más antiguas",
    "570cc7f3230efa0a": "Más grandes",
    "6e494a3d9c29d14a": "Más pequeñas",
@@ -11053,7 +11053,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "4fc09b0b8e318d50": ["Conflictos con ", ["baseBranch"]],
    "d967b0104ee266d8": "Tiene conflictos",
    "00fa39796ba143d1": "En curso",
-@@ -16735,7 +16801,6 @@
+@@ -16739,7 +16805,6 @@
    "d04a21c084ed59ec": "Últimos fallos",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "Causa",
@@ -11061,7 +11061,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "1be55b1db636492b": "Finalizado",
    "f8d774cd63910456": "Cargando fallos...",
    "e16e6c3287976323": "No se encontraron spans fallidos.",
-@@ -17790,7 +17855,6 @@
+@@ -17794,7 +17859,6 @@
    "ac497701853768ee": [["provider"], " está desactivado."],
    "200ff55eaf23c2f1": [["provider"], " no está disponible."],
    "97c143e17621f8a1": "No se guardó el modelo predeterminado",
@@ -11069,7 +11069,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "3ff3dc70aa94787d": "Modelo para los nuevos hilos de este proyecto.",
    "d7aedaf2fd73c419": "Modelo predeterminado para los nuevos hilos, seleccionado automáticamente. Los proyectos pueden anularlo.",
    "da6b32170d640ab8": "Modelo predeterminado para los nuevos hilos. Los proyectos pueden anularlo.",
-@@ -18676,7 +18740,6 @@
+@@ -18680,7 +18744,6 @@
    "cab08d42617e77cc": "Introduce la ruta del checkout donde ejecutar.",
    "e9cb2528597b7ea5": "No se pudo guardar la tarea programada",
    "9c285087ff3b7120": "Editar tarea",
@@ -11077,7 +11077,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "54a91ff60df73f67": "Se ejecuta en",
    "38a217dd7e45602f": "Entorno no disponible",
    "7fb7c49543b38696": "p. ej., Revisar incidencias de Sentry",
-@@ -18726,7 +18789,6 @@
+@@ -18730,7 +18793,6 @@
        }
      ]
    ],
@@ -11085,7 +11085,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "732147fca729ea83": "Crear tarea",
    "5baf27d764acc26d": "Se ejecuta solo cuando coinciden todos los filtros. Las demás solicitudes se registran como filtradas. Separa los valores de «es uno de» con comas; un valor no puede contener una coma.",
    "1abe7fdace9bed26": "Añadir filtro",
-@@ -20796,7 +20858,6 @@
+@@ -20798,7 +20860,6 @@
    "4aff6a945816a99f": "Nombres y términos que se escriben a tu manera, guardados en este dispositivo.",
    "745975a3581da25c": "Limpiar transcripciones",
    "5d9225bd1bc83965": "Desactivado por defecto. Envía la transcripción y el texto cercano del borrador, nunca el audio, al modelo de limpieza.",
@@ -11093,7 +11093,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "ce53e96e7b145637": "Tus propias instrucciones para la limpieza.",
    "0c21176a74dca79a": "Corrige la puntuación, los números, las listas y las correcciones habladas.",
    "4ce02140c8e4c830": "Instrucciones de limpieza",
-@@ -21953,7 +22014,6 @@
+@@ -21954,7 +22015,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], "% del total"],
    "1d276746d73a51bd": "Usando el crédito de restablecimiento…",
    "06ec0d8964fa64d8": [["name"], ": queda un ", ["remaining"], "%"],
@@ -11102,7 +11102,7 @@ index 03e641a5ff..a8a15a6d1b 100644
    "809a44f7d19a7a67": "Gestionar uso",
    "a00e74aaa421c524": "restante",
 diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
-index 709df5c93b..1a211f300f 100644
+index b5450f1564..39d762c2fe 100644
 --- a/apps/web/src/i18n/translations/fr.json
 +++ b/apps/web/src/i18n/translations/fr.json
 @@ -6721,6 +6721,7 @@
@@ -11163,7 +11163,7 @@ index 709df5c93b..1a211f300f 100644
    "6299380f954608f7": "Impossible de joindre cet environnement. Réessayez.",
    "697606d455431465": "Ce lien de connexion est incomplet",
    "f3232d0fa98c4014": "Fermez cette page et relancez la connexion depuis votre agent.",
-@@ -9827,7 +9871,6 @@
+@@ -9829,7 +9873,6 @@
    "e8077c880effb48e": "Cliquez pour masquer le compte",
    "6df4c22a9ae17336": "Gérer l’utilisation",
    "afdcf9a76edcdcff": [["additions"], " ajouts, ", ["deletions"], " suppressions"],
@@ -11171,7 +11171,7 @@ index 709df5c93b..1a211f300f 100644
    "348af08b0abfeedd": "Ajouter un projet",
    "1bbfd30a652f7e0f": "ou commencer sans projet",
    "f003a9f95602d5f5": [
-@@ -10535,6 +10578,32 @@
+@@ -10539,6 +10582,32 @@
    "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
    "01c4c228140e4c4d": ["Déplacer ", ["name"]],
    "3ed9c97f8d57c3ee": "Détails du fil",
@@ -11204,7 +11204,7 @@ index 709df5c93b..1a211f300f 100644
    "43c5fbd02c6f330a": "Afficher moins",
    "28d123ab4d64cf98": [
      "Afficher ",
-@@ -10739,7 +10808,6 @@
+@@ -10743,7 +10812,6 @@
    "4dd4656ecbf1e048": "Configurer",
    "f70dcd91536eb023": "Fenêtre de contexte",
    "000eb0d8ff801e9b": "Contexte",
@@ -11212,7 +11212,7 @@ index 709df5c93b..1a211f300f 100644
    "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
    "a082cfba804653ff": ["Contexte : ", ["used"], " % utilisé"],
    "c881c77ced4aa81e": ["Contexte : ", ["usedTokens"], " tokens utilisés"],
-@@ -11241,7 +11309,6 @@
+@@ -11245,7 +11313,6 @@
    "9b71ef8d48c55e91": "Micro",
    "b526890a6850ee95": "Actualiser les microphones",
    "9ed5508f0bc1e2fa": "Autres modèles",
@@ -11220,7 +11220,7 @@ index 709df5c93b..1a211f300f 100644
    "a749074814609067": "Télécharger le modèle",
    "49ded0dd78951482": "Téléchargement réservé à un administrateur",
    "efd1be7cc04dd85d": [
-@@ -15411,7 +15478,6 @@
+@@ -15415,7 +15482,6 @@
    "982b7558f3bba684": "Plus anciennes affichées",
    "570cc7f3230efa0a": "Plus grandes affichées",
    "6e494a3d9c29d14a": "Plus petites affichées",
@@ -11228,7 +11228,7 @@ index 709df5c93b..1a211f300f 100644
    "4fc09b0b8e318d50": ["En conflit avec ", ["baseBranch"]],
    "d967b0104ee266d8": "A des conflits",
    "00fa39796ba143d1": "En cours",
-@@ -16827,7 +16893,6 @@
+@@ -16831,7 +16897,6 @@
    "d04a21c084ed59ec": "Derniers échecs",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "Cause",
@@ -11236,7 +11236,7 @@ index 709df5c93b..1a211f300f 100644
    "1be55b1db636492b": "Fin",
    "f8d774cd63910456": "Chargement des échecs...",
    "e16e6c3287976323": "Aucun span en échec trouvé.",
-@@ -17880,7 +17945,6 @@
+@@ -17884,7 +17949,6 @@
    "ac497701853768ee": [["provider"], " est désactivé."],
    "200ff55eaf23c2f1": [["provider"], " n’est pas disponible."],
    "97c143e17621f8a1": "Modèle par défaut non enregistré",
@@ -11244,7 +11244,7 @@ index 709df5c93b..1a211f300f 100644
    "3ff3dc70aa94787d": "Modèle des nouveaux fils de ce projet.",
    "d7aedaf2fd73c419": "Modèle par défaut des nouveaux fils, sélectionné automatiquement. Les projets peuvent le remplacer.",
    "da6b32170d640ab8": "Modèle par défaut des nouveaux fils. Les projets peuvent le remplacer.",
-@@ -18776,7 +18840,6 @@
+@@ -18780,7 +18844,6 @@
    "cab08d42617e77cc": "Saisissez le chemin du checkout où exécuter la tâche.",
    "e9cb2528597b7ea5": "Impossible d’enregistrer la tâche planifiée",
    "9c285087ff3b7120": "Modifier la tâche",
@@ -11252,7 +11252,7 @@ index 709df5c93b..1a211f300f 100644
    "54a91ff60df73f67": "S’exécute sur",
    "38a217dd7e45602f": "Environnement indisponible",
    "7fb7c49543b38696": "ex. Vérifier les problèmes Sentry",
-@@ -18826,7 +18889,6 @@
+@@ -18830,7 +18893,6 @@
        }
      ]
    ],
@@ -11260,7 +11260,7 @@ index 709df5c93b..1a211f300f 100644
    "732147fca729ea83": "Créer la tâche",
    "5baf27d764acc26d": "N’exécute que si tous les filtres correspondent. Les autres requêtes sont journalisées comme filtrées. Séparez les valeurs « fait partie de » par des virgules ; une valeur ne peut pas contenir de virgule.",
    "1abe7fdace9bed26": "Ajouter un filtre",
-@@ -20922,7 +20984,6 @@
+@@ -20924,7 +20986,6 @@
    "4aff6a945816a99f": "Noms et termes à orthographier à votre façon, enregistrés sur cet appareil.",
    "745975a3581da25c": "Nettoyer les transcriptions",
    "5d9225bd1bc83965": "Désactivé par défaut. Envoie la transcription et le texte du brouillon voisin, jamais l’audio, au modèle de nettoyage.",
@@ -11268,7 +11268,7 @@ index 709df5c93b..1a211f300f 100644
    "ce53e96e7b145637": "Vos propres instructions de nettoyage.",
    "0c21176a74dca79a": "Corriger la ponctuation, les nombres, les listes et les corrections dictées.",
    "4ce02140c8e4c830": "Instructions de nettoyage",
-@@ -22068,7 +22129,6 @@
+@@ -22069,7 +22130,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], " % du quota"],
    "1d276746d73a51bd": "Utilisation du crédit de réinitialisation…",
    "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
@@ -11277,7 +11277,7 @@ index 709df5c93b..1a211f300f 100644
    "809a44f7d19a7a67": "Gérer l’utilisation",
    "a00e74aaa421c524": "restant",
 diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
-index de6a19333c..9c39e28ab2 100644
+index 95d1e184f1..808c7c0bf6 100644
 --- a/apps/web/src/i18n/translations/ja.json
 +++ b/apps/web/src/i18n/translations/ja.json
 @@ -6325,6 +6325,7 @@
@@ -11338,7 +11338,7 @@ index de6a19333c..9c39e28ab2 100644
    "6299380f954608f7": "この環境に接続できませんでした。もう一度お試しください。",
    "697606d455431465": "このサインインリンクは不完全です",
    "f3232d0fa98c4014": "このページを閉じて、エージェントからもう一度サインインを開始してください。",
-@@ -9264,7 +9308,6 @@
+@@ -9266,7 +9310,6 @@
    "e8077c880effb48e": "クリックしてアカウントを非表示",
    "6df4c22a9ae17336": "使用量を管理",
    "afdcf9a76edcdcff": [["additions"], " 行追加、", ["deletions"], " 行削除"],
@@ -11346,7 +11346,7 @@ index de6a19333c..9c39e28ab2 100644
    "348af08b0abfeedd": "プロジェクトを追加",
    "1bbfd30a652f7e0f": "またはプロジェクトなしで開始",
    "f003a9f95602d5f5": [
-@@ -9957,6 +10000,32 @@
+@@ -9961,6 +10004,32 @@
    "0e88ab9f5175886c": [["item"], " を ", ["target"], " に置きました。"],
    "01c4c228140e4c4d": [["name"], " を移動"],
    "3ed9c97f8d57c3ee": "スレッドの詳細",
@@ -11379,7 +11379,7 @@ index de6a19333c..9c39e28ab2 100644
    "43c5fbd02c6f330a": "表示を減らす",
    "28d123ab4d64cf98": [
      "さらに ",
-@@ -10174,7 +10243,6 @@
+@@ -10178,7 +10247,6 @@
    "4dd4656ecbf1e048": "設定する",
    "f70dcd91536eb023": "コンテキストウィンドウ",
    "000eb0d8ff801e9b": "コンテキスト",
@@ -11387,7 +11387,7 @@ index de6a19333c..9c39e28ab2 100644
    "dd447f5d45485234": [["usedTokens"], " トークン使用"],
    "a082cfba804653ff": ["コンテキスト: ", ["used"], "% 使用"],
    "c881c77ced4aa81e": ["コンテキスト: ", ["usedTokens"], " トークン使用"],
-@@ -10671,7 +10739,6 @@
+@@ -10675,7 +10743,6 @@
    "9b71ef8d48c55e91": "マイク",
    "b526890a6850ee95": "マイクを更新",
    "9ed5508f0bc1e2fa": "その他のモデル",
@@ -11395,7 +11395,7 @@ index de6a19333c..9c39e28ab2 100644
    "a749074814609067": "モデルをダウンロード",
    "49ded0dd78951482": "ダウンロードには管理者が必要です",
    "efd1be7cc04dd85d": [
-@@ -14576,7 +14643,6 @@
+@@ -14580,7 +14647,6 @@
    "982b7558f3bba684": "古い順",
    "570cc7f3230efa0a": "大きい順",
    "6e494a3d9c29d14a": "小さい順",
@@ -11403,7 +11403,7 @@ index de6a19333c..9c39e28ab2 100644
    "4fc09b0b8e318d50": [["baseBranch"], " と競合"],
    "d967b0104ee266d8": "競合あり",
    "00fa39796ba143d1": "実行中",
-@@ -15915,7 +15981,6 @@
+@@ -15919,7 +15985,6 @@
    "d04a21c084ed59ec": "最近の失敗",
    "c4cff8f4d61cd9fd": "スパン",
    "b2174f1ce1985736": "原因",
@@ -11411,7 +11411,7 @@ index de6a19333c..9c39e28ab2 100644
    "1be55b1db636492b": "終了",
    "f8d774cd63910456": "失敗を読み込んでいます...",
    "e16e6c3287976323": "失敗したスパンはありません。",
-@@ -16944,7 +17009,6 @@
+@@ -16948,7 +17013,6 @@
    "ac497701853768ee": [["provider"], " はオフになっています。"],
    "200ff55eaf23c2f1": [["provider"], " は利用できません。"],
    "97c143e17621f8a1": "デフォルトのモデルを保存できませんでした",
@@ -11419,7 +11419,7 @@ index de6a19333c..9c39e28ab2 100644
    "3ff3dc70aa94787d": "このプロジェクトの新しいスレッドで使うモデルです。",
    "d7aedaf2fd73c419": "新しいスレッドのデフォルトモデルで、自動的に選択されます。プロジェクトごとに上書きできます。",
    "da6b32170d640ab8": "新しいスレッドのデフォルトモデルです。プロジェクトごとに上書きできます。",
-@@ -17805,7 +17869,6 @@
+@@ -17809,7 +17873,6 @@
    "cab08d42617e77cc": "実行するチェックアウトのパスを入力してください。",
    "e9cb2528597b7ea5": "スケジュールタスクを保存できませんでした",
    "9c285087ff3b7120": "タスクを編集",
@@ -11427,7 +11427,7 @@ index de6a19333c..9c39e28ab2 100644
    "54a91ff60df73f67": "実行場所",
    "38a217dd7e45602f": "利用できない環境",
    "7fb7c49543b38696": "例: Sentry の Issue を確認",
-@@ -17854,7 +17917,6 @@
+@@ -17858,7 +17921,6 @@
        }
      ]
    ],
@@ -11435,7 +11435,7 @@ index de6a19333c..9c39e28ab2 100644
    "732147fca729ea83": "タスクを作成",
    "5baf27d764acc26d": "すべてのフィルターに一致した場合のみ実行します。それ以外のリクエストはフィルター済みとして記録されます。「いずれかに一致」の値はカンマで区切ってください。値にカンマを含めることはできません。",
    "1abe7fdace9bed26": "フィルターを追加",
-@@ -19910,7 +19972,6 @@
+@@ -19912,7 +19974,6 @@
    "4aff6a945816a99f": "指定した表記で書く名前や用語です。このデバイスに保存されます。",
    "745975a3581da25c": "文字起こしを整形",
    "5d9225bd1bc83965": "デフォルトではオフです。文字起こしと周辺の下書きテキストを整形モデルに送信します。音声は送信しません。",
@@ -11443,7 +11443,7 @@ index de6a19333c..9c39e28ab2 100644
    "ce53e96e7b145637": "整形のための独自の指示。",
    "0c21176a74dca79a": "句読点、数字、リスト、話し言葉での訂正を修正します。",
    "4ce02140c8e4c830": "整形の指示",
-@@ -21016,7 +21077,6 @@
+@@ -21017,7 +21078,6 @@
    "978ddc74c8ebe025": ["プールの +", ["percent"], "%"],
    "1d276746d73a51bd": "リセットクレジットを使用しています…",
    "06ec0d8964fa64d8": [["name"], ": 残り ", ["remaining"], "%"],
@@ -11452,7 +11452,7 @@ index de6a19333c..9c39e28ab2 100644
    "809a44f7d19a7a67": "使用量を管理",
    "a00e74aaa421c524": "残り",
 diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
-index 1737968760..4f6bc4cf3c 100644
+index a5b53b81f8..b9ae7b6ea2 100644
 --- a/apps/web/src/i18n/translations/ko.json
 +++ b/apps/web/src/i18n/translations/ko.json
 @@ -6215,6 +6215,7 @@
@@ -11513,7 +11513,7 @@ index 1737968760..4f6bc4cf3c 100644
    "6299380f954608f7": "이 환경에 연결할 수 없습니다. 다시 시도하세요.",
    "697606d455431465": "이 로그인 링크가 불완전합니다",
    "f3232d0fa98c4014": "이 페이지를 닫고 에이전트에서 로그인을 다시 시작하세요.",
-@@ -9158,7 +9202,6 @@
+@@ -9160,7 +9204,6 @@
    "e8077c880effb48e": "클릭하여 계정 숨기기",
    "6df4c22a9ae17336": "사용량 관리",
    "afdcf9a76edcdcff": ["추가 ", ["additions"], "개, 삭제 ", ["deletions"], "개"],
@@ -11521,7 +11521,7 @@ index 1737968760..4f6bc4cf3c 100644
    "348af08b0abfeedd": "프로젝트 추가",
    "1bbfd30a652f7e0f": "또는 프로젝트 없이 시작",
    "f003a9f95602d5f5": [
-@@ -9841,6 +9884,32 @@
+@@ -9845,6 +9888,32 @@
    "0e88ab9f5175886c": [["item"], "을(를) ", ["target"], "에 놓았습니다."],
    "01c4c228140e4c4d": [["name"], " 이동"],
    "3ed9c97f8d57c3ee": "스레드 세부 정보",
@@ -11554,7 +11554,7 @@ index 1737968760..4f6bc4cf3c 100644
    "43c5fbd02c6f330a": "간략히 보기",
    "28d123ab4d64cf98": [
      {
-@@ -10032,7 +10101,6 @@
+@@ -10036,7 +10105,6 @@
    "4dd4656ecbf1e048": "설정",
    "f70dcd91536eb023": "컨텍스트 창",
    "000eb0d8ff801e9b": "컨텍스트",
@@ -11562,7 +11562,7 @@ index 1737968760..4f6bc4cf3c 100644
    "dd447f5d45485234": ["토큰 ", ["usedTokens"], "개 사용됨"],
    "a082cfba804653ff": ["컨텍스트: ", ["used"], "% 사용됨"],
    "c881c77ced4aa81e": ["컨텍스트: 토큰 ", ["usedTokens"], "개 사용됨"],
-@@ -10529,7 +10597,6 @@
+@@ -10533,7 +10601,6 @@
    "9b71ef8d48c55e91": "마이크",
    "b526890a6850ee95": "마이크 새로 고침",
    "9ed5508f0bc1e2fa": "기타 모델",
@@ -11570,7 +11570,7 @@ index 1737968760..4f6bc4cf3c 100644
    "a749074814609067": "모델 다운로드",
    "49ded0dd78951482": "다운로드하려면 관리자가 필요합니다",
    "efd1be7cc04dd85d": [
-@@ -14497,7 +14564,6 @@
+@@ -14501,7 +14568,6 @@
    "982b7558f3bba684": "오래된순",
    "570cc7f3230efa0a": "큰 순",
    "6e494a3d9c29d14a": "작은 순",
@@ -11578,7 +11578,7 @@ index 1737968760..4f6bc4cf3c 100644
    "4fc09b0b8e318d50": [["baseBranch"], "와(과) 충돌"],
    "d967b0104ee266d8": "충돌 있음",
    "00fa39796ba143d1": "실행 중",
-@@ -15825,7 +15891,6 @@
+@@ -15829,7 +15895,6 @@
    "d04a21c084ed59ec": "최근 실패",
    "c4cff8f4d61cd9fd": "스팬",
    "b2174f1ce1985736": "원인",
@@ -11586,7 +11586,7 @@ index 1737968760..4f6bc4cf3c 100644
    "1be55b1db636492b": "종료",
    "f8d774cd63910456": "실패 불러오는 중...",
    "e16e6c3287976323": "실패한 스팬이 없습니다.",
-@@ -16838,7 +16903,6 @@
+@@ -16842,7 +16907,6 @@
    "ac497701853768ee": [["provider"], "이(가) 꺼져 있습니다."],
    "200ff55eaf23c2f1": [["provider"], "을(를) 사용할 수 없습니다."],
    "97c143e17621f8a1": "기본 모델이 저장되지 않았습니다",
@@ -11594,7 +11594,7 @@ index 1737968760..4f6bc4cf3c 100644
    "3ff3dc70aa94787d": "이 프로젝트의 새 스레드에 사용할 모델입니다.",
    "d7aedaf2fd73c419": "자동으로 선택되는 새 스레드의 기본 모델입니다. 프로젝트별로 재정의할 수 있습니다.",
    "da6b32170d640ab8": "새 스레드의 기본 모델입니다. 프로젝트별로 재정의할 수 있습니다.",
-@@ -17688,7 +17752,6 @@
+@@ -17692,7 +17756,6 @@
    "cab08d42617e77cc": "실행할 체크아웃 경로를 입력하세요.",
    "e9cb2528597b7ea5": "예약된 작업을 저장할 수 없습니다",
    "9c285087ff3b7120": "작업 편집",
@@ -11602,7 +11602,7 @@ index 1737968760..4f6bc4cf3c 100644
    "54a91ff60df73f67": "실행 위치",
    "38a217dd7e45602f": "사용할 수 없는 환경",
    "7fb7c49543b38696": "예: Sentry 이슈 확인",
-@@ -17737,7 +17800,6 @@
+@@ -17741,7 +17804,6 @@
        }
      ]
    ],
@@ -11610,7 +11610,7 @@ index 1737968760..4f6bc4cf3c 100644
    "732147fca729ea83": "작업 만들기",
    "5baf27d764acc26d": "모든 필터가 일치할 때만 실행합니다. 다른 요청은 필터링됨으로 기록됩니다. “다음 중 하나” 값은 쉼표로 구분하며, 값에는 쉼표를 넣을 수 없습니다.",
    "1abe7fdace9bed26": "필터 추가",
-@@ -19774,7 +19836,6 @@
+@@ -19776,7 +19838,6 @@
    "4aff6a945816a99f": "원하는 철자로 표기할 이름과 용어입니다. 이 기기에 저장됩니다.",
    "745975a3581da25c": "받아쓰기 정리",
    "5d9225bd1bc83965": "기본적으로 꺼져 있습니다. 오디오는 보내지 않고 받아쓰기 내용과 주변 초안 텍스트를 정리 모델로 보냅니다.",
@@ -11618,7 +11618,7 @@ index 1737968760..4f6bc4cf3c 100644
    "ce53e96e7b145637": "정리에 사용할 사용자 지침입니다.",
    "0c21176a74dca79a": "문장 부호, 숫자, 목록, 말로 한 수정 사항을 바로잡습니다.",
    "4ce02140c8e4c830": "정리 지침",
-@@ -20859,7 +20920,6 @@
+@@ -20860,7 +20921,6 @@
    "978ddc74c8ebe025": ["풀의 +", ["percent"], "%"],
    "1d276746d73a51bd": "초기화 크레딧 사용 중…",
    "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% 남음"],
@@ -11627,7 +11627,7 @@ index 1737968760..4f6bc4cf3c 100644
    "809a44f7d19a7a67": "사용량 관리",
    "a00e74aaa421c524": "남음",
 diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
-index 9a25b00e2f..4e205c90ed 100644
+index cb00b07c97..6052e34f48 100644
 --- a/apps/web/src/i18n/translations/pl.json
 +++ b/apps/web/src/i18n/translations/pl.json
 @@ -7408,6 +7408,7 @@
@@ -11688,7 +11688,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "6299380f954608f7": "Nie udało się dotrzeć do tego środowiska. Spróbuj ponownie.",
    "697606d455431465": "Ten link logowania jest niekompletny",
    "f3232d0fa98c4014": "Zamknij tę stronę i rozpocznij logowanie ponownie ze swojego agenta.",
-@@ -10734,7 +10778,6 @@
+@@ -10736,7 +10780,6 @@
    "e8077c880effb48e": "Kliknij, aby ukryć konto",
    "6df4c22a9ae17336": "Zarządzaj użyciem",
    "afdcf9a76edcdcff": [["additions"], " dodanych, ", ["deletions"], " usuniętych"],
@@ -11696,7 +11696,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "348af08b0abfeedd": "Dodaj projekt",
    "1bbfd30a652f7e0f": "albo zacznij bez projektu",
    "f003a9f95602d5f5": [
-@@ -11451,6 +11494,32 @@
+@@ -11455,6 +11498,32 @@
    "0e88ab9f5175886c": ["Upuszczono ", ["item"], " na ", ["target"], "."],
    "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
    "3ed9c97f8d57c3ee": "Szczegóły wątku",
@@ -11729,7 +11729,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "43c5fbd02c6f330a": "Pokaż mniej",
    "28d123ab4d64cf98": [
      "Pokaż ",
-@@ -11661,7 +11730,6 @@
+@@ -11665,7 +11734,6 @@
    "4dd4656ecbf1e048": "Skonfiguruj",
    "f70dcd91536eb023": "Okno kontekstu",
    "000eb0d8ff801e9b": "Kontekst",
@@ -11737,7 +11737,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "dd447f5d45485234": [["usedTokens"], " tokenów w użyciu"],
    "a082cfba804653ff": ["Kontekst: ", ["used"], "% w użyciu"],
    "c881c77ced4aa81e": ["Kontekst: ", ["usedTokens"], " tokenów w użyciu"],
-@@ -12165,7 +12233,6 @@
+@@ -12169,7 +12237,6 @@
    "9b71ef8d48c55e91": "Mikrofon",
    "b526890a6850ee95": "Odśwież mikrofony",
    "9ed5508f0bc1e2fa": "Inne modele",
@@ -11745,7 +11745,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "a749074814609067": "Pobierz model",
    "49ded0dd78951482": "Do pobrania wymagany jest administrator",
    "efd1be7cc04dd85d": [
-@@ -16655,7 +16722,6 @@
+@@ -16659,7 +16726,6 @@
    "982b7558f3bba684": "Najstarsze",
    "570cc7f3230efa0a": "Największe",
    "6e494a3d9c29d14a": "Najmniejsze",
@@ -11753,7 +11753,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "4fc09b0b8e318d50": ["Konflikty z ", ["baseBranch"]],
    "d967b0104ee266d8": "Z konfliktami",
    "00fa39796ba143d1": "Uruchomione",
-@@ -18129,7 +18195,6 @@
+@@ -18133,7 +18199,6 @@
    "d04a21c084ed59ec": "Ostatnie niepowodzenia",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "Przyczyna",
@@ -11761,7 +11761,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "1be55b1db636492b": "Zakończono",
    "f8d774cd63910456": "Ładowanie niepowodzeń...",
    "e16e6c3287976323": "Nie znaleziono nieudanych spanów.",
-@@ -19219,7 +19284,6 @@
+@@ -19223,7 +19288,6 @@
    "ac497701853768ee": [["provider"], " jest wyłączony."],
    "200ff55eaf23c2f1": [["provider"], " jest niedostępny."],
    "97c143e17621f8a1": "Nie zapisano domyślnego modelu",
@@ -11769,7 +11769,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "3ff3dc70aa94787d": "Model nowych wątków w tym projekcie.",
    "d7aedaf2fd73c419": "Domyślny model nowych wątków, wybierany automatycznie. Projekty mogą go nadpisać.",
    "da6b32170d640ab8": "Domyślny model nowych wątków. Projekty mogą go nadpisać.",
-@@ -20113,7 +20177,6 @@
+@@ -20117,7 +20181,6 @@
    "cab08d42617e77cc": "Podaj ścieżkę checkoutu, w którym uruchamiać.",
    "e9cb2528597b7ea5": "Nie udało się zapisać zaplanowanego zadania",
    "9c285087ff3b7120": "Edytuj zadanie",
@@ -11777,7 +11777,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "54a91ff60df73f67": "Uruchamia się na",
    "38a217dd7e45602f": "Niedostępne środowisko",
    "7fb7c49543b38696": "np. Sprawdź zgłoszenia Sentry",
-@@ -20165,7 +20228,6 @@
+@@ -20169,7 +20232,6 @@
        }
      ]
    ],
@@ -11785,7 +11785,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "732147fca729ea83": "Utwórz zadanie",
    "5baf27d764acc26d": "Uruchamiaj tylko, gdy wszystkie filtry pasują. Pozostałe żądania są rejestrowane jako odfiltrowane. Oddziel wartości „należy do” przecinkami; wartość nie może zawierać przecinka.",
    "1abe7fdace9bed26": "Dodaj filtr",
-@@ -22302,7 +22364,6 @@
+@@ -22304,7 +22366,6 @@
    "4aff6a945816a99f": "Nazwy i terminy zapisywane po Twojemu, zapisane na tym urządzeniu.",
    "745975a3581da25c": "Czyszczenie transkrypcji",
    "5d9225bd1bc83965": "Domyślnie wyłączone. Wysyła transkrypcję i pobliski tekst szkicu, nigdy audio, do modelu czyszczenia.",
@@ -11793,7 +11793,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "ce53e96e7b145637": "Twoje własne instrukcje czyszczenia.",
    "0c21176a74dca79a": "Poprawia interpunkcję, liczby, listy i mówione poprawki.",
    "4ce02140c8e4c830": "Instrukcje czyszczenia",
-@@ -23590,7 +23651,6 @@
+@@ -23591,7 +23652,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], "% puli"],
    "1d276746d73a51bd": "Wykorzystywanie kredytu resetu…",
    "06ec0d8964fa64d8": [["name"], ": zostało ", ["remaining"], "%"],
@@ -11802,7 +11802,7 @@ index 9a25b00e2f..4e205c90ed 100644
    "809a44f7d19a7a67": "Zarządzaj użyciem",
    "a00e74aaa421c524": "zostało",
 diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
-index a5683d49e1..b59d49be04 100644
+index 47ebe2ee03..70eafe5785 100644
 --- a/apps/web/src/i18n/translations/pt-BR.json
 +++ b/apps/web/src/i18n/translations/pt-BR.json
 @@ -6680,6 +6680,7 @@
@@ -11863,7 +11863,7 @@ index a5683d49e1..b59d49be04 100644
    "6299380f954608f7": "Não foi possível acessar este ambiente. Tente novamente.",
    "697606d455431465": "Este link de login está incompleto",
    "f3232d0fa98c4014": "Feche esta página e inicie o login novamente pelo seu agente.",
-@@ -9797,7 +9841,6 @@
+@@ -9799,7 +9843,6 @@
    "e8077c880effb48e": "Clique para ocultar a conta",
    "6df4c22a9ae17336": "Gerenciar uso",
    "afdcf9a76edcdcff": [["additions"], " adições, ", ["deletions"], " remoções"],
@@ -11871,7 +11871,7 @@ index a5683d49e1..b59d49be04 100644
    "348af08b0abfeedd": "Adicione um projeto",
    "1bbfd30a652f7e0f": "ou comece sem projeto",
    "f003a9f95602d5f5": [
-@@ -10499,6 +10542,32 @@
+@@ -10503,6 +10546,32 @@
    "0e88ab9f5175886c": [["item"], " solto em ", ["target"], "."],
    "01c4c228140e4c4d": ["Mover ", ["name"]],
    "3ed9c97f8d57c3ee": "Detalhes da thread",
@@ -11904,7 +11904,7 @@ index a5683d49e1..b59d49be04 100644
    "43c5fbd02c6f330a": "Mostrar menos",
    "28d123ab4d64cf98": [
      "Mostrar mais ",
-@@ -10702,7 +10771,6 @@
+@@ -10706,7 +10775,6 @@
    "4dd4656ecbf1e048": "Configurar",
    "f70dcd91536eb023": "Janela de contexto",
    "000eb0d8ff801e9b": "Contexto",
@@ -11912,7 +11912,7 @@ index a5683d49e1..b59d49be04 100644
    "dd447f5d45485234": [["usedTokens"], " tokens usados"],
    "a082cfba804653ff": ["Contexto: ", ["used"], "% usado"],
    "c881c77ced4aa81e": ["Contexto: ", ["usedTokens"], " tokens usados"],
-@@ -11204,7 +11272,6 @@
+@@ -11208,7 +11276,6 @@
    "9b71ef8d48c55e91": "Microfone",
    "b526890a6850ee95": "Atualizar microfones",
    "9ed5508f0bc1e2fa": "Outros modelos",
@@ -11920,7 +11920,7 @@ index a5683d49e1..b59d49be04 100644
    "a749074814609067": "Baixar modelo",
    "49ded0dd78951482": "Precisa de um administrador para baixar",
    "efd1be7cc04dd85d": [
-@@ -15374,7 +15441,6 @@
+@@ -15378,7 +15445,6 @@
    "982b7558f3bba684": "Mais antigos",
    "570cc7f3230efa0a": "Maiores",
    "6e494a3d9c29d14a": "Menores",
@@ -11928,7 +11928,7 @@ index a5683d49e1..b59d49be04 100644
    "4fc09b0b8e318d50": ["Conflita com ", ["baseBranch"]],
    "d967b0104ee266d8": "Tem conflitos",
    "00fa39796ba143d1": "Em execução",
-@@ -16782,7 +16848,6 @@
+@@ -16786,7 +16852,6 @@
    "d04a21c084ed59ec": "Falhas recentes",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "Causa",
@@ -11936,7 +11936,7 @@ index a5683d49e1..b59d49be04 100644
    "1be55b1db636492b": "Terminou",
    "f8d774cd63910456": "Carregando falhas...",
    "e16e6c3287976323": "Nenhum span com falha encontrado.",
-@@ -17827,7 +17892,6 @@
+@@ -17831,7 +17896,6 @@
    "ac497701853768ee": [["provider"], " está desativado."],
    "200ff55eaf23c2f1": [["provider"], " está indisponível."],
    "97c143e17621f8a1": "Modelo padrão não salvo",
@@ -11944,7 +11944,7 @@ index a5683d49e1..b59d49be04 100644
    "3ff3dc70aa94787d": "Modelo para novas threads neste projeto.",
    "d7aedaf2fd73c419": "Modelo padrão para novas threads, selecionado automaticamente. Os projetos podem substituí-lo.",
    "da6b32170d640ab8": "Modelo padrão para novas threads. Os projetos podem substituí-lo.",
-@@ -18706,7 +18770,6 @@
+@@ -18710,7 +18774,6 @@
    "cab08d42617e77cc": "Informe o caminho do checkout em que executar.",
    "e9cb2528597b7ea5": "Não foi possível salvar a tarefa agendada",
    "9c285087ff3b7120": "Editar tarefa",
@@ -11952,7 +11952,7 @@ index a5683d49e1..b59d49be04 100644
    "54a91ff60df73f67": "Executa em",
    "38a217dd7e45602f": "Ambiente indisponível",
    "7fb7c49543b38696": "ex.: Verificar issues do Sentry",
-@@ -18756,7 +18819,6 @@
+@@ -18760,7 +18823,6 @@
        }
      ]
    ],
@@ -11960,7 +11960,7 @@ index a5683d49e1..b59d49be04 100644
    "732147fca729ea83": "Criar tarefa",
    "5baf27d764acc26d": "Executa só quando todos os filtros correspondem. As outras requisições são registradas como filtradas. Separe os valores de “é um de” com vírgulas; um valor não pode conter vírgula.",
    "1abe7fdace9bed26": "Adicionar filtro",
-@@ -20828,7 +20890,6 @@
+@@ -20830,7 +20892,6 @@
    "4aff6a945816a99f": "Nomes e termos para escrever do seu jeito, salvos neste dispositivo.",
    "745975a3581da25c": "Limpar transcrições",
    "5d9225bd1bc83965": "Desativado por padrão. Envia a transcrição e o texto próximo do rascunho, nunca o áudio, ao modelo de limpeza.",
@@ -11968,7 +11968,7 @@ index a5683d49e1..b59d49be04 100644
    "ce53e96e7b145637": "Suas próprias instruções para a limpeza.",
    "0c21176a74dca79a": "Corrige pontuação, números, listas e correções faladas.",
    "4ce02140c8e4c830": "Instruções de limpeza",
-@@ -21977,7 +22038,6 @@
+@@ -21978,7 +22039,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], "% do total"],
    "1d276746d73a51bd": "Usando crédito de redefinição…",
    "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% restante"],
@@ -11977,7 +11977,7 @@ index a5683d49e1..b59d49be04 100644
    "809a44f7d19a7a67": "Gerenciar uso",
    "a00e74aaa421c524": "restante",
 diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
-index cf47af91d9..558de675a7 100644
+index 84628a20b7..7ae2ede1b6 100644
 --- a/apps/web/src/i18n/translations/ru.json
 +++ b/apps/web/src/i18n/translations/ru.json
 @@ -7342,6 +7342,7 @@
@@ -12038,7 +12038,7 @@ index cf47af91d9..558de675a7 100644
    "6299380f954608f7": "Не удалось связаться с окружением. Повторите попытку.",
    "697606d455431465": "Ссылка для входа неполная",
    "f3232d0fa98c4014": "Закройте эту страницу и снова начните вход из своего агента.",
-@@ -10659,7 +10703,6 @@
+@@ -10661,7 +10705,6 @@
    "e8077c880effb48e": "Нажмите, чтобы скрыть аккаунт",
    "6df4c22a9ae17336": "Управление использованием",
    "afdcf9a76edcdcff": ["Добавлено строк: ", ["additions"], ", удалено: ", ["deletions"]],
@@ -12046,7 +12046,7 @@ index cf47af91d9..558de675a7 100644
    "348af08b0abfeedd": "Добавьте проект",
    "1bbfd30a652f7e0f": "или начните без проекта",
    "f003a9f95602d5f5": [
-@@ -11379,6 +11422,32 @@
+@@ -11383,6 +11426,32 @@
    "0e88ab9f5175886c": [["item"], " перемещён на место ", ["target"], "."],
    "01c4c228140e4c4d": ["Переместить: ", ["name"]],
    "3ed9c97f8d57c3ee": "Сведения о треде",
@@ -12079,7 +12079,7 @@ index cf47af91d9..558de675a7 100644
    "43c5fbd02c6f330a": "Показать меньше",
    "28d123ab4d64cf98": [
      "Показать ещё ",
-@@ -11583,7 +11652,6 @@
+@@ -11587,7 +11656,6 @@
    "4dd4656ecbf1e048": "Настроить",
    "f70dcd91536eb023": "Контекстное окно",
    "000eb0d8ff801e9b": "Контекст",
@@ -12087,7 +12087,7 @@ index cf47af91d9..558de675a7 100644
    "dd447f5d45485234": ["Использовано токенов: ", ["usedTokens"]],
    "a082cfba804653ff": ["Контекст: использовано ", ["used"], "%"],
    "c881c77ced4aa81e": ["Контекст: использовано токенов: ", ["usedTokens"]],
-@@ -12087,7 +12155,6 @@
+@@ -12091,7 +12159,6 @@
    "9b71ef8d48c55e91": "Микрофон",
    "b526890a6850ee95": "Обновить список микрофонов",
    "9ed5508f0bc1e2fa": "Другие модели",
@@ -12095,7 +12095,7 @@ index cf47af91d9..558de675a7 100644
    "a749074814609067": "Скачать модель",
    "49ded0dd78951482": "Для загрузки нужен администратор",
    "efd1be7cc04dd85d": [
-@@ -16500,7 +16567,6 @@
+@@ -16504,7 +16571,6 @@
    "982b7558f3bba684": "Сначала старые",
    "570cc7f3230efa0a": "Сначала крупные",
    "6e494a3d9c29d14a": "Сначала мелкие",
@@ -12103,7 +12103,7 @@ index cf47af91d9..558de675a7 100644
    "4fc09b0b8e318d50": ["Конфликты с ", ["baseBranch"]],
    "d967b0104ee266d8": "Есть конфликты",
    "00fa39796ba143d1": "Выполняется",
-@@ -17929,7 +17995,6 @@
+@@ -17933,7 +17999,6 @@
    "d04a21c084ed59ec": "Последние ошибки",
    "c4cff8f4d61cd9fd": "Спан",
    "b2174f1ce1985736": "Причина",
@@ -12111,7 +12111,7 @@ index cf47af91d9..558de675a7 100644
    "1be55b1db636492b": "Завершён",
    "f8d774cd63910456": "Загрузка ошибок...",
    "e16e6c3287976323": "Спанов с ошибками не найдено.",
-@@ -19018,7 +19083,6 @@
+@@ -19022,7 +19087,6 @@
    "ac497701853768ee": [["provider"], " выключен."],
    "200ff55eaf23c2f1": [["provider"], " недоступен."],
    "97c143e17621f8a1": "Модель по умолчанию не сохранена",
@@ -12119,7 +12119,7 @@ index cf47af91d9..558de675a7 100644
    "3ff3dc70aa94787d": "Модель для новых тредов в этом проекте.",
    "d7aedaf2fd73c419": "Модель по умолчанию для новых тредов, выбирается автоматически. Проекты могут её переопределить.",
    "da6b32170d640ab8": "Модель по умолчанию для новых тредов. Проекты могут её переопределить.",
-@@ -19932,7 +19996,6 @@
+@@ -19936,7 +20000,6 @@
    "cab08d42617e77cc": "Введите путь к копии, в которой нужно выполнять задачу.",
    "e9cb2528597b7ea5": "Не удалось сохранить запланированную задачу",
    "9c285087ff3b7120": "Изменить задачу",
@@ -12127,7 +12127,7 @@ index cf47af91d9..558de675a7 100644
    "54a91ff60df73f67": "Выполняется в",
    "38a217dd7e45602f": "Недоступное окружение",
    "7fb7c49543b38696": "например, Проверить ошибки в Sentry",
-@@ -19984,7 +20047,6 @@
+@@ -19988,7 +20051,6 @@
        }
      ]
    ],
@@ -12135,7 +12135,7 @@ index cf47af91d9..558de675a7 100644
    "732147fca729ea83": "Создать задачу",
    "5baf27d764acc26d": "Выполнять, только если совпадают все фильтры. Остальные запросы записываются как отфильтрованные. Значения для «одно из» разделяйте запятыми; значение не может содержать запятую.",
    "1abe7fdace9bed26": "Добавить фильтр",
-@@ -22131,7 +22193,6 @@
+@@ -22133,7 +22195,6 @@
    "4aff6a945816a99f": "Имена и термины, которые нужно писать по-вашему; хранятся на этом устройстве.",
    "745975a3581da25c": "Очищать расшифровку",
    "5d9225bd1bc83965": "По умолчанию выключено. Отправляет модели очистки расшифровку и соседний текст черновика, но никогда не аудио.",
@@ -12143,7 +12143,7 @@ index cf47af91d9..558de675a7 100644
    "ce53e96e7b145637": "Ваши инструкции для очистки.",
    "0c21176a74dca79a": "Исправь пунктуацию, числа, списки и устные исправления.",
    "4ce02140c8e4c830": "Инструкции для очистки",
-@@ -23409,7 +23470,6 @@
+@@ -23410,7 +23471,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], "% пула"],
    "1d276746d73a51bd": "Использование кредита на сброс…",
    "06ec0d8964fa64d8": [["name"], ": осталось ", ["remaining"], "%"],
@@ -12152,7 +12152,7 @@ index cf47af91d9..558de675a7 100644
    "809a44f7d19a7a67": "Управление использованием",
    "a00e74aaa421c524": "осталось",
 diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
-index e27a09a6b0..c29ad57294 100644
+index f51a599a25..6c96c76264 100644
 --- a/apps/web/src/i18n/translations/sv.json
 +++ b/apps/web/src/i18n/translations/sv.json
 @@ -6617,6 +6617,7 @@
@@ -12213,7 +12213,7 @@ index e27a09a6b0..c29ad57294 100644
    "6299380f954608f7": "Kunde inte nå den här miljön. Försök igen.",
    "697606d455431465": "Den här inloggningslänken är ofullständig",
    "f3232d0fa98c4014": "Stäng den här sidan och starta inloggningen igen från din agent.",
-@@ -9713,7 +9757,6 @@
+@@ -9715,7 +9759,6 @@
    "e8077c880effb48e": "Klicka för att dölja kontot",
    "6df4c22a9ae17336": "Hantera användning",
    "afdcf9a76edcdcff": [["additions"], " tillägg, ", ["deletions"], " borttagningar"],
@@ -12221,7 +12221,7 @@ index e27a09a6b0..c29ad57294 100644
    "348af08b0abfeedd": "Lägg till ett projekt",
    "1bbfd30a652f7e0f": "eller starta utan projekt",
    "f003a9f95602d5f5": [
-@@ -10423,6 +10466,32 @@
+@@ -10427,6 +10470,32 @@
    "0e88ab9f5175886c": [["item"], " släpptes vid ", ["target"], "."],
    "01c4c228140e4c4d": ["Flytta ", ["name"]],
    "3ed9c97f8d57c3ee": "Tråddetaljer",
@@ -12254,7 +12254,7 @@ index e27a09a6b0..c29ad57294 100644
    "43c5fbd02c6f330a": "Visa mindre",
    "28d123ab4d64cf98": [
      "Visa ",
-@@ -10627,7 +10696,6 @@
+@@ -10631,7 +10700,6 @@
    "4dd4656ecbf1e048": "Konfigurera",
    "f70dcd91536eb023": "Kontextfönster",
    "000eb0d8ff801e9b": "Kontext",
@@ -12262,7 +12262,7 @@ index e27a09a6b0..c29ad57294 100644
    "dd447f5d45485234": [["usedTokens"], " token använda"],
    "a082cfba804653ff": ["Kontext: ", ["used"], " % använt"],
    "c881c77ced4aa81e": ["Kontext: ", ["usedTokens"], " token använda"],
-@@ -11129,7 +11197,6 @@
+@@ -11133,7 +11201,6 @@
    "9b71ef8d48c55e91": "Mikrofon",
    "b526890a6850ee95": "Uppdatera mikrofoner",
    "9ed5508f0bc1e2fa": "Andra modeller",
@@ -12270,7 +12270,7 @@ index e27a09a6b0..c29ad57294 100644
    "a749074814609067": "Ladda ned modell",
    "49ded0dd78951482": "Kräver en administratör för att laddas ned",
    "efd1be7cc04dd85d": [
-@@ -15270,7 +15337,6 @@
+@@ -15274,7 +15341,6 @@
    "982b7558f3bba684": "Äldsta visas",
    "570cc7f3230efa0a": "Största visas",
    "6e494a3d9c29d14a": "Minsta visas",
@@ -12278,7 +12278,7 @@ index e27a09a6b0..c29ad57294 100644
    "4fc09b0b8e318d50": ["Konflikter med ", ["baseBranch"]],
    "d967b0104ee266d8": "Har konflikter",
    "00fa39796ba143d1": "Körs",
-@@ -16660,7 +16726,6 @@
+@@ -16664,7 +16730,6 @@
    "d04a21c084ed59ec": "Senaste felen",
    "c4cff8f4d61cd9fd": "Spann",
    "b2174f1ce1985736": "Orsak",
@@ -12286,7 +12286,7 @@ index e27a09a6b0..c29ad57294 100644
    "1be55b1db636492b": "Avslutat",
    "f8d774cd63910456": "Läser in fel...",
    "e16e6c3287976323": "Inga misslyckade spann hittades.",
-@@ -17690,7 +17755,6 @@
+@@ -17694,7 +17759,6 @@
    "ac497701853768ee": [["provider"], " är avstängd."],
    "200ff55eaf23c2f1": [["provider"], " är inte tillgänglig."],
    "97c143e17621f8a1": "Standardmodellen sparades inte",
@@ -12294,7 +12294,7 @@ index e27a09a6b0..c29ad57294 100644
    "3ff3dc70aa94787d": "Modell för nya trådar i det här projektet.",
    "d7aedaf2fd73c419": "Standardmodell för nya trådar, vald automatiskt. Projekt kan åsidosätta den.",
    "da6b32170d640ab8": "Standardmodell för nya trådar. Projekt kan åsidosätta den.",
-@@ -18571,7 +18635,6 @@
+@@ -18575,7 +18639,6 @@
    "cab08d42617e77cc": "Ange sökvägen till utcheckningen som ska köras i.",
    "e9cb2528597b7ea5": "Kunde inte spara den schemalagda uppgiften",
    "9c285087ff3b7120": "Redigera uppgift",
@@ -12302,7 +12302,7 @@ index e27a09a6b0..c29ad57294 100644
    "54a91ff60df73f67": "Körs på",
    "38a217dd7e45602f": "Miljön är inte tillgänglig",
    "7fb7c49543b38696": "t.ex. Leta efter problem i Sentry",
-@@ -18621,7 +18684,6 @@
+@@ -18625,7 +18688,6 @@
        }
      ]
    ],
@@ -12310,7 +12310,7 @@ index e27a09a6b0..c29ad57294 100644
    "732147fca729ea83": "Skapa uppgift",
    "5baf27d764acc26d": "Kör bara när alla filter matchar. Andra begäranden loggas som filtrerade. Separera värden för ”är en av” med kommatecken; ett värde får inte innehålla kommatecken.",
    "1abe7fdace9bed26": "Lägg till filter",
-@@ -20701,7 +20763,6 @@
+@@ -20703,7 +20765,6 @@
    "4aff6a945816a99f": "Namn och termer som ska stavas på ditt sätt, sparade på den här enheten.",
    "745975a3581da25c": "Rensa transkriptioner",
    "5d9225bd1bc83965": "Av som standard. Skickar transkriptionen och närliggande utkasttext, aldrig ljud, till rensningsmodellen.",
@@ -12318,7 +12318,7 @@ index e27a09a6b0..c29ad57294 100644
    "ce53e96e7b145637": "Dina egna instruktioner för rensning.",
    "0c21176a74dca79a": "Rätta skiljetecken, siffror, listor och muntliga rättelser.",
    "4ce02140c8e4c830": "Instruktioner för rensning",
-@@ -21838,7 +21899,6 @@
+@@ -21839,7 +21900,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], " % av poolen"],
    "1d276746d73a51bd": "Använder återställningskredit…",
    "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % kvar"],
@@ -12327,7 +12327,7 @@ index e27a09a6b0..c29ad57294 100644
    "809a44f7d19a7a67": "Hantera användning",
    "a00e74aaa421c524": "kvar",
 diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
-index 622431ac68..5c15dfd001 100644
+index 93ca3683b0..4cdc58c6b7 100644
 --- a/apps/web/src/i18n/translations/zh.json
 +++ b/apps/web/src/i18n/translations/zh.json
 @@ -6046,6 +6046,7 @@
@@ -12388,7 +12388,7 @@ index 622431ac68..5c15dfd001 100644
    "6299380f954608f7": "无法访问此环境。请重试。",
    "697606d455431465": "此登录链接不完整",
    "f3232d0fa98c4014": "请关闭此页面，然后从你的智能体重新发起登录。",
-@@ -8938,7 +8982,6 @@
+@@ -8940,7 +8984,6 @@
    "e8077c880effb48e": "点击隐藏账户",
    "6df4c22a9ae17336": "管理用量",
    "afdcf9a76edcdcff": [["additions"], " 处新增，", ["deletions"], " 处删除"],
@@ -12396,7 +12396,7 @@ index 622431ac68..5c15dfd001 100644
    "348af08b0abfeedd": "添加项目",
    "1bbfd30a652f7e0f": "或不使用项目开始",
    "f003a9f95602d5f5": [
-@@ -9621,6 +9664,32 @@
+@@ -9625,6 +9668,32 @@
    "0e88ab9f5175886c": ["已将 ", ["item"], " 放到 ", ["target"], "。"],
    "01c4c228140e4c4d": ["移动", ["name"]],
    "3ed9c97f8d57c3ee": "会话详情",
@@ -12429,7 +12429,7 @@ index 622431ac68..5c15dfd001 100644
    "43c5fbd02c6f330a": "收起",
    "28d123ab4d64cf98": [
      "再显示 ",
-@@ -9815,7 +9884,6 @@
+@@ -9819,7 +9888,6 @@
    "4dd4656ecbf1e048": "设置",
    "f70dcd91536eb023": "上下文窗口",
    "000eb0d8ff801e9b": "上下文",
@@ -12437,7 +12437,7 @@ index 622431ac68..5c15dfd001 100644
    "dd447f5d45485234": ["已使用 ", ["usedTokens"], " token"],
    "a082cfba804653ff": ["上下文：已使用 ", ["used"], "%"],
    "c881c77ced4aa81e": ["上下文：已使用 ", ["usedTokens"], " token"],
-@@ -10304,7 +10372,6 @@
+@@ -10308,7 +10376,6 @@
    "9b71ef8d48c55e91": "麦克风",
    "b526890a6850ee95": "刷新麦克风",
    "9ed5508f0bc1e2fa": "其他模型",
@@ -12445,7 +12445,7 @@ index 622431ac68..5c15dfd001 100644
    "a749074814609067": "下载模型",
    "49ded0dd78951482": "需要管理员下载",
    "efd1be7cc04dd85d": [
-@@ -14221,7 +14288,6 @@
+@@ -14225,7 +14292,6 @@
    "982b7558f3bba684": "最早在前",
    "570cc7f3230efa0a": "改动最多在前",
    "6e494a3d9c29d14a": "改动最少在前",
@@ -12453,7 +12453,7 @@ index 622431ac68..5c15dfd001 100644
    "4fc09b0b8e318d50": ["与 ", ["baseBranch"], " 冲突"],
    "d967b0104ee266d8": "存在冲突",
    "00fa39796ba143d1": "运行中",
-@@ -15545,7 +15611,6 @@
+@@ -15549,7 +15615,6 @@
    "d04a21c084ed59ec": "最近的失败",
    "c4cff8f4d61cd9fd": "Span",
    "b2174f1ce1985736": "原因",
@@ -12461,7 +12461,7 @@ index 622431ac68..5c15dfd001 100644
    "1be55b1db636492b": "结束时间",
    "f8d774cd63910456": "正在加载失败记录…",
    "e16e6c3287976323": "没有失败的 Span。",
-@@ -16538,7 +16603,6 @@
+@@ -16542,7 +16607,6 @@
    "ac497701853768ee": [["provider"], " 已关闭。"],
    "200ff55eaf23c2f1": [["provider"], " 不可用。"],
    "97c143e17621f8a1": "未保存默认模型",
@@ -12469,7 +12469,7 @@ index 622431ac68..5c15dfd001 100644
    "3ff3dc70aa94787d": "此项目新会话使用的模型。",
    "d7aedaf2fd73c419": "自动选择的新会话默认模型。项目可以覆盖此设置。",
    "da6b32170d640ab8": "新会话的默认模型。项目可以覆盖此设置。",
-@@ -17382,7 +17446,6 @@
+@@ -17386,7 +17450,6 @@
    "cab08d42617e77cc": "请输入任务运行所在的工作副本路径。",
    "e9cb2528597b7ea5": "无法保存定时任务",
    "9c285087ff3b7120": "编辑任务",
@@ -12477,7 +12477,7 @@ index 622431ac68..5c15dfd001 100644
    "54a91ff60df73f67": "运行环境",
    "38a217dd7e45602f": "环境不可用",
    "7fb7c49543b38696": "例如：检查 Sentry issue",
-@@ -17428,7 +17491,6 @@
+@@ -17432,7 +17495,6 @@
        }
      ]
    ],
@@ -12485,7 +12485,7 @@ index 622431ac68..5c15dfd001 100644
    "732147fca729ea83": "创建任务",
    "5baf27d764acc26d": "仅在所有筛选条件都满足时运行。其他请求会记为已过滤。“属于以下值之一”的多个值用英文逗号分隔，值本身不能包含逗号。",
    "1abe7fdace9bed26": "添加筛选条件",
-@@ -19439,7 +19501,6 @@
+@@ -19441,7 +19503,6 @@
    "4aff6a945816a99f": "按你的习惯拼写姓名和术语，保存在此设备上。",
    "745975a3581da25c": "整理转写文本",
    "5d9225bd1bc83965": "默认关闭。仅将转写文本及附近的草稿文字发送给整理模型，不发送音频。",
@@ -12493,7 +12493,7 @@ index 622431ac68..5c15dfd001 100644
    "ce53e96e7b145637": "你自定义的整理指令。",
    "0c21176a74dca79a": "修正标点、数字、列表和口头更正。",
    "4ce02140c8e4c830": "文本整理指令",
-@@ -20491,7 +20552,6 @@
+@@ -20492,7 +20553,6 @@
    "978ddc74c8ebe025": ["+", ["percent"], "%（按共享池总额度计算）"],
    "1d276746d73a51bd": "正在使用重置额度…",
    "06ec0d8964fa64d8": [["name"], "：剩余 ", ["remaining"], "%"],

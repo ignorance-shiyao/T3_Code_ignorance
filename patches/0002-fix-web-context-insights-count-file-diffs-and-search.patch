@@ -1,4 +1,4 @@
-From e07fcca15ddc392491c03abf99fe0a3b6f9ed243 Mon Sep 17 00:00:00 2001
+From c5abcaea058692590b496d1f4a61b69a4af6a04e Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 12:57:23 +0800
 Subject: [PATCH 02/15] fix(web): context insights count file diffs and search

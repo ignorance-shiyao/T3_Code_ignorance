@@ -1,4 +1,4 @@
-From 51c4dc0f1875bc7b61f0eadac20441aaa1bd9201 Mon Sep 17 00:00:00 2001
+From ccfc4626ae3fdfeaea40210cf52836042a8c1485 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:42:30 +0800
 Subject: [PATCH 10/15] feat(web): status spin uses 24 steps for smoother
@@ -10,7 +10,7 @@ Subject: [PATCH 10/15] feat(web): status spin uses 24 steps for smoother
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index b67a25cda9..7dbbbdeee7 100644
+index b1a13c4921..54fc631d47 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -240,7 +240,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil

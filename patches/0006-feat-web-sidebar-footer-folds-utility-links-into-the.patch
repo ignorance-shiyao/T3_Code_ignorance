@@ -1,4 +1,4 @@
-From 2e50e97fb82c97b8ec10cf46db773d5795cb1334 Mon Sep 17 00:00:00 2001
+From d02f19db00893787f9cd4263c1b91e3ec52e73d0 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 14:52:51 +0800
 Subject: [PATCH 06/15] feat(web): sidebar footer folds utility links into the

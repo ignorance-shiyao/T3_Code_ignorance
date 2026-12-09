@@ -1,4 +1,4 @@
-From d468c6c1769f3ecaf4da6174c33f3cc532f5429f Mon Sep 17 00:00:00 2001
+From a65273a109ff18b09f99d999efb42be3b3b6a9ca Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:48:17 +0800
 Subject: [PATCH 12/15] feat(web): sidebar filter for threads waiting on the
@@ -11,10 +11,10 @@ Threads needing approval or input were mixed into the full list. A count button 
  2 files changed, 44 insertions(+), 4 deletions(-)
 
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index f889b3fa67..ace36798f2 100644
+index 34c16ca308..f6d364eaff 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -456,6 +456,15 @@ function routeThreadOnly(
+@@ -498,6 +498,15 @@ function routeThreadOnly(
  }
  
  // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
@@ -30,7 +30,7 @@ index f889b3fa67..ace36798f2 100644
  function useSidebarThreads(input: {
    readonly projectScopeKey: string | null;
    readonly scopedProjectKeys: ReadonlySet<string> | null;
-@@ -1194,10 +1203,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1235,10 +1244,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const isSearchingThreads = threadSearchQuery.trim().length > 0;
    const threads = useQuietThreadShells(isSearchingThreads);
    const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
@@ -47,7 +47,7 @@ index f889b3fa67..ace36798f2 100644
            promotingDraftThreadKeys.includes(threadShellKey(thread))
              ? asLaunchingThread(thread)
              : thread,
-@@ -3532,6 +3545,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3571,6 +3584,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
          fixedHeader={
            <SidebarGroup className="z-[1]">
              <SidebarThreadHeader

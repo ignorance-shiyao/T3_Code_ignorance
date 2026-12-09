@@ -21,8 +21,11 @@ ensure_work() {
 }
 
 build() {
-  (cd "$WORK_DIR" && vp i)
-  (cd "$WORK_DIR/apps/web" && vp build)
+  local vp="$WORK_DIR/node_modules/.bin/vp"
+  # vp 只装在仓库的 node_modules 里，新克隆先用 pnpm 装一次
+  [ -x "$vp" ] || (cd "$WORK_DIR" && corepack pnpm install)
+  (cd "$WORK_DIR" && "$vp" i)
+  (cd "$WORK_DIR/apps/web" && "$vp" build)
   echo "构建完成。在 T3 Code Desktop 里通过 View -> Use Custom Frontend 选择:"
   echo "  $WORK_DIR/apps/web/dist"
 }

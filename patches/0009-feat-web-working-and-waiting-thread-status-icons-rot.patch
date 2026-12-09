@@ -1,4 +1,4 @@
-From 3263b1c6ab88a1ecea1d354b7290ad16afecc76b Mon Sep 17 00:00:00 2001
+From 384e8833e84340df40efcacf45892818d8d2b6fc Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:27:39 +0800
 Subject: [PATCH 09/15] feat(web): working and waiting thread status icons
@@ -11,7 +11,7 @@ A static dashed circle did not read as in progress. The icon turns in 12 discret
  2 files changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
-index 011cb7b120..04265b4150 100644
+index 729a75cdf1..64c24746b5 100644
 --- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
 @@ -669,7 +669,16 @@ const TOP_STATUS_ICONS = {
@@ -33,7 +33,7 @@ index 011cb7b120..04265b4150 100644
  
  type SidebarThreadRowProps = {
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index edb7c83762..b67a25cda9 100644
+index 3ce4e34a6e..b1a13c4921 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -240,6 +240,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
