@@ -1,0 +1,862 @@
+From fdaaaeff9728d46ea07c83b643eaa53fac5ee63f Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 9 Dec 2026 12:57:23 +0800
+Subject: [PATCH 04/15] feat(web): quota reset times, health-colored limits and
+ calmer context panel
+
+- Limit rows show when each window resets; limit bars on every surface
+  color by remaining share instead of brand color.
+- Context panel: one matched palette, aggregated timing bar, exact
+  <0.1% / <1% / >99% shares, no duplicated header numbers, and a
+  provider-agnostic last-step block (output, reasoning, tool calls,
+  duration, cost, room before auto-compaction).
+- Quota popover plays the reset celebration when a window jumps 30+
+  points and shows a short empty state when there is no usage yet.
+- Browser test follows the custom panel's copy.
+---
+ .../chat/ThreadDetailsContextInsights.tsx     | 209 +++++++++++++-----
+ .../chat/ThreadDetailsPanel.browser.test.tsx  |   7 +-
+ .../components/chat/ThreadDetailsUsage.tsx    |  30 ++-
+ .../usage/SidebarFooterQuotaPill.tsx          | 157 ++++++++-----
+ apps/web/src/components/usage/UsageLimits.tsx |  11 +-
+ 5 files changed, 289 insertions(+), 125 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx b/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx
+index 18841c3f64..8e78b030e5 100644
+--- a/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx
+@@ -4,6 +4,7 @@ import { useGT, useLocale } from "gt-react";
+ import { useState } from "react";
+ 
+ import { formatContextWindowTokens } from "../../lib/contextWindow";
++import { useFormattingLocale } from "../../i18n/I18nProvider";
+ import { cn } from "../../lib/utils";
+ import { useThreadProjection } from "../../state/entities";
+ import type { ContextUsageBreakdown, ContextUsageRowKind } from "./ThreadDetailsContext.logic";
+@@ -27,21 +28,69 @@ const CONTEXT_ZH = {
+   autoCompact: "自动压缩阈值",
+ } as const;
+ 
++// One palette at matched lightness, shared by every bar in the panel.
+ const CATEGORY_COLOR: Record<InsightCategoryKey, string> = {
+-  system: "#ea580c",
+-  user: "#2563eb",
+-  tools: "#0d9488",
+-  reasoning: "#7c3aed",
+-  assistant: "#4f46e5",
++  system: "#818cf8",
++  user: "#38bdf8",
++  tools: "#34d399",
++  reasoning: "#c084fc",
++  assistant: "#fbbf24",
+ };
+ 
+ const TIMING_COLOR: Record<TimingPhaseKey, string> = {
+-  tools: "color-mix(in srgb, #14b8a6 56%, var(--muted-foreground) 20%)",
+-  reasoning: "color-mix(in srgb, #8b5cf6 54%, var(--muted-foreground) 22%)",
+-  assistant: "color-mix(in srgb, #e11d48 50%, var(--muted-foreground) 26%)",
+-  wait: "color-mix(in srgb, var(--info) 56%, var(--muted-foreground) 22%)",
++  tools: CATEGORY_COLOR.tools,
++  reasoning: CATEGORY_COLOR.reasoning,
++  assistant: CATEGORY_COLOR.assistant,
++  wait: "#f9a8d4",
+ };
+ 
++const CACHED_COLOR = CATEGORY_COLOR.user;
++const NEW_INPUT_COLOR = CATEGORY_COLOR.assistant;
++
++const STEP_COPY = {
++  zh: {
++    section: "本步",
++    output: "输出",
++    reasoning: "其中思考",
++    toolUses: "工具调用",
++    duration: "耗时",
++    cost: "费用",
++    toCompact: "距自动压缩",
++  },
++  en: {
++    section: "Last step",
++    output: "Output",
++    reasoning: "Reasoning",
++    toolUses: "Tool calls",
++    duration: "Duration",
++    cost: "Cost",
++    toCompact: "Until compaction",
++  },
++} as const;
++
++function formatCost(amount: number, currency: string) {
++  try {
++    return new Intl.NumberFormat(undefined, {
++      style: "currency",
++      currency,
++      maximumFractionDigits: amount < 1 ? 3 : 2,
++    }).format(amount);
++  } catch {
++    return `${amount.toFixed(3)} ${currency}`;
++  }
++}
++
++function formatCachePercent(percent: number) {
++  if (percent > 0 && percent < 1) return "<1%";
++  if (percent < 100 && percent > 99) return ">99%";
++  return `${Math.round(Math.max(0, percent))}%`;
++}
++
++function formatShare(percent: number) {
++  if (percent > 0 && percent < 0.1) return "<0.1";
++  return percent.toFixed(1);
++}
++
+ const CONTEXT_ROW_DOT_COLOR: Record<ContextUsageRowKind, string> = {
+   cachedInput: "color-mix(in srgb, var(--info) 62%, var(--muted-foreground) 18%)",
+   uncachedInput: "color-mix(in srgb, var(--foreground) 38%, transparent)",
+@@ -69,6 +118,8 @@ export function ThreadDetailsContextBody({
+ }) {
+   const gt = useGT();
+   const isZh = useLocale().toLowerCase().startsWith("zh");
++  const formattingLocale = useFormattingLocale();
++  const fmtTokens = (tokens: number) => formatContextWindowTokens(tokens, formattingLocale);
+   const [contextHover, setContextHover] = useState<string | null>(null);
+   const [timingHover, setTimingHover] = useState<string | null>(null);
+   const [trendMode, setTrendMode] = useState<"full" | "delta">("full");
+@@ -132,7 +183,7 @@ export function ThreadDetailsContextBody({
+       : (trendPoints[trendPoints.length - 1] ?? null);
+ 
+   const usedPercentExact =
+-    usage.maxTokens !== null && usage.maxTokens > 0
++    usage.maxTokens != null && usage.maxTokens > 0
+       ? Math.min(100, (usage.usedTokens / usage.maxTokens) * 100)
+       : null;
+   const remainingPercentExact =
+@@ -142,17 +193,55 @@ export function ThreadDetailsContextBody({
+     breakdown.uncachedInputTokens !== null &&
+     breakdown.cacheHitPercent !== null;
+ 
++  const cacheTotal = (breakdown.cachedInputTokens ?? 0) + (breakdown.uncachedInputTokens ?? 0);
++  const cachedPercentExact =
++    cacheTotal > 0 ? ((breakdown.cachedInputTokens ?? 0) / cacheTotal) * 100 : 0;
++  const stepCopy = isZh ? STEP_COPY.zh : STEP_COPY.en;
++  const stepOutput = usage.lastOutputTokens ?? usage.outputTokens ?? null;
++  const stepReasoning = usage.lastReasoningOutputTokens ?? usage.reasoningOutputTokens ?? null;
++  const stepStats = [
++    stepOutput !== null && stepOutput > 0
++      ? { key: "output", name: stepCopy.output, value: fmtTokens(stepOutput) }
++      : null,
++    stepReasoning !== null && stepReasoning > 0
++      ? {
++          key: "reasoning",
++          name: stepCopy.reasoning,
++          value: fmtTokens(stepReasoning),
++        }
++      : null,
++    usage.toolUses != null && usage.toolUses > 0
++      ? { key: "tools", name: stepCopy.toolUses, value: String(usage.toolUses) }
++      : null,
++    usage.durationMs != null && usage.durationMs > 0
++      ? { key: "duration", name: stepCopy.duration, value: formatDurationCompact(usage.durationMs) }
++      : null,
++    usage.cost != null && usage.cost.amount > 0
++      ? {
++          key: "cost",
++          name: stepCopy.cost,
++          value: formatCost(usage.cost.amount, usage.cost.currency),
++        }
++      : null,
++    threshold !== null && threshold > usage.usedTokens
++      ? {
++          key: "compact",
++          name: stepCopy.toCompact,
++          value: fmtTokens(threshold - usage.usedTokens),
++        }
++      : null,
++  ].filter((stat) => stat !== null);
++
+   return (
+     <>
+       {/* Top summary row: 已使用 xx.x%  |  193.9k / 512.0k */}
+-      {usedPercentExact !== null && usage.maxTokens !== null ? (
++      {usedPercentExact !== null && usage.maxTokens != null ? (
+         <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
+           <span className="font-semibold text-foreground">
+             {isZh ? CONTEXT_ZH.used : gt`Used`} {usedPercentExact.toFixed(1)}%
+           </span>
+           <span className="text-muted-foreground">
+-            {formatContextWindowTokens(usage.usedTokens)} /{" "}
+-            {formatContextWindowTokens(usage.maxTokens)}
++            {fmtTokens(usage.usedTokens)} / {fmtTokens(usage.maxTokens)}
+           </span>
+         </div>
+       ) : null}
+@@ -172,7 +261,7 @@ export function ThreadDetailsContextBody({
+                 style={{
+                   width: `${widthPct}%`,
+                   backgroundColor: CATEGORY_COLOR[slice.key],
+-                  opacity: contextHover !== null && contextHover !== slice.key ? 0.28 : 0.92,
++                  opacity: contextHover !== null && contextHover !== slice.key ? 0.3 : 1,
+                 }}
+                 onMouseEnter={() => setContextHover(slice.key)}
+               />
+@@ -193,7 +282,7 @@ export function ThreadDetailsContextBody({
+         <div className="flex flex-col gap-1.5 pt-0.5 text-xs">
+           {model.currentSlices.map((slice) => {
+             const shareOfWindow =
+-              compositionDenom > 0 ? ((slice.tokens / compositionDenom) * 100).toFixed(1) : "0.0";
++              compositionDenom > 0 ? formatShare((slice.tokens / compositionDenom) * 100) : "0.0";
+             return (
+               <div
+                 key={slice.key}
+@@ -207,16 +296,14 @@ export function ThreadDetailsContextBody({
+                 <span className="flex min-w-0 items-center gap-2">
+                   <span
+                     aria-hidden
+-                    className="size-2.5 shrink-0 rounded-xs"
++                    className="size-2 shrink-0 rounded-full"
+                     style={{ backgroundColor: CATEGORY_COLOR[slice.key] }}
+                   />
+                   <span className="truncate text-foreground/85">{categoryLabels[slice.key]}</span>
+                 </span>
+                 <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+-                  <span className="text-muted-foreground">
+-                    {formatContextWindowTokens(slice.tokens)}
+-                  </span>
+-                  <span className="w-11 text-right font-semibold text-foreground">
++                  <span className="text-muted-foreground">{fmtTokens(slice.tokens)}</span>
++                  <span className="w-11 text-right font-medium text-foreground">
+                     {shareOfWindow}%
+                   </span>
+                 </span>
+@@ -228,17 +315,15 @@ export function ThreadDetailsContextBody({
+               <span className="flex min-w-0 items-center gap-2">
+                 <span
+                   aria-hidden
+-                  className="size-2.5 shrink-0 rounded-xs border border-border/80 bg-muted/60"
++                  className="size-2 shrink-0 rounded-full border border-border bg-transparent"
+                 />
+                 <span className="truncate text-muted-foreground">
+                   {isZh ? CONTEXT_ZH.remaining : gt`Remaining`}
+                 </span>
+               </span>
+               <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+-                <span className="text-muted-foreground">
+-                  {formatContextWindowTokens(remainingTokens)}
+-                </span>
+-                <span className="w-11 text-right font-semibold text-foreground">
++                <span className="text-muted-foreground">{fmtTokens(remainingTokens)}</span>
++                <span className="w-11 text-right font-medium text-foreground">
+                   {remainingPercentExact.toFixed(1)}%
+                 </span>
+               </span>
+@@ -256,7 +341,7 @@ export function ThreadDetailsContextBody({
+                 className="h-full rounded-l-full"
+                 style={{
+                   width: `${breakdown.cacheHitPercent}%`,
+-                  backgroundColor: "#2563eb",
++                  backgroundColor: CACHED_COLOR,
+                 }}
+               />
+             ) : null}
+@@ -265,7 +350,7 @@ export function ThreadDetailsContextBody({
+                 className="h-full rounded-r-full"
+                 style={{
+                   width: `${100 - breakdown.cacheHitPercent}%`,
+-                  backgroundColor: "#c2410c",
++                  backgroundColor: NEW_INPUT_COLOR,
+                 }}
+               />
+             ) : null}
+@@ -275,7 +360,7 @@ export function ThreadDetailsContextBody({
+               <span
+                 aria-hidden
+                 className="size-2 shrink-0 rounded-full"
+-                style={{ backgroundColor: "#2563eb" }}
++                style={{ backgroundColor: CACHED_COLOR }}
+               />
+               <span className="truncate">
+                 {isZh ? CONTEXT_ZH.cachedReuse : rowLabels.cachedInput}
+@@ -283,10 +368,10 @@ export function ThreadDetailsContextBody({
+             </span>
+             <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+               <span className="text-muted-foreground">
+-                {formatContextWindowTokens(breakdown.cachedInputTokens)}
++                {fmtTokens(breakdown.cachedInputTokens)}
+               </span>
+-              <span className="w-11 text-right font-semibold text-foreground">
+-                {breakdown.cacheHitPercent}%
++              <span className="w-11 text-right font-medium text-foreground">
++                {formatCachePercent(cachedPercentExact)}
+               </span>
+             </span>
+           </div>
+@@ -295,7 +380,7 @@ export function ThreadDetailsContextBody({
+               <span
+                 aria-hidden
+                 className="size-2 shrink-0 rounded-full"
+-                style={{ backgroundColor: "#c2410c" }}
++                style={{ backgroundColor: NEW_INPUT_COLOR }}
+               />
+               <span className="truncate">
+                 {isZh ? CONTEXT_ZH.newInput : rowLabels.uncachedInput}
+@@ -303,10 +388,10 @@ export function ThreadDetailsContextBody({
+             </span>
+             <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+               <span className="text-muted-foreground">
+-                {formatContextWindowTokens(breakdown.uncachedInputTokens)}
++                {fmtTokens(breakdown.uncachedInputTokens)}
+               </span>
+-              <span className="w-11 text-right font-semibold text-foreground">
+-                {Math.max(0, 100 - breakdown.cacheHitPercent)}%
++              <span className="w-11 text-right font-medium text-foreground">
++                {formatCachePercent(100 - cachedPercentExact)}
+               </span>
+             </span>
+           </div>
+@@ -324,13 +409,29 @@ export function ThreadDetailsContextBody({
+                 <span className="truncate">{rowLabels[row.kind]}</span>
+               </span>
+               <span className="shrink-0 font-medium text-foreground/85 tabular-nums">
+-                {formatContextWindowTokens(row.tokens)}
++                {fmtTokens(row.tokens)}
+               </span>
+             </div>
+           ))}
+         </div>
+       ) : null}
+ 
++      {stepStats.length > 0 ? (
++        <div className="flex flex-col gap-1 border-t border-border/40 pt-2">
++          <span className="text-2xs text-muted-foreground">{stepCopy.section}</span>
++          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-3xs">
++            {stepStats.map((stat) => (
++              <div key={stat.key} className="flex items-center justify-between gap-1.5">
++                <span className="truncate text-muted-foreground">{stat.name}</span>
++                <span className="shrink-0 font-medium text-foreground/85 tabular-nums">
++                  {stat.value}
++                </span>
++              </div>
++            ))}
++          </div>
++        </div>
++      ) : null}
++
+       {threshold !== null && threshold > 0 ? (
+         <div className="flex items-center justify-between gap-2 border-t border-border/35 pt-1.5 text-3xs text-muted-foreground tabular-nums">
+           <span>
+@@ -340,8 +441,8 @@ export function ThreadDetailsContextBody({
+           </span>
+           <span>
+             {thresholdPercent !== null
+-              ? `${formatContextWindowTokens(threshold)} (${thresholdPercent}%)`
+-              : formatContextWindowTokens(threshold)}
++              ? `${fmtTokens(threshold)} (${thresholdPercent}%)`
++              : fmtTokens(threshold)}
+           </span>
+         </div>
+       ) : null}
+@@ -397,14 +498,14 @@ export function ThreadDetailsContextBody({
+             <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
+               <span>{`T${activeTrendPoint.turnIndex}`}</span>
+               <span className="truncate">
+-                {`${formatContextWindowTokens(activeTrendPoint.usedTokens)} (${activeTrendPoint.deltaTokens >= 0 ? "+" : "-"}${formatContextWindowTokens(Math.abs(activeTrendPoint.deltaTokens))})${activeTrendPoint.durationMs > 0 ? ` · ${formatDurationCompact(activeTrendPoint.durationMs)}` : ""}`}
++                {`${fmtTokens(activeTrendPoint.usedTokens)} (${activeTrendPoint.deltaTokens >= 0 ? "+" : "-"}${fmtTokens(Math.abs(activeTrendPoint.deltaTokens))})${activeTrendPoint.durationMs > 0 ? ` · ${formatDurationCompact(activeTrendPoint.durationMs)}` : ""}`}
+               </span>
+             </div>
+           ) : null}
+ 
+           <div className="flex items-stretch gap-1.5">
+             <div className="flex flex-col justify-between py-0.5 text-end text-3xs text-muted-foreground/75 tabular-nums">
+-              <span>{formatContextWindowTokens(maxTrendTokens)}</span>
++              <span>{fmtTokens(maxTrendTokens)}</span>
+               <span>0</span>
+             </div>
+             <svg
+@@ -442,7 +543,7 @@ export function ThreadDetailsContextBody({
+                   <g
+                     key={point.turnIndex}
+                     className="cursor-pointer transition-opacity duration-100"
+-                    style={{ opacity: dimmed ? 0.3 : 0.85 }}
++                    style={{ opacity: dimmed ? 0.3 : 1 }}
+                     onMouseEnter={() => setHoveredTurnIndex(idx)}
+                   >
+                     {point.segments.map((seg) => {
+@@ -500,21 +601,21 @@ export function ThreadDetailsContextBody({
+                     : formatDurationCompact(model.totalActiveMs)}
+                 </span>
+               </div>
+-              {model.timingRibbon.length > 0 ? (
++              {model.timingSlices.length > 0 ? (
+                 <div
+-                  className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted-foreground/15 dark:bg-muted-foreground/20"
++                  className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted-foreground/15 dark:bg-muted-foreground/20"
+                   onMouseLeave={() => setTimingHover(null)}
+                 >
+-                  {model.timingRibbon.map((band) => (
++                  {model.timingSlices.map((slice) => (
+                     <span
+-                      key={band.id}
++                      key={slice.key}
+                       className="h-full transition-opacity duration-150"
+                       style={{
+-                        width: `${band.widthPercent}%`,
+-                        backgroundColor: TIMING_COLOR[band.key],
+-                        opacity: timingHover !== null && timingHover !== band.key ? 0.25 : 0.82,
++                        width: `${slice.sharePercent}%`,
++                        backgroundColor: TIMING_COLOR[slice.key],
++                        opacity: timingHover !== null && timingHover !== slice.key ? 0.3 : 1,
+                       }}
+-                      onMouseEnter={() => setTimingHover(band.key)}
++                      onMouseEnter={() => setTimingHover(slice.key)}
+                     />
+                   ))}
+                 </div>
+@@ -530,17 +631,17 @@ export function ThreadDetailsContextBody({
+                     onMouseEnter={() => setTimingHover(slice.key)}
+                     onMouseLeave={() => setTimingHover(null)}
+                   >
+-                    <span className="flex min-w-0 items-center gap-1.5">
++                    <span className="flex shrink-0 items-center gap-1.5">
+                       <span
+                         aria-hidden
+                         className="size-1.5 shrink-0 rounded-full"
+                         style={{ backgroundColor: TIMING_COLOR[slice.key] }}
+                       />
+-                      <span className="truncate text-muted-foreground">
++                      <span className="shrink-0 text-muted-foreground">
+                         {timingLabels[slice.key]}
+                       </span>
+                     </span>
+-                    <span className="shrink-0 text-foreground/80 tabular-nums">
++                    <span className="min-w-0 truncate text-foreground/80 tabular-nums">
+                       {`${formatDurationCompact(slice.durationMs)} · ${Math.round(slice.sharePercent)}%`}
+                     </span>
+                   </div>
+@@ -554,8 +655,8 @@ export function ThreadDetailsContextBody({
+               <span>{gt`Session total`}</span>
+               <span>
+                 {model.cacheHitPercent !== null
+-                  ? `${formatContextWindowTokens(model.totalBilledTokens)} · ${Math.round(model.cacheHitPercent)}% ${gt`cached`}`
+-                  : formatContextWindowTokens(model.totalBilledTokens)}
++                  ? `${fmtTokens(model.totalBilledTokens)} · ${Math.round(model.cacheHitPercent)}% ${gt`cached`}`
++                  : fmtTokens(model.totalBilledTokens)}
+               </span>
+             </div>
+           ) : null}
+diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx
+index 49b853f340..3804d99de6 100644
+--- a/apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsPanel.browser.test.tsx
+@@ -443,19 +443,18 @@ it("expands the Context row to show reported latest-call token counts and collap
+ 
+   const trigger = page.getByRole("button", { name: /^Context:/ });
+   await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+-  await expect.element(page.getByText("Cache hit")).toBeVisible();
+   await expect.element(page.getByText("Cached input", { exact: true })).toBeVisible();
+   await expect.element(page.getByText("New input", { exact: true })).toBeVisible();
+   await expect.element(page.getByText("Output", { exact: true })).toBeVisible();
+-  await expect.element(page.getByText("Includes reasoning", { exact: true })).toBeVisible();
++  await expect.element(page.getByText("Reasoning", { exact: true })).toBeVisible();
+ 
+   await trigger.click();
+   await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+-  await expect.element(page.getByText("Cache hit")).not.toBeInTheDocument();
++  await expect.element(page.getByText("Cached input", { exact: true })).not.toBeInTheDocument();
+ 
+   await trigger.click();
+   await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+-  await expect.element(page.getByText("Cache hit")).toBeVisible();
++  await expect.element(page.getByText("Cached input", { exact: true })).toBeVisible();
+ });
+ 
+ it("keeps the Context row non-expandable when only totals are reported", async () => {
+diff --git a/apps/web/src/components/chat/ThreadDetailsUsage.tsx b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+index 4528daa40b..61262743b7 100644
+--- a/apps/web/src/components/chat/ThreadDetailsUsage.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+@@ -21,7 +21,6 @@ import { msg, useGT, useLocale, useMessages } from "gt-react";
+ import { ChevronDownIcon } from "lucide-react";
+ import { useId, useState, type ReactNode } from "react";
+ 
+-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+ import { usePrimarySettings } from "../../hooks/useSettings";
+ import { useNowMinute } from "../../hooks/useNowMinute";
+ import { useEnvironmentScope } from "../../state/session";
+@@ -33,7 +32,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
+ import { Button } from "../ui/button";
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+ import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+-import { SegmentedBatteryBar, barColor, limitHealthTextClass } from "../usage/UsageLimits";
++import { SegmentedBatteryBar, limitHealthTextClass } from "../usage/UsageLimits";
+ import { formatContextWindowCompactionMessage } from "./compaction.logic";
+ import { buildContextUsageBreakdown } from "./ThreadDetailsContext.logic";
+ import { ThreadDetailsContextBody } from "./ThreadDetailsContextInsights";
+@@ -93,9 +92,6 @@ export function ThreadDetailsUsage({
+   if (!resolved && quotas.length === 0) return null;
+ 
+   const activeProvider = providers.find((entry) => entry.instanceId === providerInstanceId);
+-  const brandColor = activeProvider
+-    ? (normalizeProviderAccentColor(activeProvider.accentColor) ?? barColor(activeProvider.driver))
+-    : undefined;
+   const driver = activeProvider?.driver;
+   const needsAccess =
+     resolved?.kind === "instance" &&
+@@ -168,7 +164,6 @@ export function ThreadDetailsUsage({
+                       now={now}
+                       shortLabel={group.groupName !== null ? (badge ?? name) : name}
+                       isBadge={badge !== null}
+-                      brandColor={brandColor}
+                       driver={driver}
+                     />
+                   ) : (
+@@ -179,7 +174,6 @@ export function ThreadDetailsUsage({
+                       accountLabel={item.accountLabel}
+                       shortLabel={group.groupName !== null ? (badge ?? name) : name}
+                       isBadge={badge !== null}
+-                      brandColor={brandColor}
+                       driver={driver}
+                     />
+                   ),
+@@ -193,6 +187,15 @@ export function ThreadDetailsUsage({
+   );
+ }
+ 
++/** Within a day the clock time reads best; further out, the date. */
++function formatResetAt(resetsAt: number, now: number, locale: string) {
++  const options: Intl.DateTimeFormatOptions =
++    resetsAt - now < 24 * 60 * 60 * 1000
++      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
++      : { month: "numeric", day: "numeric" };
++  return new Intl.DateTimeFormat(locale, options).format(new Date(resetsAt));
++}
++
+ function InstanceNoticeRow({ limits }: { readonly limits: ServerProviderUsageLimits }) {
+   const gt = useGT();
+   const m = useMessages();
+@@ -336,8 +339,8 @@ export function ThreadDetailsContext({
+           onToggle={hasDetails ? () => setExpanded((open) => !open) : undefined}
+           value={
+             maxTokens !== null
+-              ? hasDetails && expanded && used !== null
+-                ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)} · ${used}%`
++              ? hasDetails && expanded
++                ? ""
+                 : `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
+               : usedTokens
+           }
+@@ -396,7 +399,9 @@ function CompactLimitMeterRow({
+   tooltip,
+   brandColor,
+   driver,
++  resetLabel = null,
+ }: {
++  readonly resetLabel?: string | null;
+   readonly label: string;
+   readonly shortLabel: string;
+   readonly isBadge?: boolean;
+@@ -449,6 +454,9 @@ function CompactLimitMeterRow({
+         >
+           {value}
+         </span>
++        <span className="w-9 shrink-0 text-end text-3xs text-muted-foreground tabular-nums">
++          {resetLabel}
++        </span>
+         {description.length > 0 ? (
+           <span id={descriptionId} hidden>
+             {description.join(". ")}
+@@ -484,6 +492,7 @@ function LimitRow({
+ }) {
+   const gt = useGT();
+   const m = useMessages();
++  const locale = useLocale();
+   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+   const left = remainingPercent(window);
+   const pace = paceOf(window, now);
+@@ -510,6 +519,7 @@ function LimitRow({
+       description={details}
+       brandColor={brandColor}
+       driver={driver}
++      resetLabel={resetsAt > now ? formatResetAt(resetsAt, now, locale) : null}
+       tooltip={
+         <>
+           <span className="text-foreground">
+@@ -543,6 +553,7 @@ function PoolRow({
+ }) {
+   const gt = useGT();
+   const m = useMessages();
++  const locale = useLocale();
+   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+   const left = window.remainingPercent;
+   const accounts = window.members.length;
+@@ -578,6 +589,7 @@ function PoolRow({
+       description={details}
+       brandColor={brandColor}
+       driver={driver}
++      resetLabel={next ? formatResetAt(next.at, now, locale) : null}
+       tooltip={
+         <>
+           <span className="text-foreground">
+diff --git a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+index 6de96db9f1..29335be507 100644
+--- a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
++++ b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+@@ -24,7 +24,9 @@ import { environmentPresentations } from "../../state/presentation";
+ import { serverEnvironment } from "../../state/server";
+ import { useUsage } from "../../state/usage";
+ import { useAtomCommand } from "../../state/use-atom-command";
++import { limitHealthColor } from "./UsageLimits";
+ import { AntigravityIcon, ClaudeAI, OpenAI } from "../Icons";
++import { QuotaResetCelebration, type QuotaResetEvent } from "./QuotaResetCelebration";
+ import {
+   formatCompactLimitLabel,
+   groupCompactLimitWindows,
+@@ -62,6 +64,7 @@ const QUOTA_ZH = {
+   today: "今",
+   weekdays: ["日", "一", "二", "三", "四", "五", "六"] as const,
+   triggerAria: "查看 Agent 额度与用量摘要",
++  noData: "暂无数据",
+ } as const;
+ 
+ const USAGE_PROVIDER_COLOR: Record<string, string> = {
+@@ -110,16 +113,10 @@ function DriverLogo({
+ 
+ function pctTextClass(percent: number): string {
+   if (percent <= 15) return "text-destructive";
+-  if (percent <= 35) return "text-warning";
++  if (percent <= 30) return "text-warning";
+   return "text-sidebar-foreground";
+ }
+ 
+-function quotaFillColor(percent: number, brandColor: string): string {
+-  if (percent <= 15) return "#ef4444";
+-  if (percent <= 35) return "#f59e0b";
+-  return brandColor;
+-}
+-
+ interface QuotaRowItem {
+   readonly id: string;
+   readonly label: string;
+@@ -442,7 +439,7 @@ function SidebarQuotaPopoverBody({
+               <div className="space-y-1">
+                 {q.windows.map((w) => {
+                   const filled = Math.round(Math.max(0, Math.min(100, w.remainingPercent)) / 10);
+-                  const fillColor = quotaFillColor(w.remainingPercent, q.color);
++                  const fillColor = limitHealthColor(w.remainingPercent);
+                   return (
+                     <div
+                       key={w.label}
+@@ -486,40 +483,48 @@ function SidebarQuotaPopoverBody({
+             </span>
+           ) : null}
+         </div>
+-        <div className="grid grid-cols-7 items-end gap-1.5">
+-          {daily7d.map((item) => {
+-            const pct =
+-              daily7dMax > 0 && item.costUsd > 0
+-                ? Math.max(10, Math.round((item.costUsd / daily7dMax) * 100))
+-                : 4;
+-            return (
+-              <div
+-                key={item.day}
+-                onMouseEnter={() => setHoveredTip(`${item.day} · ${item.costLabel}`)}
+-                onMouseLeave={() => setHoveredTip(null)}
+-                className="flex flex-col items-center gap-1"
+-              >
+-                <div className="flex h-8 w-full items-end justify-center rounded bg-muted/40 p-0.5">
++        {daily7dMax === 0 ? (
++          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
++        ) : (
++          <div className="grid grid-cols-7 items-end gap-1.5">
++            {daily7d.map((item) => {
++              const pct =
++                daily7dMax > 0 && item.costUsd > 0
++                  ? Math.max(10, Math.round((item.costUsd / daily7dMax) * 100))
++                  : 4;
++              return (
++                <div
++                  key={item.day}
++                  onMouseEnter={() => setHoveredTip(`${item.day} · ${item.costLabel}`)}
++                  onMouseLeave={() => setHoveredTip(null)}
++                  className="flex flex-col items-center gap-1"
++                >
++                  <div className="flex h-8 w-full items-end justify-center rounded bg-muted/40 p-0.5">
++                    <span
++                      className={cn(
++                        "w-full max-w-3.5 rounded-xs",
++                        item.isToday
++                          ? "bg-primary"
++                          : item.costUsd > 0
++                            ? "bg-primary/50"
++                            : "bg-muted",
++                      )}
++                      style={{ height: `${pct}%` }}
++                    />
++                  </div>
+                   <span
+                     className={cn(
+-                      "w-full max-w-3.5 rounded-xs",
+-                      item.isToday ? "bg-primary" : item.costUsd > 0 ? "bg-primary/50" : "bg-muted",
++                      "text-3xs",
++                      item.isToday ? "font-semibold text-primary" : "text-muted-foreground",
+                     )}
+-                    style={{ height: `${pct}%` }}
+-                  />
++                  >
++                    {item.wdLabel}
++                  </span>
+                 </div>
+-                <span
+-                  className={cn(
+-                    "text-3xs",
+-                    item.isToday ? "font-semibold text-primary" : "text-muted-foreground",
+-                  )}
+-                >
+-                  {item.wdLabel}
+-                </span>
+-              </div>
+-            );
+-          })}
+-        </div>
++              );
++            })}
++          </div>
++        )}
+       </div>
+ 
+       <div className="space-y-1.5">
+@@ -534,17 +539,21 @@ function SidebarQuotaPopoverBody({
+               }`}
+           </span>
+         </div>
+-        <div className="grid grid-flow-col grid-rows-7 gap-0.5">
+-          {heatmapCells.map((cell) => (
+-            <span
+-              key={cell.day}
+-              onMouseEnter={() => setHoveredTip(cell.tooltip)}
+-              onMouseLeave={() => setHoveredTip(null)}
+-              className="block aspect-square w-full rounded-xs bg-muted/60"
+-              style={cell.level > 0 ? { backgroundColor: heatmapColor(cell.level) } : undefined}
+-            />
+-          ))}
+-        </div>
++        {maxDayTokens === 0 ? (
++          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
++        ) : (
++          <div className="grid grid-flow-col grid-rows-7 gap-0.5">
++            {heatmapCells.map((cell) => (
++              <span
++                key={cell.day}
++                onMouseEnter={() => setHoveredTip(cell.tooltip)}
++                onMouseLeave={() => setHoveredTip(null)}
++                className="block aspect-square w-full rounded-xs bg-muted/60"
++                style={cell.level > 0 ? { backgroundColor: heatmapColor(cell.level) } : undefined}
++              />
++            ))}
++          </div>
++        )}
+       </div>
+     </div>
+   );
+@@ -554,6 +563,38 @@ function SidebarQuotaPopoverBody({
+  * Compact Agent quota indicator occupying the spare right side of the sidebar footer.
+  * Automatically yields (returns null) whenever the undo notice or another footer item needs that space.
+  */
++function quotaPercents(quotas: readonly QuotaRowItem[]): ReadonlyMap<string, number> {
++  return new Map(
++    quotas.flatMap((q) =>
++      q.windows.map((w) => [`${q.id}:${w.label}`, w.remainingPercent] as const),
++    ),
++  );
++}
++
++/** A window that gained 30+ points since the last poll has reset. */
++function findQuotaReset(
++  previous: ReadonlyMap<string, number>,
++  quotas: readonly QuotaRowItem[],
++): QuotaResetEvent | null {
++  for (const q of quotas) {
++    for (const w of q.windows) {
++      const key = `${q.id}:${w.label}`;
++      const before = previous.get(key);
++      if (before !== undefined && w.remainingPercent - before >= 30) {
++        return {
++          id: `${key}:${w.remainingPercent}`,
++          agentLabel: q.label,
++          windowLabel: w.label,
++          prevPercent: before,
++          nextPercent: w.remainingPercent,
++          color: q.color,
++        };
++      }
++    }
++  }
++  return null;
++}
++
+ export function SidebarFooterQuotaPill() {
+   const undoNotice = useThreadUndoNotice((state) => state.notice);
+   const navigate = useNavigate();
+@@ -561,8 +602,23 @@ export function SidebarFooterQuotaPill() {
+   const now = Date.parse(`${nowMinute}:00Z`);
+   const quotas = useAgentQuotas(now);
+   const [open, setOpen] = useState(false);
++  const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
++  const quotaSignature = quotas
++    .flatMap((q) => q.windows.map((w) => `${q.id}:${w.label}:${w.remainingPercent}`))
++    .join("|");
++  const [seenSignature, setSeenSignature] = useState(quotaSignature);
++  const [seenPercents, setSeenPercents] = useState(() => quotaPercents(quotas));
++  if (seenSignature !== quotaSignature) {
++    const next = quotaPercents(quotas);
++    const reset = findQuotaReset(seenPercents, quotas);
++    setSeenSignature(quotaSignature);
++    setSeenPercents(next);
++    if (reset !== null) setCelebration(reset);
++  }
+ 
+-  if (undoNotice !== null || quotas.length === 0) return null;
++  if (undoNotice !== null || quotas.length === 0) {
++    return <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />;
++  }
+ 
+   return (
+     <SidebarMenuItem className="ml-auto flex min-w-0 flex-1 items-center justify-end overflow-hidden">
+@@ -633,6 +689,7 @@ export function SidebarFooterQuotaPill() {
+           ) : null}
+         </PopoverPopup>
+       </Popover>
++      <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />
+     </SidebarMenuItem>
+   );
+ }
+diff --git a/apps/web/src/components/usage/UsageLimits.tsx b/apps/web/src/components/usage/UsageLimits.tsx
+index 6afe0eede7..b766819029 100644
+--- a/apps/web/src/components/usage/UsageLimits.tsx
++++ b/apps/web/src/components/usage/UsageLimits.tsx
+@@ -72,8 +72,8 @@ const LIMIT_HEALTH_TEXT_CLASS: Record<LimitHealthLevel, string> = {
+ 
+ export function limitHealthColor(
+   remaining: number,
+-  brandColor?: string | undefined,
+-  driver?: ServerProvider["driver"] | undefined,
++  _brandColor?: string | undefined,
++  _driver?: ServerProvider["driver"] | undefined,
+ ): string {
+   const level = limitHealthLevel(remaining);
+   if (level === "critical") {
+@@ -82,12 +82,7 @@ export function limitHealthColor(
+   if (level === "warning") {
+     return "color-mix(in srgb, var(--warning) 72%, var(--muted-foreground) 8%)";
+   }
+-  if (brandColor) {
+-    // Keep Claude's warm terracotta calmer in healthy states so amber/red warnings stay unmistakable.
+-    return driver === "claudeAgent"
+-      ? `color-mix(in srgb, ${brandColor} 48%, var(--muted-foreground) 24%)`
+-      : `color-mix(in srgb, ${brandColor} 62%, var(--muted-foreground) 14%)`;
+-  }
++  // Healthy reads as health on every surface; brand color stays on logos and labels.
+   return "color-mix(in srgb, var(--success) 56%, var(--muted-foreground) 16%)";
+ }
+ 
+-- 
+2.56.1
+

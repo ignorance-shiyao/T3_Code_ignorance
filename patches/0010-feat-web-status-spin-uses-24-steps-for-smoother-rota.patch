@@ -1,0 +1,27 @@
+From 51c4dc0f1875bc7b61f0eadac20441aaa1bd9201 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 9 Dec 2026 17:42:30 +0800
+Subject: [PATCH 10/15] feat(web): status spin uses 24 steps for smoother
+ rotation
+
+12 steps per 3s looked choppy; 24 steps is 8 frames a second.
+---
+ apps/web/src/index.css | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/apps/web/src/index.css b/apps/web/src/index.css
+index b67a25cda9..7dbbbdeee7 100644
+--- a/apps/web/src/index.css
++++ b/apps/web/src/index.css
+@@ -240,7 +240,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+      compositor updates discrete frames instead of every vsync. */
+   --animate-status-pulse: status-pulse 2s infinite;
+   --animate-status-ping: status-ping 2s infinite;
+-  --animate-status-spin: spin 3s steps(12) infinite;
++  --animate-status-spin: spin 3s steps(24) infinite;
+   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
+      The row alternates two identical keyframes so each stash restarts it without a remount. */
+   --animate-stash-pulse-row: stash-pulse-row 1400ms;
+-- 
+2.56.1
+

@@ -1,0 +1,43 @@
+From b27db0ca81c1db57f09dc8c266af6585754cf968 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 9 Dec 2026 17:51:41 +0800
+Subject: [PATCH 13/15] fix(web): needs-you filter shows a pressed state and
+ singular label
+
+In a real client the pressed and unpressed button looked the same. It now uses the warning ghost button with a tinted pressed background, and reads "1 thread needs you".
+---
+ apps/web/src/components/sidebar/SidebarThreadHeader.tsx | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 39c0c95c16..c2d547e153 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -60,7 +60,9 @@ export function SidebarThreadHeader({
+   const isZh = useLocale().toLowerCase().startsWith("zh");
+   const needsYouText = isZh
+     ? `${needsYouCount} 个线程等你处理`
+-    : `${needsYouCount} threads need you`;
++    : needsYouCount === 1
++      ? "1 thread needs you"
++      : `${needsYouCount} threads need you`;
+   const history = useSearchQueryHistoryStore();
+   const resultsVisible = isSearching && searchResultCount > 0;
+   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
+@@ -141,10 +143,11 @@ export function SidebarThreadHeader({
+           <Button
+             type="button"
+             size="xs"
+-            variant={needsYouOnly ? "secondary" : "ghost"}
++            variant="ghost-warning"
++            data-pressed={needsYouOnly ? "" : undefined}
+             aria-pressed={needsYouOnly}
+             aria-label={needsYouText}
+-            className="gap-1 text-warning-foreground tabular-nums"
++            className="gap-1 tabular-nums"
+             onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
+           >
+             <BellDotIcon className="size-3.5" />
+-- 
+2.56.1
+
