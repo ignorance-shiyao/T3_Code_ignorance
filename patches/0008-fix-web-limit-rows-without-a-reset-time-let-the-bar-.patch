@@ -1,7 +1,7 @@
 From 102ee6711da23e7b0fbebf94a9306b354790cd72 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 15:17:34 +0800
-Subject: [PATCH 08/16] fix(web): limit rows without a reset time let the bar
+Subject: [PATCH 08/17] fix(web): limit rows without a reset time let the bar
  fill the row
 
 Providers that report no reset time left an empty column at the end of each row. The column now only renders when a reset time exists.

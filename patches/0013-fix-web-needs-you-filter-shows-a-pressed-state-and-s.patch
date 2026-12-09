@@ -1,7 +1,7 @@
 From 5611e0883ca8a70babf430b75ac1faa2e7b4b310 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:51:41 +0800
-Subject: [PATCH 13/16] fix(web): needs-you filter shows a pressed state and
+Subject: [PATCH 13/17] fix(web): needs-you filter shows a pressed state and
  singular label
 
 In a real client the pressed and unpressed button looked the same. It now uses the warning ghost button with a tinted pressed background, and reads "1 thread needs you".
