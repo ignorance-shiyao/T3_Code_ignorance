@@ -454,9 +454,11 @@ function CompactLimitMeterRow({
         >
           {value}
         </span>
-        <span className="w-9 shrink-0 text-end text-3xs text-muted-foreground tabular-nums">
-          {resetLabel}
-        </span>
+        {resetLabel ? (
+          <span className="w-9 shrink-0 text-end text-3xs text-muted-foreground tabular-nums">
+            {resetLabel}
+          </span>
+        ) : null}
         {description.length > 0 ? (
           <span id={descriptionId} hidden>
             {description.join(". ")}

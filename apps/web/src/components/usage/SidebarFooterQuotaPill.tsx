@@ -453,10 +453,17 @@ function SidebarQuotaPopoverBody({
                 {q.windows.map((w) => {
                   const filled = Math.round(Math.max(0, Math.min(100, w.remainingPercent)) / 10);
                   const fillColor = limitHealthColor(w.remainingPercent);
+                  const resetLabel =
+                    w.resetsAt !== null && w.resetsAt > now
+                      ? formatResetAt(w.resetsAt, now, locale)
+                      : null;
                   return (
                     <div
                       key={w.label}
-                      className="grid grid-cols-[28px_1fr_30px_32px] items-center gap-1.5 text-3xs"
+                      className={cn(
+                        "grid items-center gap-1.5 text-3xs",
+                        resetLabel ? "grid-cols-[28px_1fr_30px_32px]" : "grid-cols-[28px_1fr_30px]",
+                      )}
                     >
                       <span className="rounded bg-muted px-1 py-0.5 text-center font-semibold text-muted-foreground">
                         {w.label}
@@ -478,11 +485,11 @@ function SidebarQuotaPopoverBody({
                       >
                         {w.remainingPercent}%
                       </span>
-                      <span className="text-right text-muted-foreground tabular-nums">
-                        {w.resetsAt !== null && w.resetsAt > now
-                          ? formatResetAt(w.resetsAt, now, locale)
-                          : ""}
-                      </span>
+                      {resetLabel ? (
+                        <span className="text-right text-muted-foreground tabular-nums">
+                          {resetLabel}
+                        </span>
+                      ) : null}
                     </div>
                   );
                 })}
