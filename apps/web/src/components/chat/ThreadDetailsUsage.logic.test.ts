@@ -8,7 +8,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  formatCompactLimitLabel,
+  groupCompactLimitWindows,
+  poolSources,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,5 +128,54 @@ describe("resolveThreadDetailsLimits", () => {
       kind: "pool",
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
+  });
+});
+describe("formatCompactLimitLabel", () => {
+  it("extracts short period badges from compound model window labels", () => {
+    expect(formatCompactLimitLabel("Claude and GPT models · 5-hour")).toEqual({
+      name: "Claude & GPT",
+      badge: "5h",
+    });
+    expect(formatCompactLimitLabel("Gemini Models · Weekly")).toEqual({
+      name: "Gemini",
+      badge: "7d",
+    });
+    expect(formatCompactLimitLabel("Session")).toEqual({
+      name: "5h",
+      badge: "5h",
+    });
+    expect(formatCompactLimitLabel("Weekly")).toEqual({
+      name: "7d",
+      badge: "7d",
+    });
+    expect(formatCompactLimitLabel("Credits")).toEqual({
+      name: "Credits",
+      badge: null,
+    });
+  });
+
+  it("groups compound model windows under their shared model heading", () => {
+    const groups = groupCompactLimitWindows(
+      [
+        "Claude and GPT models · 5-hour",
+        "Gemini Models · 5-hour",
+        "Claude and GPT models · Weekly",
+        "Gemini Models · Weekly",
+      ],
+      (label) => label,
+    );
+    expect(
+      groups.map((group) => ({
+        groupName: group.groupName,
+        badges: group.items.map((entry) => entry.badge),
+      })),
+    ).toEqual([
+      { groupName: "Gemini", badges: ["5h", "7d"] },
+      { groupName: "Claude & GPT", badges: ["5h", "7d"] },
+    ]);
+
+    const flat = groupCompactLimitWindows(["Session", "Weekly"], (label) => label);
+    expect(flat).toHaveLength(1);
+    expect(flat[0]?.groupName).toBeNull();
   });
 });

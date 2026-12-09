@@ -56,6 +56,99 @@ const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof Ga
   },
 };
 
+type LimitHealthLevel = "healthy" | "warning" | "critical";
+
+function limitHealthLevel(remaining: number): LimitHealthLevel {
+  if (remaining > 30) return "healthy";
+  if (remaining > 15) return "warning";
+  return "critical";
+}
+
+const LIMIT_HEALTH_TEXT_CLASS: Record<LimitHealthLevel, string> = {
+  healthy: "text-foreground/85",
+  warning: "text-warning-foreground/90",
+  critical: "text-error-foreground/90",
+};
+
+export function limitHealthColor(
+  remaining: number,
+  brandColor?: string | undefined,
+  driver?: ServerProvider["driver"] | undefined,
+): string {
+  const level = limitHealthLevel(remaining);
+  if (level === "critical") {
+    return "color-mix(in srgb, var(--error) 76%, var(--muted-foreground) 6%)";
+  }
+  if (level === "warning") {
+    return "color-mix(in srgb, var(--warning) 72%, var(--muted-foreground) 8%)";
+  }
+  if (brandColor) {
+    // Keep Claude's warm terracotta calmer in healthy states so amber/red warnings stay unmistakable.
+    return driver === "claudeAgent"
+      ? `color-mix(in srgb, ${brandColor} 48%, var(--muted-foreground) 24%)`
+      : `color-mix(in srgb, ${brandColor} 62%, var(--muted-foreground) 14%)`;
+  }
+  return "color-mix(in srgb, var(--success) 56%, var(--muted-foreground) 16%)";
+}
+
+export function limitHealthTextClass(remaining: number): string {
+  return LIMIT_HEALTH_TEXT_CLASS[limitHealthLevel(remaining)];
+}
+
+const BATTERY_SEGMENT_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+export function SegmentedBatteryBar({
+  percent,
+  size = "sm",
+  tick = null,
+  brandColor,
+  driver,
+}: {
+  readonly percent: number;
+  readonly size?: "sm" | "md";
+  readonly tick?: number | null;
+  readonly brandColor?: string | undefined;
+  readonly driver?: ServerProvider["driver"] | undefined;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const color = limitHealthColor(clamped, brandColor, driver);
+  const fullCount = Math.floor(clamped / 10);
+  const hasPartial = clamped % 10 >= 4;
+  return (
+    <span className="relative grid w-full grid-cols-10 gap-0.5">
+      {BATTERY_SEGMENT_INDICES.map((index) => {
+        const state =
+          index < fullCount ? "full" : index === fullCount && hasPartial ? "partial" : "empty";
+        return (
+          <span
+            key={index}
+            aria-hidden
+            className={
+              size === "md"
+                ? "block h-2 rounded-xs bg-muted-foreground/15 dark:bg-muted-foreground/20"
+                : "block h-1.5 rounded-xs bg-muted-foreground/15 dark:bg-muted-foreground/20"
+            }
+            style={
+              state === "full"
+                ? { backgroundColor: color, opacity: 0.82 }
+                : state === "partial"
+                  ? { backgroundColor: color, opacity: 0.36 }
+                  : undefined
+            }
+          />
+        );
+      })}
+      {tick !== null ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground/80"
+          style={{ left: `clamp(1px, ${tick}%, calc(100% - 1px))` }}
+        />
+      ) : null}
+    </span>
+  );
+}
+
 export function barColor(driver: ServerProvider["driver"]): string {
   const presentation = Object.values(PROVIDER_PRESENTATION).find(
     (entry) => entry.driverKind === driver,
@@ -107,7 +200,7 @@ function paceMarkStyles(timeLeft: number | null) {
  * Pace mark styles for the bar given the returned ref. Below 6px there is no room for the gap
  * and tick, so the bar draws neither, as the mobile bars do.
  */
-export function usePaceMark(timeLeft: number | null) {
+function usePaceMark(timeLeft: number | null) {
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const [roomy, setRoomy] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the bar DOM width before paint and remeasures through a ResizeObserver

@@ -13,6 +13,8 @@ import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { TooltipProvider } from "../ui/tooltip";
+import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
@@ -406,4 +408,87 @@ it("names the Changes row's line counts in words for screen readers", async () =
 
   const changes = page.getByRole("button", { name: /^Changes/ });
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);
+});
+
+it("expands the Context row to show reported latest-call token counts and collapses on click", async () => {
+  await using _screen = await render(
+    <TooltipProvider>
+      <ThreadDetailsContext
+        usage={{
+          usedTokens: 124_500,
+          totalProcessedTokens: null,
+          maxTokens: 200_000,
+          remainingTokens: 75_500,
+          usedPercentage: 62.25,
+          remainingPercentage: 37.75,
+          inputTokens: 120_000,
+          cachedInputTokens: 96_000,
+          outputTokens: 4_500,
+          reasoningOutputTokens: 1_200,
+          lastUsedTokens: null,
+          lastInputTokens: null,
+          lastCachedInputTokens: null,
+          lastOutputTokens: null,
+          lastReasoningOutputTokens: null,
+          toolUses: null,
+          durationMs: null,
+          compactsAutomatically: true,
+          autoCompactThreshold: 160_000,
+          cost: null,
+          updatedAt: "2026-12-03T00:00:00.000Z",
+        }}
+      />
+    </TooltipProvider>,
+  );
+
+  const trigger = page.getByRole("button", { name: /^Context:/ });
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect.element(page.getByText("Cache hit")).toBeVisible();
+  await expect.element(page.getByText("Cached input", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("New input", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Output", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Includes reasoning", { exact: true })).toBeVisible();
+
+  await trigger.click();
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect.element(page.getByText("Cache hit")).not.toBeInTheDocument();
+
+  await trigger.click();
+  await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect.element(page.getByText("Cache hit")).toBeVisible();
+});
+
+it("keeps the Context row non-expandable when only totals are reported", async () => {
+  await using _screen = await render(
+    <TooltipProvider>
+      <ThreadDetailsContext
+        usage={{
+          usedTokens: 80_000,
+          totalProcessedTokens: null,
+          maxTokens: 200_000,
+          remainingTokens: 120_000,
+          usedPercentage: 40,
+          remainingPercentage: 60,
+          inputTokens: null,
+          cachedInputTokens: null,
+          outputTokens: null,
+          reasoningOutputTokens: null,
+          lastUsedTokens: null,
+          lastInputTokens: null,
+          lastCachedInputTokens: null,
+          lastOutputTokens: null,
+          lastReasoningOutputTokens: null,
+          toolUses: null,
+          durationMs: null,
+          compactsAutomatically: true,
+          autoCompactThreshold: null,
+          cost: null,
+          updatedAt: "2026-12-03T00:00:00.000Z",
+        }}
+      />
+    </TooltipProvider>,
+  );
+
+  await expect.element(page.getByText("80k / 200k")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^Context:/ })).not.toBeInTheDocument();
 });

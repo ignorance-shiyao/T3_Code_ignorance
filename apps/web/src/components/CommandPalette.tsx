@@ -83,6 +83,7 @@ import {
   MonitorIcon,
   PinIcon,
   PinOffIcon,
+  PanelsTopLeftIcon,
   PlugIcon,
   SquarePenIcon,
   TextSearchIcon,
@@ -1933,6 +1934,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:agent-board",
+    searchTerms: ["tasks", "board", "agent", "任务看板"],
+    title: gt`Open task board`,
+    icon: <PanelsTopLeftIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/agent-board" });
+    },
+  });
 
   actionItems.push({
     kind: "action",

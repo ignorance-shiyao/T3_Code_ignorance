@@ -526,6 +526,33 @@ export function UsageProviderChart({
         </UsageChartPlot>
       </div>
 
+      {columns.length > 0 && providers.length > 0 ? (
+        <div aria-hidden className="flex h-4 items-end gap-0.5 pl-16">
+          {columns.map((column, index) => (
+            <div
+              key={periods[index] ?? index}
+              className="flex h-full min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-xs bg-foreground/5"
+            >
+              {column.total > 0
+                ? column.bands.map((band) => {
+                    if (band.value <= 0) return null;
+                    return (
+                      <div
+                        key={band.provider}
+                        style={{
+                          height: `${(band.value / column.total) * 100}%`,
+                          backgroundColor: PROVIDER_PRESENTATION[band.provider].color,
+                          opacity: 0.68,
+                        }}
+                      />
+                    );
+                  })
+                : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <div
         aria-hidden
         className="flex justify-between pl-16 text-3xs text-muted-foreground uppercase"

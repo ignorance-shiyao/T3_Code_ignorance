@@ -125,3 +125,102 @@ export function poolSources(window: LimitPoolWindow) {
   const signedIn = window.members.some(({ account }) => account.environments.length > 0);
   return { hubs: [...new Set(hubs)], signedIn };
 }
+
+const COMPACT_PERIOD_MAP: Record<string, string> = {
+  session: "5h",
+  "5-hour": "5h",
+  "5 hour": "5h",
+  "5 hours": "5h",
+  daily: "24h",
+  weekly: "7d",
+  monthly: "30d",
+};
+
+/** Shortens verbose window labels for the narrow details card while keeping the period visible. */
+export function formatCompactLimitLabel(label: string): {
+  readonly name: string;
+  readonly badge: string | null;
+} {
+  const trimmed = label.trim();
+  const sepIndex = trimmed.lastIndexOf(" · ");
+  if (sepIndex === -1) {
+    const standaloneBadge = COMPACT_PERIOD_MAP[trimmed.toLowerCase()] ?? null;
+    if (standaloneBadge !== null) {
+      return { name: standaloneBadge, badge: standaloneBadge };
+    }
+    return { name: trimmed, badge: null };
+  }
+  const rawName = trimmed
+    .slice(0, sepIndex)
+    .replace(/\s+models$/iu, "")
+    .replace(/\s+and\s+/iu, " & ")
+    .trim();
+  const rawPeriod = trimmed.slice(sepIndex + 3).trim();
+  const normalizedPeriod = COMPACT_PERIOD_MAP[rawPeriod.toLowerCase()] ?? rawPeriod;
+  return {
+    name: rawName || trimmed,
+    badge: normalizedPeriod || null,
+  };
+}
+
+export interface CompactLimitGroup<T> {
+  readonly groupName: string | null;
+  readonly items: readonly {
+    readonly item: T;
+    readonly name: string;
+    readonly badge: string | null;
+  }[];
+}
+
+/**
+ * Groups compound model windows (e.g. "Claude & GPT · 5h" + "Claude & GPT · 7d") under their
+ * shared model heading so each quota renders cleanly on one compact row without repeating the name.
+ */
+export function groupCompactLimitWindows<T>(
+  items: readonly T[],
+  getLabel: (item: T) => string,
+): readonly CompactLimitGroup<T>[] {
+  const parsed = items.map((item) => ({ item, ...formatCompactLimitLabel(getLabel(item)) }));
+  const counts = new Map<string, number>();
+  for (const entry of parsed) {
+    if (entry.badge !== null) {
+      counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+    }
+  }
+  const hasGroupedModels = [...counts.values()].some((count) => count >= 2);
+  if (!hasGroupedModels) {
+    return [{ groupName: null, items: parsed }];
+  }
+
+  const groups: Array<{
+    groupName: string | null;
+    items: Array<{ item: T; name: string; badge: string | null }>;
+  }> = [];
+  const byName = new Map<string, (typeof groups)[number]>();
+  for (const entry of parsed) {
+    const key = entry.badge !== null && (counts.get(entry.name) ?? 0) >= 2 ? entry.name : null;
+    if (key !== null) {
+      let group = byName.get(key);
+      if (!group) {
+        group = { groupName: key, items: [] };
+        byName.set(key, group);
+        groups.push(group);
+      }
+      group.items.push(entry);
+    } else {
+      const last = groups[groups.length - 1];
+      if (last && last.groupName === null) {
+        last.items.push(entry);
+      } else {
+        groups.push({ groupName: null, items: [entry] });
+      }
+    }
+  }
+  groups.sort((a, b) => {
+    const aGemini = a.groupName !== null && /^gemini\b/iu.test(a.groupName);
+    const bGemini = b.groupName !== null && /^gemini\b/iu.test(b.groupName);
+    if (aGemini === bGemini) return 0;
+    return aGemini ? -1 : 1;
+  });
+  return groups;
+}

@@ -10,9 +10,20 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import {
+  ArrowDownToLineIcon,
+  ArrowUpFromLineIcon,
+  BarChart3Icon,
+  ChevronDownIcon,
+  CircleAlertIcon,
+  CpuIcon,
+  InfoIcon,
+  LayersIcon,
+  SlidersHorizontalIcon,
+  ZapIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -89,6 +100,13 @@ import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
+import {
+  UsageActivityHeatmap,
+  UsageCacheTrendChart,
+  UsageInputOutputChart,
+  UsageModelEfficiencyCard,
+} from "./UsageAnalyticsCharts";
+import { UsageDonutChart } from "./UsageDonutChart";
 import { UsageShareBar } from "./UsageShareBar";
 import {
   breakdownHourLabel,
@@ -115,6 +133,17 @@ import {
   saveUsagePagePreferences,
   type UsagePagePreferences,
 } from "./usagePagePreferences";
+import {
+  UsageCustomDateRangePopover,
+  formatLocalIsoDate,
+  makeAllTimeUsageWindow,
+  makeCustomUsageWindow,
+} from "./UsageCustomDateRangePopover";
+
+const USAGE_RANGE_ZH = {
+  all: "全部",
+  custom: "自定义",
+} as const;
 
 function isUsageMetric(value: string | null | undefined): value is UsageMetric {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -189,6 +218,7 @@ export function UsagePage() {
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
   const gt = useGT();
   const locale = useLocale();
+  const isZh = locale.toLowerCase().startsWith("zh");
   const m = useMessages();
   const shortcutTitle = (
     option: (typeof METRIC_OPTIONS)[number] | (typeof WINDOW_OPTIONS)[number],
@@ -198,14 +228,43 @@ export function UsagePage() {
     });
     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
   };
-  const [windowSelection, setWindowSelection] = useState(() => ({
-    days: preferences.windowDays,
-    window: makeWindow(
-      preferences.windowDays,
-      undefined,
-      preferences.windowDays === 1 ? "hour" : "day",
-    ),
-  }));
+  const [customPopoverOpen, setCustomPopoverOpen] = useState(false);
+  const [windowSelection, setWindowSelection] = useState(() => {
+    const todayIso = formatLocalIsoDate(new Date());
+    const defaultCustomSince = makeWindow(30, undefined, "day").sinceDay;
+    const customSinceDay = preferences.customSinceDay ?? defaultCustomSince;
+    const customUntilDay = preferences.customUntilDay ?? todayIso;
+    const mode = preferences.windowMode ?? "preset";
+    if (mode === "all") {
+      return {
+        mode: "all" as const,
+        days: preferences.windowDays,
+        customSinceDay,
+        customUntilDay,
+        window: makeAllTimeUsageWindow(),
+      };
+    }
+    if (mode === "custom") {
+      return {
+        mode: "custom" as const,
+        days: preferences.windowDays,
+        customSinceDay,
+        customUntilDay,
+        window: makeCustomUsageWindow(customSinceDay, customUntilDay),
+      };
+    }
+    return {
+      mode: "preset" as const,
+      days: preferences.windowDays,
+      customSinceDay,
+      customUntilDay,
+      window: makeWindow(
+        preferences.windowDays,
+        undefined,
+        preferences.windowDays === 1 ? "hour" : "day",
+      ),
+    };
+  });
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -216,8 +275,14 @@ export function UsagePage() {
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const hiddenProviders = new Set(preferences.hiddenProviders);
-  const { days: windowDays, window } = windowSelection;
-  const isPast24Hours = windowDays === 1;
+  const {
+    mode: windowMode,
+    days: windowDays,
+    customSinceDay,
+    customUntilDay,
+    window,
+  } = windowSelection;
+  const isPast24Hours = windowMode === "preset" && windowDays === 1;
   const {
     merged: answeredUsage,
     environments,
@@ -226,6 +291,20 @@ export function UsagePage() {
     isPartial,
     refresh,
   } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
+  const [heatmap180dWindow] = useState(() => makeWindow(180, undefined, "day"));
+  const heatmapQueryWindow = windowDays >= 180 ? window : heatmap180dWindow;
+  const { merged: heatmapAnsweredUsage, shown: heatmapShown } = useUsage(
+    heatmapQueryWindow,
+    selectedEnvironmentIds,
+    hiddenProviders,
+  );
+  const heatmapMerged =
+    windowDays >= 180
+      ? (shown?.merged ?? answeredUsage)
+      : (heatmapShown?.merged ?? heatmapAnsweredUsage);
+  const heatmapWindow =
+    windowDays >= 180 ? (shown?.window ?? window) : (heatmapShown?.window ?? heatmap180dWindow);
+  const heatmapDays = enumerateDays(heatmapWindow.sinceDay, heatmapWindow.untilDay);
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -259,11 +338,35 @@ export function UsagePage() {
   };
   const selectWindow = (days: number) => {
     if (!isUsageWindowDays(days)) return;
-    updatePreferences({ windowDays: days });
-    setWindowSelection({
+    updatePreferences({ windowMode: "preset", windowDays: days });
+    setWindowSelection((prev) => ({
+      ...prev,
+      mode: "preset",
       days,
       window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+    }));
+  };
+  const selectAllWindow = () => {
+    updatePreferences({ windowMode: "all" });
+    setWindowSelection((prev) => ({
+      ...prev,
+      mode: "all",
+      window: makeAllTimeUsageWindow(),
+    }));
+  };
+  const selectCustomWindow = (sinceDay: string, untilDay: string) => {
+    updatePreferences({
+      windowMode: "custom",
+      customSinceDay: sinceDay,
+      customUntilDay: untilDay,
     });
+    setWindowSelection((prev) => ({
+      ...prev,
+      mode: "custom",
+      customSinceDay: sinceDay,
+      customUntilDay: untilDay,
+      window: makeCustomUsageWindow(sinceDay, untilDay),
+    }));
   };
   const selectMetric = (nextMetric: UsageMetric) => {
     if (nextMetric === "limits") setLimitsNow(Date.now());
@@ -337,14 +440,19 @@ export function UsagePage() {
       });
       return;
     }
-    const nextWindow = makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
+    const nextWindow =
+      windowMode === "all"
+        ? makeAllTimeUsageWindow()
+        : windowMode === "custom"
+          ? makeCustomUsageWindow(customSinceDay, customUntilDay)
+          : makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
     if (
       nextWindow.sinceDay !== window.sinceDay ||
       nextWindow.untilDay !== window.untilDay ||
       nextWindow.sinceTime !== window.sinceTime ||
       nextWindow.untilTime !== window.untilTime
     ) {
-      setWindowSelection({ days: windowDays, window: nextWindow });
+      setWindowSelection((prev) => ({ ...prev, window: nextWindow }));
     }
     refreshingRef.current = true;
     setIsRefreshing(true);
@@ -371,7 +479,19 @@ export function UsagePage() {
     if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
   }, [showingLimits, connectedLimitsEnvironments]);
 
-  const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
+  const allTimeSinceDay =
+    windowMode === "all" && merged.daily.length > 0
+      ? merged.daily.reduce(
+          (minDay, entry) => (entry.day < minDay ? entry.day : minDay),
+          merged.daily[0]!.day,
+        )
+      : null;
+  const days =
+    windowMode === "all"
+      ? allTimeSinceDay !== null
+        ? enumerateDays(allTimeSinceDay, shownWindow.untilDay)
+        : enumerateDays(makeWindow(30, undefined, "day").sinceDay, shownWindow.untilDay)
+      : enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
   const hours =
     shownWindow.sinceTime === undefined || shownWindow.untilTime === undefined
       ? []
@@ -388,7 +508,19 @@ export function UsagePage() {
     shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
       ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
-  const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+  const allRangeLabel = isZh ? USAGE_RANGE_ZH.all : gt`All`;
+  const customRangeLabel = isZh ? USAGE_RANGE_ZH.custom : gt`Custom`;
+  const activePeriodValue =
+    windowMode === "all" ? "all" : windowMode === "custom" ? "custom" : String(windowDays);
+  const windowOptionLabel =
+    windowMode === "all"
+      ? allRangeLabel
+      : windowMode === "custom"
+        ? customRangeLabel
+        : (() => {
+            const found = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+            return found ? m(found) : undefined;
+          })();
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
@@ -433,10 +565,19 @@ export function UsagePage() {
           <ToggleGroup
             aria-label={gt`Usage period`}
             variant="segmented"
-            value={[String(windowDays)]}
+            value={[activePeriodValue]}
             onValueChange={(next) => {
               const value = next[0];
-              if (value) selectWindow(Number(value));
+              if (!value) return;
+              if (value === "all") {
+                selectAllWindow();
+                return;
+              }
+              if (value === "custom") {
+                setCustomPopoverOpen(true);
+                return;
+              }
+              selectWindow(Number(value));
             }}
           >
             {WINDOW_OPTIONS.map((option) => (
@@ -444,6 +585,29 @@ export function UsagePage() {
                 {m(option.label)}
               </Toggle>
             ))}
+            <Toggle value="all" title={allRangeLabel}>
+              {allRangeLabel}
+            </Toggle>
+            <UsageCustomDateRangePopover
+              open={customPopoverOpen}
+              onOpenChange={setCustomPopoverOpen}
+              sinceDay={customSinceDay}
+              untilDay={customUntilDay}
+              onApply={selectCustomWindow}
+              trigger={
+                <Toggle
+                  value="custom"
+                  title={
+                    windowMode === "custom"
+                      ? `${customSinceDay} - ${customUntilDay}`
+                      : customRangeLabel
+                  }
+                  onClick={() => setCustomPopoverOpen(true)}
+                >
+                  {customRangeLabel}
+                </Toggle>
+              }
+            />
           </ToggleGroup>
         )}
         <ToggleGroup
@@ -474,14 +638,28 @@ export function UsagePage() {
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
-          <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
+          <Select
+            value={activePeriodValue}
+            onValueChange={(value) => {
+              if (!value) return;
+              if (value === "all") {
+                selectAllWindow();
+                return;
+              }
+              if (value === "custom") {
+                setCustomPopoverOpen(true);
+                return;
+              }
+              selectWindow(Number(value));
+            }}
+          >
             <SelectTrigger
               aria-label={gt`Usage period`}
               size="compact"
               variant="ghost"
               className="w-auto min-w-0"
             >
-              <SelectValue>{windowOptionLabel && m(windowOptionLabel)}</SelectValue>
+              <SelectValue>{windowOptionLabel}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
               {WINDOW_OPTIONS.map((option) => (
@@ -493,6 +671,12 @@ export function UsagePage() {
                   {m(option.label)}
                 </SelectItem>
               ))}
+              <SelectItem value="all" title={allRangeLabel}>
+                {allRangeLabel}
+              </SelectItem>
+              <SelectItem value="custom" title={customRangeLabel}>
+                {customRangeLabel}
+              </SelectItem>
             </SelectPopup>
           </Select>
         )}
@@ -578,6 +762,8 @@ export function UsagePage() {
                 shownWindow={shownWindow}
                 hour12={hour12}
                 days={days}
+                heatmapDays={heatmapDays}
+                heatmapDaily={heatmapMerged.daily}
                 hours={hours}
                 showingKept={showingKept}
                 metric={metric === "tokens" ? "tokens" : "cost"}
@@ -626,6 +812,8 @@ function UsageOverview({
   shownWindow,
   hour12,
   days,
+  heatmapDays,
+  heatmapDaily,
   hours,
   showingKept,
   metric,
@@ -639,6 +827,8 @@ function UsageOverview({
   readonly shownWindow: UsageSummaryInput;
   readonly hour12: boolean;
   readonly days: readonly string[];
+  readonly heatmapDays: readonly string[];
+  readonly heatmapDaily: MergedUsage["daily"];
   readonly hours: readonly string[];
   readonly showingKept: boolean;
   readonly metric: "tokens" | "cost";
@@ -691,41 +881,51 @@ function UsageOverview({
     0,
   );
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
+  const totalInputTokens =
+    merged.cachedInputTokens + merged.uncachedInputTokens + merged.cacheCreationTokens;
+  const cacheHitRate = totalInputTokens > 0 ? merged.cachedInputTokens / totalInputTokens : null;
+  const outputShare = merged.totalTokens > 0 ? merged.outputTokens / merged.totalTokens : null;
+  const costWithoutCache = merged.costUsd + merged.costQuality.cacheSavingsUsd;
+  const cacheSavingsRate =
+    costWithoutCache > 0 && merged.costQuality.cacheSavingsUsd > 0
+      ? merged.costQuality.cacheSavingsUsd / costWithoutCache
+      : null;
+  const avgCostPerMillion =
+    merged.totalTokens > 0 ? (merged.costUsd / merged.totalTokens) * 1_000_000 : null;
+  const avgCostPerSession = merged.sessions > 0 ? merged.costUsd / merged.sessions : null;
+  const avgTokensPerSession = merged.sessions > 0 ? merged.totalTokens / merged.sessions : null;
+  const sessionsLabel = gt`${plural(
+    { count: merged.sessions },
+    {
+      one: part`${{ formatted: formatCount(merged.sessions, locale) }} session`,
+      other: part`${{ formatted: formatCount(merged.sessions, locale) }} sessions`,
+    },
+  )}`;
+  const providerPeak = rankedProviders.reduce((peak, provider) => {
+    const totals = merged.providers.find((entry) => entry.provider === provider);
+    const val = metric === "cost" ? (totals?.costUsd ?? 0) : (totals?.totalTokens ?? 0);
+    return Math.max(peak, val);
+  }, 0);
 
   return (
-    <div aria-busy={loadingPartial} className="flex flex-col gap-6">
+    <div aria-busy={loadingPartial} className="flex flex-col gap-4">
       {sourceMessages.map((message) => (
-        <p key={message} className="mb-4 text-sm text-muted-foreground">
+        <p key={message} className="mb-1 text-sm text-muted-foreground">
           {message}
         </p>
       ))}
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
-          <div className="flex flex-col gap-1">
-            <p
-              className={cn(
-                "text-4xl font-semibold text-foreground tabular-nums",
-                figureClass(loadingPartial),
-              )}
-            >
-              {metric === "cost"
-                ? formatUsd(merged.costUsd, locale)
-                : formatTokens(merged.totalTokens, locale)}
-            </p>
-            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <span>
-                <span className={figureClass(loadingPartial)}>
-                  {gt`${plural(
-                    { count: merged.sessions },
-                    {
-                      one: part`${{ formatted: formatCount(merged.sessions, locale) }} session`,
-                      other: part`${{ formatted: formatCount(merged.sessions, locale) }} sessions`,
-                    },
-                  )}`}
-                </span>
-                {metric === "cost" && ` · ${gt`API estimate`}`}
-              </span>
-              {metric === "cost" && merged.costQuality.unpricedShare > 0 && (
+
+      {/* Top 6 KPI cards: 3x2 on standard desktop, 6x1 on 2xl; never truncate values */}
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
+        <KpiCard
+          icon={<LayersIcon className="size-3.5" />}
+          label={gt`Total cost`}
+          value={formatUsd(merged.costUsd, locale)}
+          loading={loadingPartial}
+          subtext={
+            <span className="inline-flex items-center gap-1">
+              <span>{sessionsLabel}</span>
+              {merged.costQuality.unpricedShare > 0 ? (
                 <Popover>
                   <PopoverTrigger
                     openOnHover
@@ -740,92 +940,72 @@ function UsageOverview({
                     </T>
                   </PopoverPopup>
                 </Popover>
-              )}
-            </p>
-          </div>
+              ) : null}
+            </span>
+          }
+        />
+        <KpiCard
+          icon={<CpuIcon className="size-3.5" />}
+          label={gt`Processed tokens`}
+          value={formatTokens(merged.totalTokens)}
+          loading={loadingPartial}
+          subtext={
+            avgTokensPerSession !== null
+              ? gt`${{ tokens: formatTokens(avgTokensPerSession) }} / session`
+              : undefined
+          }
+        />
+        <KpiCard
+          icon={<ArrowDownToLineIcon className="size-3.5" />}
+          label={gt({ context: "input tokens" })`Input`}
+          value={formatTokens(totalInputTokens)}
+          loading={loadingPartial}
+          subtext={
+            cacheHitRate !== null
+              ? gt`Cache hit ${{ rate: formatPercent(cacheHitRate, undefined, locale) }}`
+              : undefined
+          }
+        />
+        <KpiCard
+          icon={<ArrowUpFromLineIcon className="size-3.5" />}
+          label={gt({ context: "output tokens" })`Output`}
+          value={formatTokens(merged.outputTokens)}
+          loading={loadingPartial}
+          subtext={
+            outputShare !== null
+              ? gt`${{ share: formatPercent(outputShare, undefined, locale) }} of tokens`
+              : undefined
+          }
+        />
+        <KpiCard
+          icon={<ZapIcon className="size-3.5" />}
+          label={gt`Cache savings`}
+          value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+          loading={loadingPartial}
+          subtextTone={cacheSavingsRate !== null ? "positive" : undefined}
+          subtext={
+            cacheSavingsRate !== null
+              ? gt`Saved ${{ rate: formatPercent(cacheSavingsRate, undefined, locale) }}`
+              : undefined
+          }
+        />
+        <KpiCard
+          icon={<BarChart3Icon className="size-3.5" />}
+          label={gt`Avg cost / 1M`}
+          value={avgCostPerMillion !== null ? formatUsd(avgCostPerMillion, locale) : "-"}
+          loading={loadingPartial}
+          subtext={
+            avgCostPerSession !== null
+              ? gt`${{ cost: formatUsd(avgCostPerSession, locale) }} / session`
+              : undefined
+          }
+        />
+      </section>
 
-          {showChatGptSharing ? (
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                <T>ChatGPT shared usage</T>
-              </span>
-              <ChatGptUsageButton size="xs" />
-            </div>
-          ) : null}
-
-          {rankedProviders.map((provider) => {
-            const totals = merged.providers.find((entry) => entry.provider === provider);
-            const share = metric === "cost" ? (totals?.costShare ?? 0) : (totals?.tokenShare ?? 0);
-            const providerSessions = totals?.sessions ?? 0;
-            const formatted = formatCount(providerSessions, locale);
-            const sessionLabel = gt`${plural(
-              { count: providerSessions },
-              { one: part`${{ formatted }} session`, other: part`${{ formatted }} sessions` },
-            )}`;
-            const providerLoading = loadingProviders.has(provider);
-            const awaitingData = providerLoading && !providersWithData.has(provider);
-            return (
-              <div key={provider} className="flex flex-col gap-1">
-                <dl className="flex items-baseline justify-between gap-4">
-                  <dt className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-                    <span
-                      aria-hidden
-                      className="size-2 shrink-0 rounded-full"
-                      style={{
-                        backgroundColor: PROVIDER_PRESENTATION[provider].color,
-                      }}
-                    />
-                    <ProviderMark provider={provider} className="size-4" />
-                    <span className="flex min-w-0 items-baseline gap-1.5">
-                      <span className="truncate">{PROVIDER_PRESENTATION[provider].label}</span>
-                      <span
-                        className={cn(
-                          "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
-                          figureClass(providerLoading),
-                          awaitingData && "invisible",
-                        )}
-                      >
-                        {sessionLabel}
-                      </span>
-                    </span>
-                  </dt>
-                  <dd
-                    className={cn(
-                      "shrink-0 text-sm font-medium text-foreground tabular-nums",
-                      figureClass(providerLoading),
-                    )}
-                  >
-                    {awaitingData
-                      ? "-"
-                      : metric === "cost"
-                        ? formatUsd(totals?.costUsd ?? 0, locale)
-                        : formatTokens(totals?.totalTokens ?? 0, locale)}
-                  </dd>
-                </dl>
-                <p
-                  className={cn(
-                    "text-xs text-muted-foreground",
-                    figureClass(providerLoading),
-                    awaitingData && "invisible",
-                  )}
-                >
-                  {metric === "cost"
-                    ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatTokens(totals?.totalTokens ?? 0, locale) }} ${plural(
-                        { n: Math.round(totals?.totalTokens ?? 0) },
-                        {
-                          one: "token",
-                          other: "tokens",
-                        },
-                      )}`
-                    : gt`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(totals?.costUsd ?? 0, locale) }}`}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-3">
-          <h2 className="text-sm font-medium text-foreground">
+      {/* Row 2: Full-width Trend curve & stacked share strip (zero neighbor whitespace) */}
+      <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs font-medium text-muted-foreground">
             {shownHourly
               ? metric === "tokens"
                 ? gt`Hourly processed tokens`
@@ -834,87 +1014,252 @@ function UsageOverview({
                 ? gt`Daily processed tokens`
                 : gt`Daily cost`}
           </h2>
-          <UsageProviderChart
-            providers={activeProviders}
-            loadingProviders={chartLoadingProviders}
-            days={days}
-            daily={merged.daily}
-            hours={hours}
-            hourly={merged.hourly}
-            metric={metric}
-            referenceTime={shownWindow.untilTime}
-            resolution={shownHourly ? "hour" : "day"}
-            timeZone={shownWindow.timeZone}
-            hour12={hour12}
-          />
+          {rankedProviders.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
+              {rankedProviders.map((provider) => (
+                <span key={provider} className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: PROVIDER_PRESENTATION[provider].color }}
+                  />
+                  <span>{PROVIDER_PRESENTATION[provider].label}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
+        <UsageProviderChart
+          providers={activeProviders}
+          loadingProviders={chartLoadingProviders}
+          days={days}
+          daily={merged.daily}
+          hours={hours}
+          hourly={merged.hourly}
+          metric={metric}
+          referenceTime={shownWindow.untilTime}
+          resolution={shownHourly ? "hour" : "day"}
+          timeZone={shownWindow.timeZone}
+          hour12={hour12}
+        />
       </section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-foreground">
-          <T>Totals</T>
-        </h2>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
-          <Metric
-            loading={loadingPartial}
-            label={gt`Processed tokens`}
-            value={formatTokens(merged.totalTokens, locale)}
-          />
-          <Metric
-            loading={loadingPartial}
-            label={gt`Cached input`}
-            value={formatTokens(merged.cachedInputTokens, locale)}
-          />
-          <Metric
-            loading={loadingPartial}
-            label={gt`Uncached input`}
-            value={formatTokens(merged.uncachedInputTokens, locale)}
-          />
-          <Metric
-            loading={loadingPartial}
-            label={gt({ context: "output tokens" })`Output`}
-            value={formatTokens(merged.outputTokens, locale)}
-          />
-          <Metric
-            loading={loadingPartial}
-            label={gt`Cache savings`}
-            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
-          />
-        </dl>
-      </section>
-
-      {merged.totalTokens > 0 ? (
-        <section
-          className={cn("grid gap-x-12 gap-y-8 lg:grid-cols-2", figureClass(loadingPartial))}
-        >
-          {metric === "tokens" ? (
-            <UsageShareBar
-              label={gt`Tokens by type`}
-              segments={tokenTypeSegments(merged)}
-              format={(value) => formatTokens(value, locale)}
-            />
-          ) : (
-            <>
+      {/* Row 3: Provider ranking (left) + Composition donut (right), naturally matched heights */}
+      <div className="grid items-stretch gap-4 lg:grid-cols-2">
+        <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-medium text-muted-foreground">
+              {metric === "cost" ? gt`Cost by provider` : gt`Tokens by provider`}
+            </h2>
+            {showChatGptSharing ? <ChatGptUsageButton size="xs" /> : null}
+          </div>
+          <div className="flex flex-col gap-3">
+            {rankedProviders.map((provider) => {
+              const totals = merged.providers.find((entry) => entry.provider === provider);
+              const share =
+                metric === "cost" ? (totals?.costShare ?? 0) : (totals?.tokenShare ?? 0);
+              const rawValue =
+                metric === "cost" ? (totals?.costUsd ?? 0) : (totals?.totalTokens ?? 0);
+              const barWidth =
+                providerPeak > 0 && rawValue > 0 ? Math.max(4, (rawValue / providerPeak) * 100) : 0;
+              const providerSessions = totals?.sessions ?? 0;
+              const formatted = formatCount(providerSessions, locale);
+              const sessionLabel = gt`${plural(
+                { count: providerSessions },
+                {
+                  one: part`${{ formatted }} session`,
+                  other: part`${{ formatted }} sessions`,
+                },
+              )}`;
+              const providerLoading = loadingProviders.has(provider);
+              const awaitingData = providerLoading && !providersWithData.has(provider);
+              return (
+                <div key={provider} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="flex min-w-0 items-center gap-2 text-foreground">
+                      <ProviderMark provider={provider} className="size-4" />
+                      <span className="truncate font-medium">
+                        {PROVIDER_PRESENTATION[provider].label}
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 text-3xs text-muted-foreground tabular-nums",
+                          figureClass(providerLoading),
+                          awaitingData && "invisible",
+                        )}
+                      >
+                        {sessionLabel}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "flex shrink-0 items-baseline gap-2 tabular-nums",
+                        figureClass(providerLoading),
+                      )}
+                    >
+                      <span className="font-semibold text-foreground">
+                        {awaitingData
+                          ? "-"
+                          : metric === "cost"
+                            ? formatUsd(totals?.costUsd ?? 0, locale)
+                            : formatTokens(totals?.totalTokens ?? 0)}
+                      </span>
+                      <span
+                        className={cn(
+                          "w-10 text-right text-2xs text-muted-foreground",
+                          awaitingData && "invisible",
+                        )}
+                      >
+                        {formatPercent(share, undefined, locale)}
+                      </span>
+                    </span>
+                  </div>
+                  <div
+                    aria-hidden
+                    className={cn(
+                      "h-1.5 w-full overflow-hidden rounded-full bg-foreground/6",
+                      figureClass(providerLoading),
+                    )}
+                  >
+                    {barWidth > 0 ? (
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${barWidth}%`,
+                          backgroundColor: PROVIDER_PRESENTATION[provider].color,
+                          opacity: 0.85,
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {metric === "cost" && merged.speedCost.fast + merged.speedCost.ultrafast > 0 ? (
+            <div className="mt-auto border-t border-border/40 pt-3">
               <UsageShareBar
-                label={gt`Cost by type`}
+                label={gt`Cost by speed`}
+                segments={speedCostSegments(merged.speedCost)}
+                format={(value: number) => formatUsd(value, locale)}
+                aside={<SpeedPremium premiumUsd={merged.speedCost.premium} />}
+              />
+            </div>
+          ) : null}
+        </section>
+
+        {merged.totalTokens > 0 ? (
+          <section
+            className={cn(
+              "flex min-w-0 flex-col rounded-xl border border-border/55 bg-card/60 p-4",
+              figureClass(loadingPartial),
+            )}
+          >
+            {metric === "tokens" ? (
+              <UsageDonutChart
+                title={gt`Tokens by type`}
+                centerLabel={gt`Processed tokens`}
+                centerValue={formatTokens(merged.totalTokens)}
+                segments={tokenTypeSegments(merged)}
+                format={formatTokens}
+              />
+            ) : (
+              <UsageDonutChart
+                title={gt`Cost by type`}
+                centerLabel={gt`Total cost`}
+                centerValue={formatUsd(merged.costUsd, locale)}
                 segments={costTypeSegments(merged.categoryCost)}
                 format={(value: number) => formatUsd(value, locale)}
               />
-              {merged.speedCost.fast + merged.speedCost.ultrafast > 0 ? (
-                <UsageShareBar
-                  label={gt`Cost by speed`}
-                  segments={speedCostSegments(merged.speedCost)}
-                  format={(value: number) => formatUsd(value, locale)}
-                  aside={<SpeedPremium premiumUsd={merged.speedCost.premium} />}
+            )}
+          </section>
+        ) : null}
+      </div>
+
+      {/* Row 4: Cache efficiency trend + Input vs Output trend (matched dual-area heights) */}
+      {merged.totalTokens > 0 ? (
+        <div className={cn("grid items-stretch gap-4 lg:grid-cols-2", figureClass(loadingPartial))}>
+          <section className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+            <h2 className="text-xs font-medium text-muted-foreground">
+              <T>Cache efficiency</T>
+            </h2>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xl font-semibold text-foreground tabular-nums">
+                  {cacheSavingsRate !== null
+                    ? formatPercent(cacheSavingsRate, undefined, locale)
+                    : cacheHitRate !== null
+                      ? formatPercent(cacheHitRate, undefined, locale)
+                      : "-"}
+                </span>
+                <span className="text-2xs text-muted-foreground">
+                  {cacheSavingsRate !== null ? gt`Cache savings rate` : gt`Cache hit rate`}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xl font-semibold text-foreground tabular-nums">
+                  {formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+                </span>
+                <span className="text-2xs text-muted-foreground">
+                  <T>Cache savings</T>
+                </span>
+              </div>
+            </div>
+            {costWithoutCache > 0 ? (
+              <div className="border-t border-border/40 pt-3">
+                <UsageCacheTrendChart
+                  days={days}
+                  daily={merged.daily}
+                  hours={hours}
+                  hourly={merged.hourly}
+                  resolution={shownHourly ? "hour" : "day"}
+                  timeZone={shownWindow.timeZone}
+                  hour12={hour12}
                 />
-              ) : null}
-            </>
-          )}
-        </section>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="flex min-w-0 flex-col justify-between rounded-xl border border-border/55 bg-card/60 p-4">
+            <UsageInputOutputChart
+              days={days}
+              daily={merged.daily}
+              hours={hours}
+              hourly={merged.hourly}
+              resolution={shownHourly ? "hour" : "day"}
+              timeZone={shownWindow.timeZone}
+              hour12={hour12}
+            />
+          </section>
+        </div>
       ) : null}
 
-      <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
+      {/* Row 5: Activity heatmap + Model efficiency (matched compact heights) */}
+      {merged.totalTokens > 0 ? (
+        <div
+          className={cn(
+            "grid items-stretch gap-4",
+            breakdownModels.length > 0 && "lg:grid-cols-2",
+            figureClass(loadingPartial),
+          )}
+        >
+          <section className="flex min-w-0 flex-col justify-between rounded-xl border border-border/55 bg-card/60 p-4">
+            <UsageActivityHeatmap
+              days={heatmapDays}
+              daily={heatmapDaily}
+              activeDays={new Set(days)}
+              metric={metric}
+            />
+          </section>
+          {breakdownModels.length > 0 ? (
+            <UsageModelEfficiencyCard models={breakdownModels} compact />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Row 4: Full-width Breakdown table (no left-column whitespace) */}
+      <section className="flex flex-col overflow-hidden rounded-xl border border-border/55 bg-card/60">
+        <div className="flex items-center justify-between gap-3 border-b border-border/50 px-4 py-3">
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>
           </h2>
@@ -941,89 +1286,113 @@ function UsageOverview({
         </div>
 
         {breakdown === "model" ? (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-right text-xs text-muted-foreground">
-                <th className="py-2 pr-3 pl-2 text-left font-normal">#</th>
-                <th className="w-full py-2 text-left font-normal">
-                  <T>Model</T>
-                </th>
-                <th className="py-2 pl-6 font-normal">
-                  <T>Cost</T>
-                </th>
-                <th className="hidden py-2 pl-6 font-normal sm:table-cell">
-                  <T context="column heading, percentage share">Share</T>
-                </th>
-                <th className="py-2 pr-2 pl-6 font-normal">
-                  <T>Tokens</T>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {breakdownModels.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
-                    <T>No activity in this window.</T>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border/50 bg-muted/30 text-right text-2xs text-muted-foreground">
+                  <th className="py-2 pr-3 pl-4 text-left font-medium">#</th>
+                  <th className="w-full py-2 text-left font-medium">
+                    <T>Model</T>
+                  </th>
+                  <th className="hidden py-2 pl-4 font-medium md:table-cell">
+                    <T context="input tokens">Input</T>
+                  </th>
+                  <th className="hidden py-2 pl-4 font-medium md:table-cell">
+                    <T context="output tokens">Output</T>
+                  </th>
+                  <th className="py-2 pl-4 font-medium">
+                    <T>Tokens</T>
+                  </th>
+                  <th className="py-2 pl-4 font-medium">
+                    <T>Cost</T>
+                  </th>
+                  <th className="hidden py-2 pr-4 pl-4 font-medium sm:table-cell">
+                    <T context="column heading, percentage share">Share</T>
+                  </th>
                 </tr>
-              ) : (
-                breakdownModels.map((model, index) => {
-                  const key = `${model.provider}:${model.model}`;
-                  const value = metric === "tokens" ? model.totalTokens : model.costUsd;
-                  const hasBar = value > 0 && breakdownPeak > 0;
-                  const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
-                  const rowFigures = figureClass(loadingProviders.has(model.provider));
-                  return (
-                    <tr
-                      key={key}
-                      className="relative border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
-                    >
-                      <td className="py-2.5 pr-3 pl-2 text-left text-xs">{index + 1}</td>
-                      <td className="py-2.5 text-left whitespace-normal">
-                        <button
-                          type="button"
-                          onClick={() => onSelectModel(key)}
-                          className={cn(
-                            "flex items-center gap-2 text-left text-foreground outline-none after:absolute after:inset-0",
-                            !hasBar && "py-1",
-                          )}
-                        >
-                          <ProviderMark provider={model.provider} className="size-3.5" />
-                          {model.model}
-                        </button>
-                        {hasBar ? (
-                          <div aria-hidden className={cn("mt-1.5 h-0.5 max-w-48", rowFigures)}>
+              </thead>
+              <tbody>
+                {breakdownModels.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-muted-foreground">
+                      <T>No activity in this window.</T>
+                    </td>
+                  </tr>
+                ) : (
+                  breakdownModels.map((model, index) => {
+                    const key = `${model.provider}:${model.model}`;
+                    const value = metric === "tokens" ? model.totalTokens : model.costUsd;
+                    const hasBar = value > 0 && breakdownPeak > 0;
+                    const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
+                    const rowFigures = figureClass(loadingProviders.has(model.provider));
+                    const modelInputTokens =
+                      model.tokens.uncachedInputTokens +
+                      model.tokens.cachedInputTokens +
+                      model.tokens.cacheCreationTokens;
+                    return (
+                      <tr
+                        key={key}
+                        className="relative border-b border-border/40 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors last:border-b-0 hover:bg-muted/40 has-focus-visible:bg-muted/40"
+                      >
+                        <td className="py-2.5 pr-3 pl-4 text-left text-xs">{index + 1}</td>
+                        <td className="py-2.5 text-left whitespace-normal">
+                          <button
+                            type="button"
+                            onClick={() => onSelectModel(key)}
+                            className={cn(
+                              "flex items-center gap-2 text-left font-medium text-foreground outline-none after:absolute after:inset-0",
+                              !hasBar && "py-1",
+                            )}
+                          >
+                            <ProviderMark provider={model.provider} className="size-3.5" />
+                            {model.model}
+                          </button>
+                          {hasBar ? (
                             <div
-                              className="h-full rounded-full"
-                              style={{
-                                width: `max(0.5rem, ${(value / breakdownPeak) * 100}%)`,
-                                backgroundColor: PROVIDER_PRESENTATION[model.provider].color,
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className={cn("py-2.5 pl-6 text-foreground", rowFigures)}>
-                        {isModelCostUnknown(model) ? (
-                          <span className="text-muted-foreground">
-                            <T>Unpriced</T>
-                          </span>
-                        ) : (
-                          formatUsd(model.costUsd, locale)
-                        )}
-                      </td>
-                      <td className={cn("hidden py-2.5 pl-6 sm:table-cell", rowFigures)}>
-                        {share === null ? "" : formatPercent(share, undefined, locale)}
-                      </td>
-                      <td className={cn("py-2.5 pr-2 pl-6", rowFigures)}>
-                        {formatTokens(model.totalTokens, locale)}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                              aria-hidden
+                              className={cn(
+                                "mt-1.5 h-1 max-w-44 overflow-hidden rounded-full bg-foreground/6",
+                                rowFigures,
+                              )}
+                            >
+                              <div
+                                className="h-full rounded-full"
+                                style={{
+                                  width: `max(0.5rem, ${(value / breakdownPeak) * 100}%)`,
+                                  backgroundColor: PROVIDER_PRESENTATION[model.provider].color,
+                                }}
+                              />
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className={cn("hidden py-2.5 pl-4 md:table-cell", rowFigures)}>
+                          {formatTokens(modelInputTokens)}
+                        </td>
+                        <td className={cn("hidden py-2.5 pl-4 md:table-cell", rowFigures)}>
+                          {formatTokens(model.tokens.outputTokens)}
+                        </td>
+                        <td className={cn("py-2.5 pl-4", rowFigures)}>
+                          {formatTokens(model.totalTokens)}
+                        </td>
+                        <td className={cn("py-2.5 pl-4 font-medium text-foreground", rowFigures)}>
+                          {isModelCostUnknown(model) ? (
+                            <span className="font-normal text-muted-foreground">
+                              <T>Unpriced</T>
+                            </span>
+                          ) : (
+                            formatUsd(model.costUsd, locale)
+                          )}
+                        </td>
+                        <td className={cn("hidden py-2.5 pr-4 pl-4 sm:table-cell", rowFigures)}>
+                          {share === null ? "" : formatPercent(share, undefined, locale)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         ) : (
           <div
             className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -1036,17 +1405,17 @@ function UsageOverview({
                 <col className="w-2/5" />
               </colgroup>
               <thead>
-                <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                  <th className="py-2 pl-2 font-normal">{shownHourly ? gt`Hour` : gt`Day`}</th>
+                <tr className="border-b border-border/50 bg-muted/30 text-left text-2xs text-muted-foreground">
+                  <th className="py-2 pl-4 font-medium">{shownHourly ? gt`Hour` : gt`Day`}</th>
                   {activeProviders.map((provider) => (
-                    <th key={provider} className="py-2 pl-4 text-right font-normal">
+                    <th key={provider} className="py-2 pl-4 text-right font-medium">
                       {PROVIDER_PRESENTATION[provider].label}
                     </th>
                   ))}
-                  <th className="py-2 pl-4 text-right font-normal">
+                  <th className="py-2 pl-4 text-right font-medium">
                     <T>Total</T>
                   </th>
-                  <th className="py-2 pr-2 pl-4 text-right font-normal">
+                  <th className="py-2 pr-4 pl-4 text-right font-medium">
                     <T>Tokens</T>
                   </th>
                 </tr>
@@ -1065,9 +1434,9 @@ function UsageOverview({
                   breakdownPeriods.map((period) => (
                     <tr
                       key={"hourStart" in period ? period.hourStart : period.day}
-                      className="border-b border-border/50 transition-colors hover:bg-muted/50"
+                      className="border-b border-border/40 transition-colors last:border-b-0 hover:bg-muted/40"
                     >
-                      <td className="py-2 pl-2 text-foreground">
+                      <td className="py-2 pl-4 text-foreground">
                         {"hourStart" in period
                           ? breakdownHourLabel(
                               period.hourStart,
@@ -1091,7 +1460,7 @@ function UsageOverview({
                       ))}
                       <td
                         className={cn(
-                          "py-2 pl-4 text-right text-foreground tabular-nums",
+                          "py-2 pl-4 text-right font-medium text-foreground tabular-nums",
                           figureClass(loadingPartial),
                         )}
                       >
@@ -1099,11 +1468,11 @@ function UsageOverview({
                       </td>
                       <td
                         className={cn(
-                          "py-2 pr-2 pl-4 text-right text-muted-foreground tabular-nums",
+                          "py-2 pr-4 pl-4 text-right text-muted-foreground tabular-nums",
                           figureClass(loadingPartial),
                         )}
                       >
-                        {formatTokens(period.totalTokens, locale)}
+                        {formatTokens(period.totalTokens)}
                       </td>
                     </tr>
                   ))
@@ -1138,23 +1507,48 @@ function figureClass(loading: boolean) {
   return cn("transition-opacity", loading && "opacity-40 delay-150");
 }
 
-function Metric({
+function KpiCard({
+  icon,
   label,
   value,
+  subtext,
+  subtextTone,
   loading,
 }: {
+  readonly icon: ReactNode;
   readonly label: string;
   readonly value: string;
+  readonly subtext?: ReactNode;
+  readonly subtextTone?: "positive" | undefined;
   readonly loading: boolean;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd
-        className={cn("text-base font-medium text-foreground tabular-nums", figureClass(loading))}
+    <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border/55 bg-card/60 px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2 text-muted-foreground">
+        <span className="truncate text-2xs">{label}</span>
+        <span aria-hidden className="shrink-0 opacity-75">
+          {icon}
+        </span>
+      </div>
+      <span
+        className={cn(
+          "text-lg leading-tight font-semibold whitespace-nowrap text-foreground tabular-nums",
+          figureClass(loading),
+        )}
       >
         {value}
-      </dd>
+      </span>
+      {subtext ? (
+        <span
+          className={cn(
+            "truncate text-3xs tabular-nums",
+            subtextTone === "positive" ? "font-medium text-success" : "text-muted-foreground",
+            figureClass(loading),
+          )}
+        >
+          {subtext}
+        </span>
+      ) : null}
     </div>
   );
 }

@@ -55,15 +55,15 @@ export function costPerMillionTokens(model: ModelTotals): number | null {
     : (model.costUsd / pricedTokens) * 1_000_000;
 }
 
-const ink = (percent: number) =>
-  `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
+const softColor = (hex: string, percent: number) =>
+  `color-mix(in oklab, ${hex} ${percent}%, var(--background))`;
 
 const TYPE_COLORS = {
-  input: ink(60),
-  cacheRead: ink(30),
-  cacheWrite: ink(72),
-  output: ink(100),
-  other: ink(44),
+  input: softColor("#3b82f6", 62),
+  cacheRead: softColor("#10b981", 56),
+  cacheWrite: softColor("#8b5cf6", 60),
+  output: softColor("#f59e0b", 66),
+  other: "color-mix(in oklab, var(--muted-foreground) 55%, var(--background))",
 };
 
 export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {
@@ -101,8 +101,8 @@ export function tokenTypeSegments(
 
 export function speedCostSegments(cost: SpeedCost): readonly ShareSegment[] {
   return [
-    { label: msg("Standard"), value: cost.standard, color: ink(34) },
-    { label: msg("Fast"), value: cost.fast, color: ink(66) },
-    { label: msg("Ultrafast"), value: cost.ultrafast, color: ink(100) },
+    { label: msg("Standard"), value: cost.standard, color: softColor("#64748b", 52) },
+    { label: msg("Fast"), value: cost.fast, color: softColor("#3b82f6", 64) },
+    { label: msg("Ultrafast"), value: cost.ultrafast, color: softColor("#8b5cf6", 68) },
   ];
 }
