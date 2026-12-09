@@ -675,6 +675,8 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
       className={cn(
         "shrink-0",
         (props.icon === "working" || props.icon === "waiting") && "motion-safe:animate-status-spin",
+        (props.icon === "approval" || props.icon === "input" || props.icon === "request") &&
+          "motion-safe:animate-status-nudge",
         props.className,
       )}
     />
