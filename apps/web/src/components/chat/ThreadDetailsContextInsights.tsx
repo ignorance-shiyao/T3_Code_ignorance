@@ -4,6 +4,7 @@ import { useGT, useLocale } from "gt-react";
 import { useState } from "react";
 
 import { formatContextWindowTokens } from "../../lib/contextWindow";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { useThreadProjection } from "../../state/entities";
 import type { ContextUsageBreakdown, ContextUsageRowKind } from "./ThreadDetailsContext.logic";
@@ -27,20 +28,68 @@ const CONTEXT_ZH = {
   autoCompact: "自动压缩阈值",
 } as const;
 
+// One palette at matched lightness, shared by every bar in the panel.
 const CATEGORY_COLOR: Record<InsightCategoryKey, string> = {
-  system: "#ea580c",
-  user: "#2563eb",
-  tools: "#0d9488",
-  reasoning: "#7c3aed",
-  assistant: "#4f46e5",
+  system: "#818cf8",
+  user: "#38bdf8",
+  tools: "#34d399",
+  reasoning: "#c084fc",
+  assistant: "#fbbf24",
 };
 
 const TIMING_COLOR: Record<TimingPhaseKey, string> = {
-  tools: "color-mix(in srgb, #14b8a6 56%, var(--muted-foreground) 20%)",
-  reasoning: "color-mix(in srgb, #8b5cf6 54%, var(--muted-foreground) 22%)",
-  assistant: "color-mix(in srgb, #e11d48 50%, var(--muted-foreground) 26%)",
-  wait: "color-mix(in srgb, var(--info) 56%, var(--muted-foreground) 22%)",
+  tools: CATEGORY_COLOR.tools,
+  reasoning: CATEGORY_COLOR.reasoning,
+  assistant: CATEGORY_COLOR.assistant,
+  wait: "#f9a8d4",
 };
+
+const CACHED_COLOR = CATEGORY_COLOR.user;
+const NEW_INPUT_COLOR = CATEGORY_COLOR.assistant;
+
+const STEP_COPY = {
+  zh: {
+    section: "本步",
+    output: "输出",
+    reasoning: "其中思考",
+    toolUses: "工具调用",
+    duration: "耗时",
+    cost: "费用",
+    toCompact: "距自动压缩",
+  },
+  en: {
+    section: "Last step",
+    output: "Output",
+    reasoning: "Reasoning",
+    toolUses: "Tool calls",
+    duration: "Duration",
+    cost: "Cost",
+    toCompact: "Until compaction",
+  },
+} as const;
+
+function formatCost(amount: number, currency: string) {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: amount < 1 ? 3 : 2,
+    }).format(amount);
+  } catch {
+    return `${amount.toFixed(3)} ${currency}`;
+  }
+}
+
+function formatCachePercent(percent: number) {
+  if (percent > 0 && percent < 1) return "<1%";
+  if (percent < 100 && percent > 99) return ">99%";
+  return `${Math.round(Math.max(0, percent))}%`;
+}
+
+function formatShare(percent: number) {
+  if (percent > 0 && percent < 0.1) return "<0.1";
+  return percent.toFixed(1);
+}
 
 const CONTEXT_ROW_DOT_COLOR: Record<ContextUsageRowKind, string> = {
   cachedInput: "color-mix(in srgb, var(--info) 62%, var(--muted-foreground) 18%)",
@@ -69,6 +118,8 @@ export function ThreadDetailsContextBody({
 }) {
   const gt = useGT();
   const isZh = useLocale().toLowerCase().startsWith("zh");
+  const formattingLocale = useFormattingLocale();
+  const fmtTokens = (tokens: number) => formatContextWindowTokens(tokens, formattingLocale);
   const [contextHover, setContextHover] = useState<string | null>(null);
   const [timingHover, setTimingHover] = useState<string | null>(null);
   const [trendMode, setTrendMode] = useState<"full" | "delta">("full");
@@ -132,7 +183,7 @@ export function ThreadDetailsContextBody({
       : (trendPoints[trendPoints.length - 1] ?? null);
 
   const usedPercentExact =
-    usage.maxTokens !== null && usage.maxTokens > 0
+    usage.maxTokens != null && usage.maxTokens > 0
       ? Math.min(100, (usage.usedTokens / usage.maxTokens) * 100)
       : null;
   const remainingPercentExact =
@@ -142,17 +193,55 @@ export function ThreadDetailsContextBody({
     breakdown.uncachedInputTokens !== null &&
     breakdown.cacheHitPercent !== null;
 
+  const cacheTotal = (breakdown.cachedInputTokens ?? 0) + (breakdown.uncachedInputTokens ?? 0);
+  const cachedPercentExact =
+    cacheTotal > 0 ? ((breakdown.cachedInputTokens ?? 0) / cacheTotal) * 100 : 0;
+  const stepCopy = isZh ? STEP_COPY.zh : STEP_COPY.en;
+  const stepOutput = usage.lastOutputTokens ?? usage.outputTokens ?? null;
+  const stepReasoning = usage.lastReasoningOutputTokens ?? usage.reasoningOutputTokens ?? null;
+  const stepStats = [
+    stepOutput !== null && stepOutput > 0
+      ? { key: "output", name: stepCopy.output, value: fmtTokens(stepOutput) }
+      : null,
+    stepReasoning !== null && stepReasoning > 0
+      ? {
+          key: "reasoning",
+          name: stepCopy.reasoning,
+          value: fmtTokens(stepReasoning),
+        }
+      : null,
+    usage.toolUses != null && usage.toolUses > 0
+      ? { key: "tools", name: stepCopy.toolUses, value: String(usage.toolUses) }
+      : null,
+    usage.durationMs != null && usage.durationMs > 0
+      ? { key: "duration", name: stepCopy.duration, value: formatDurationCompact(usage.durationMs) }
+      : null,
+    usage.cost != null && usage.cost.amount > 0
+      ? {
+          key: "cost",
+          name: stepCopy.cost,
+          value: formatCost(usage.cost.amount, usage.cost.currency),
+        }
+      : null,
+    threshold !== null && threshold > usage.usedTokens
+      ? {
+          key: "compact",
+          name: stepCopy.toCompact,
+          value: fmtTokens(threshold - usage.usedTokens),
+        }
+      : null,
+  ].filter((stat) => stat !== null);
+
   return (
     <>
       {/* Top summary row: 已使用 xx.x%  |  193.9k / 512.0k */}
-      {usedPercentExact !== null && usage.maxTokens !== null ? (
+      {usedPercentExact !== null && usage.maxTokens != null ? (
         <div className="flex items-baseline justify-between gap-2 text-xs tabular-nums">
           <span className="font-semibold text-foreground">
             {isZh ? CONTEXT_ZH.used : gt`Used`} {usedPercentExact.toFixed(1)}%
           </span>
           <span className="text-muted-foreground">
-            {formatContextWindowTokens(usage.usedTokens)} /{" "}
-            {formatContextWindowTokens(usage.maxTokens)}
+            {fmtTokens(usage.usedTokens)} / {fmtTokens(usage.maxTokens)}
           </span>
         </div>
       ) : null}
@@ -172,7 +261,7 @@ export function ThreadDetailsContextBody({
                 style={{
                   width: `${widthPct}%`,
                   backgroundColor: CATEGORY_COLOR[slice.key],
-                  opacity: contextHover !== null && contextHover !== slice.key ? 0.28 : 0.92,
+                  opacity: contextHover !== null && contextHover !== slice.key ? 0.3 : 1,
                 }}
                 onMouseEnter={() => setContextHover(slice.key)}
               />
@@ -193,7 +282,7 @@ export function ThreadDetailsContextBody({
         <div className="flex flex-col gap-1.5 pt-0.5 text-xs">
           {model.currentSlices.map((slice) => {
             const shareOfWindow =
-              compositionDenom > 0 ? ((slice.tokens / compositionDenom) * 100).toFixed(1) : "0.0";
+              compositionDenom > 0 ? formatShare((slice.tokens / compositionDenom) * 100) : "0.0";
             return (
               <div
                 key={slice.key}
@@ -207,16 +296,14 @@ export function ThreadDetailsContextBody({
                 <span className="flex min-w-0 items-center gap-2">
                   <span
                     aria-hidden
-                    className="size-2.5 shrink-0 rounded-xs"
+                    className="size-2 shrink-0 rounded-full"
                     style={{ backgroundColor: CATEGORY_COLOR[slice.key] }}
                   />
                   <span className="truncate text-foreground/85">{categoryLabels[slice.key]}</span>
                 </span>
                 <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
-                  <span className="text-muted-foreground">
-                    {formatContextWindowTokens(slice.tokens)}
-                  </span>
-                  <span className="w-11 text-right font-semibold text-foreground">
+                  <span className="text-muted-foreground">{fmtTokens(slice.tokens)}</span>
+                  <span className="w-11 text-right font-medium text-foreground">
                     {shareOfWindow}%
                   </span>
                 </span>
@@ -228,17 +315,15 @@ export function ThreadDetailsContextBody({
               <span className="flex min-w-0 items-center gap-2">
                 <span
                   aria-hidden
-                  className="size-2.5 shrink-0 rounded-xs border border-border/80 bg-muted/60"
+                  className="size-2 shrink-0 rounded-full border border-border bg-transparent"
                 />
                 <span className="truncate text-muted-foreground">
                   {isZh ? CONTEXT_ZH.remaining : gt`Remaining`}
                 </span>
               </span>
               <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
-                <span className="text-muted-foreground">
-                  {formatContextWindowTokens(remainingTokens)}
-                </span>
-                <span className="w-11 text-right font-semibold text-foreground">
+                <span className="text-muted-foreground">{fmtTokens(remainingTokens)}</span>
+                <span className="w-11 text-right font-medium text-foreground">
                   {remainingPercentExact.toFixed(1)}%
                 </span>
               </span>
@@ -256,7 +341,7 @@ export function ThreadDetailsContextBody({
                 className="h-full rounded-l-full"
                 style={{
                   width: `${breakdown.cacheHitPercent}%`,
-                  backgroundColor: "#2563eb",
+                  backgroundColor: CACHED_COLOR,
                 }}
               />
             ) : null}
@@ -265,7 +350,7 @@ export function ThreadDetailsContextBody({
                 className="h-full rounded-r-full"
                 style={{
                   width: `${100 - breakdown.cacheHitPercent}%`,
-                  backgroundColor: "#c2410c",
+                  backgroundColor: NEW_INPUT_COLOR,
                 }}
               />
             ) : null}
@@ -275,7 +360,7 @@ export function ThreadDetailsContextBody({
               <span
                 aria-hidden
                 className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: "#2563eb" }}
+                style={{ backgroundColor: CACHED_COLOR }}
               />
               <span className="truncate">
                 {isZh ? CONTEXT_ZH.cachedReuse : rowLabels.cachedInput}
@@ -283,10 +368,10 @@ export function ThreadDetailsContextBody({
             </span>
             <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
               <span className="text-muted-foreground">
-                {formatContextWindowTokens(breakdown.cachedInputTokens)}
+                {fmtTokens(breakdown.cachedInputTokens)}
               </span>
-              <span className="w-11 text-right font-semibold text-foreground">
-                {breakdown.cacheHitPercent}%
+              <span className="w-11 text-right font-medium text-foreground">
+                {formatCachePercent(cachedPercentExact)}
               </span>
             </span>
           </div>
@@ -295,7 +380,7 @@ export function ThreadDetailsContextBody({
               <span
                 aria-hidden
                 className="size-2 shrink-0 rounded-full"
-                style={{ backgroundColor: "#c2410c" }}
+                style={{ backgroundColor: NEW_INPUT_COLOR }}
               />
               <span className="truncate">
                 {isZh ? CONTEXT_ZH.newInput : rowLabels.uncachedInput}
@@ -303,10 +388,10 @@ export function ThreadDetailsContextBody({
             </span>
             <span className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
               <span className="text-muted-foreground">
-                {formatContextWindowTokens(breakdown.uncachedInputTokens)}
+                {fmtTokens(breakdown.uncachedInputTokens)}
               </span>
-              <span className="w-11 text-right font-semibold text-foreground">
-                {Math.max(0, 100 - breakdown.cacheHitPercent)}%
+              <span className="w-11 text-right font-medium text-foreground">
+                {formatCachePercent(100 - cachedPercentExact)}
               </span>
             </span>
           </div>
@@ -324,10 +409,26 @@ export function ThreadDetailsContextBody({
                 <span className="truncate">{rowLabels[row.kind]}</span>
               </span>
               <span className="shrink-0 font-medium text-foreground/85 tabular-nums">
-                {formatContextWindowTokens(row.tokens)}
+                {fmtTokens(row.tokens)}
               </span>
             </div>
           ))}
+        </div>
+      ) : null}
+
+      {stepStats.length > 0 ? (
+        <div className="flex flex-col gap-1 border-t border-border/40 pt-2">
+          <span className="text-2xs text-muted-foreground">{stepCopy.section}</span>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-3xs">
+            {stepStats.map((stat) => (
+              <div key={stat.key} className="flex items-center justify-between gap-1.5">
+                <span className="truncate text-muted-foreground">{stat.name}</span>
+                <span className="shrink-0 font-medium text-foreground/85 tabular-nums">
+                  {stat.value}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
@@ -340,8 +441,8 @@ export function ThreadDetailsContextBody({
           </span>
           <span>
             {thresholdPercent !== null
-              ? `${formatContextWindowTokens(threshold)} (${thresholdPercent}%)`
-              : formatContextWindowTokens(threshold)}
+              ? `${fmtTokens(threshold)} (${thresholdPercent}%)`
+              : fmtTokens(threshold)}
           </span>
         </div>
       ) : null}
@@ -397,14 +498,14 @@ export function ThreadDetailsContextBody({
             <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
               <span>{`T${activeTrendPoint.turnIndex}`}</span>
               <span className="truncate">
-                {`${formatContextWindowTokens(activeTrendPoint.usedTokens)} (${activeTrendPoint.deltaTokens >= 0 ? "+" : "-"}${formatContextWindowTokens(Math.abs(activeTrendPoint.deltaTokens))})${activeTrendPoint.durationMs > 0 ? ` · ${formatDurationCompact(activeTrendPoint.durationMs)}` : ""}`}
+                {`${fmtTokens(activeTrendPoint.usedTokens)} (${activeTrendPoint.deltaTokens >= 0 ? "+" : "-"}${fmtTokens(Math.abs(activeTrendPoint.deltaTokens))})${activeTrendPoint.durationMs > 0 ? ` · ${formatDurationCompact(activeTrendPoint.durationMs)}` : ""}`}
               </span>
             </div>
           ) : null}
 
           <div className="flex items-stretch gap-1.5">
             <div className="flex flex-col justify-between py-0.5 text-end text-3xs text-muted-foreground/75 tabular-nums">
-              <span>{formatContextWindowTokens(maxTrendTokens)}</span>
+              <span>{fmtTokens(maxTrendTokens)}</span>
               <span>0</span>
             </div>
             <svg
@@ -442,7 +543,7 @@ export function ThreadDetailsContextBody({
                   <g
                     key={point.turnIndex}
                     className="cursor-pointer transition-opacity duration-100"
-                    style={{ opacity: dimmed ? 0.3 : 0.85 }}
+                    style={{ opacity: dimmed ? 0.3 : 1 }}
                     onMouseEnter={() => setHoveredTurnIndex(idx)}
                   >
                     {point.segments.map((seg) => {
@@ -500,21 +601,21 @@ export function ThreadDetailsContextBody({
                     : formatDurationCompact(model.totalActiveMs)}
                 </span>
               </div>
-              {model.timingRibbon.length > 0 ? (
+              {model.timingSlices.length > 0 ? (
                 <div
-                  className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted-foreground/15 dark:bg-muted-foreground/20"
+                  className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted-foreground/15 dark:bg-muted-foreground/20"
                   onMouseLeave={() => setTimingHover(null)}
                 >
-                  {model.timingRibbon.map((band) => (
+                  {model.timingSlices.map((slice) => (
                     <span
-                      key={band.id}
+                      key={slice.key}
                       className="h-full transition-opacity duration-150"
                       style={{
-                        width: `${band.widthPercent}%`,
-                        backgroundColor: TIMING_COLOR[band.key],
-                        opacity: timingHover !== null && timingHover !== band.key ? 0.25 : 0.82,
+                        width: `${slice.sharePercent}%`,
+                        backgroundColor: TIMING_COLOR[slice.key],
+                        opacity: timingHover !== null && timingHover !== slice.key ? 0.3 : 1,
                       }}
-                      onMouseEnter={() => setTimingHover(band.key)}
+                      onMouseEnter={() => setTimingHover(slice.key)}
                     />
                   ))}
                 </div>
@@ -530,17 +631,17 @@ export function ThreadDetailsContextBody({
                     onMouseEnter={() => setTimingHover(slice.key)}
                     onMouseLeave={() => setTimingHover(null)}
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex shrink-0 items-center gap-1.5">
                       <span
                         aria-hidden
                         className="size-1.5 shrink-0 rounded-full"
                         style={{ backgroundColor: TIMING_COLOR[slice.key] }}
                       />
-                      <span className="truncate text-muted-foreground">
+                      <span className="shrink-0 text-muted-foreground">
                         {timingLabels[slice.key]}
                       </span>
                     </span>
-                    <span className="shrink-0 text-foreground/80 tabular-nums">
+                    <span className="min-w-0 truncate text-foreground/80 tabular-nums">
                       {`${formatDurationCompact(slice.durationMs)} · ${Math.round(slice.sharePercent)}%`}
                     </span>
                   </div>
@@ -554,8 +655,8 @@ export function ThreadDetailsContextBody({
               <span>{gt`Session total`}</span>
               <span>
                 {model.cacheHitPercent !== null
-                  ? `${formatContextWindowTokens(model.totalBilledTokens)} · ${Math.round(model.cacheHitPercent)}% ${gt`cached`}`
-                  : formatContextWindowTokens(model.totalBilledTokens)}
+                  ? `${fmtTokens(model.totalBilledTokens)} · ${Math.round(model.cacheHitPercent)}% ${gt`cached`}`
+                  : fmtTokens(model.totalBilledTokens)}
               </span>
             </div>
           ) : null}

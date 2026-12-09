@@ -443,19 +443,18 @@ it("expands the Context row to show reported latest-call token counts and collap
 
   const trigger = page.getByRole("button", { name: /^Context:/ });
   await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect.element(page.getByText("Cache hit")).toBeVisible();
   await expect.element(page.getByText("Cached input", { exact: true })).toBeVisible();
   await expect.element(page.getByText("New input", { exact: true })).toBeVisible();
   await expect.element(page.getByText("Output", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("Includes reasoning", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Reasoning", { exact: true })).toBeVisible();
 
   await trigger.click();
   await expect.element(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect.element(page.getByText("Cache hit")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Cached input", { exact: true })).not.toBeInTheDocument();
 
   await trigger.click();
   await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
-  await expect.element(page.getByText("Cache hit")).toBeVisible();
+  await expect.element(page.getByText("Cached input", { exact: true })).toBeVisible();
 });
 
 it("keeps the Context row non-expandable when only totals are reported", async () => {

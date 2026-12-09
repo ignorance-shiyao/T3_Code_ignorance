@@ -24,7 +24,9 @@ import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useUsage } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { limitHealthColor } from "./UsageLimits";
 import { AntigravityIcon, ClaudeAI, OpenAI } from "../Icons";
+import { QuotaResetCelebration, type QuotaResetEvent } from "./QuotaResetCelebration";
 import {
   formatCompactLimitLabel,
   groupCompactLimitWindows,
@@ -62,6 +64,7 @@ const QUOTA_ZH = {
   today: "今",
   weekdays: ["日", "一", "二", "三", "四", "五", "六"] as const,
   triggerAria: "查看 Agent 额度与用量摘要",
+  noData: "暂无数据",
 } as const;
 
 const USAGE_PROVIDER_COLOR: Record<string, string> = {
@@ -110,14 +113,8 @@ function DriverLogo({
 
 function pctTextClass(percent: number): string {
   if (percent <= 15) return "text-destructive";
-  if (percent <= 35) return "text-warning";
+  if (percent <= 30) return "text-warning";
   return "text-sidebar-foreground";
-}
-
-function quotaFillColor(percent: number, brandColor: string): string {
-  if (percent <= 15) return "#ef4444";
-  if (percent <= 35) return "#f59e0b";
-  return brandColor;
 }
 
 interface QuotaRowItem {
@@ -442,7 +439,7 @@ function SidebarQuotaPopoverBody({
               <div className="space-y-1">
                 {q.windows.map((w) => {
                   const filled = Math.round(Math.max(0, Math.min(100, w.remainingPercent)) / 10);
-                  const fillColor = quotaFillColor(w.remainingPercent, q.color);
+                  const fillColor = limitHealthColor(w.remainingPercent);
                   return (
                     <div
                       key={w.label}
@@ -486,40 +483,48 @@ function SidebarQuotaPopoverBody({
             </span>
           ) : null}
         </div>
-        <div className="grid grid-cols-7 items-end gap-1.5">
-          {daily7d.map((item) => {
-            const pct =
-              daily7dMax > 0 && item.costUsd > 0
-                ? Math.max(10, Math.round((item.costUsd / daily7dMax) * 100))
-                : 4;
-            return (
-              <div
-                key={item.day}
-                onMouseEnter={() => setHoveredTip(`${item.day} · ${item.costLabel}`)}
-                onMouseLeave={() => setHoveredTip(null)}
-                className="flex flex-col items-center gap-1"
-              >
-                <div className="flex h-8 w-full items-end justify-center rounded bg-muted/40 p-0.5">
+        {daily7dMax === 0 ? (
+          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
+        ) : (
+          <div className="grid grid-cols-7 items-end gap-1.5">
+            {daily7d.map((item) => {
+              const pct =
+                daily7dMax > 0 && item.costUsd > 0
+                  ? Math.max(10, Math.round((item.costUsd / daily7dMax) * 100))
+                  : 4;
+              return (
+                <div
+                  key={item.day}
+                  onMouseEnter={() => setHoveredTip(`${item.day} · ${item.costLabel}`)}
+                  onMouseLeave={() => setHoveredTip(null)}
+                  className="flex flex-col items-center gap-1"
+                >
+                  <div className="flex h-8 w-full items-end justify-center rounded bg-muted/40 p-0.5">
+                    <span
+                      className={cn(
+                        "w-full max-w-3.5 rounded-xs",
+                        item.isToday
+                          ? "bg-primary"
+                          : item.costUsd > 0
+                            ? "bg-primary/50"
+                            : "bg-muted",
+                      )}
+                      style={{ height: `${pct}%` }}
+                    />
+                  </div>
                   <span
                     className={cn(
-                      "w-full max-w-3.5 rounded-xs",
-                      item.isToday ? "bg-primary" : item.costUsd > 0 ? "bg-primary/50" : "bg-muted",
+                      "text-3xs",
+                      item.isToday ? "font-semibold text-primary" : "text-muted-foreground",
                     )}
-                    style={{ height: `${pct}%` }}
-                  />
+                  >
+                    {item.wdLabel}
+                  </span>
                 </div>
-                <span
-                  className={cn(
-                    "text-3xs",
-                    item.isToday ? "font-semibold text-primary" : "text-muted-foreground",
-                  )}
-                >
-                  {item.wdLabel}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="space-y-1.5">
@@ -534,17 +539,21 @@ function SidebarQuotaPopoverBody({
               }`}
           </span>
         </div>
-        <div className="grid grid-flow-col grid-rows-7 gap-0.5">
-          {heatmapCells.map((cell) => (
-            <span
-              key={cell.day}
-              onMouseEnter={() => setHoveredTip(cell.tooltip)}
-              onMouseLeave={() => setHoveredTip(null)}
-              className="block aspect-square w-full rounded-xs bg-muted/60"
-              style={cell.level > 0 ? { backgroundColor: heatmapColor(cell.level) } : undefined}
-            />
-          ))}
-        </div>
+        {maxDayTokens === 0 ? (
+          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
+        ) : (
+          <div className="grid grid-flow-col grid-rows-7 gap-0.5">
+            {heatmapCells.map((cell) => (
+              <span
+                key={cell.day}
+                onMouseEnter={() => setHoveredTip(cell.tooltip)}
+                onMouseLeave={() => setHoveredTip(null)}
+                className="block aspect-square w-full rounded-xs bg-muted/60"
+                style={cell.level > 0 ? { backgroundColor: heatmapColor(cell.level) } : undefined}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -554,6 +563,38 @@ function SidebarQuotaPopoverBody({
  * Compact Agent quota indicator occupying the spare right side of the sidebar footer.
  * Automatically yields (returns null) whenever the undo notice or another footer item needs that space.
  */
+function quotaPercents(quotas: readonly QuotaRowItem[]): ReadonlyMap<string, number> {
+  return new Map(
+    quotas.flatMap((q) =>
+      q.windows.map((w) => [`${q.id}:${w.label}`, w.remainingPercent] as const),
+    ),
+  );
+}
+
+/** A window that gained 30+ points since the last poll has reset. */
+function findQuotaReset(
+  previous: ReadonlyMap<string, number>,
+  quotas: readonly QuotaRowItem[],
+): QuotaResetEvent | null {
+  for (const q of quotas) {
+    for (const w of q.windows) {
+      const key = `${q.id}:${w.label}`;
+      const before = previous.get(key);
+      if (before !== undefined && w.remainingPercent - before >= 30) {
+        return {
+          id: `${key}:${w.remainingPercent}`,
+          agentLabel: q.label,
+          windowLabel: w.label,
+          prevPercent: before,
+          nextPercent: w.remainingPercent,
+          color: q.color,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 export function SidebarFooterQuotaPill() {
   const undoNotice = useThreadUndoNotice((state) => state.notice);
   const navigate = useNavigate();
@@ -561,8 +602,23 @@ export function SidebarFooterQuotaPill() {
   const now = Date.parse(`${nowMinute}:00Z`);
   const quotas = useAgentQuotas(now);
   const [open, setOpen] = useState(false);
+  const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
+  const quotaSignature = quotas
+    .flatMap((q) => q.windows.map((w) => `${q.id}:${w.label}:${w.remainingPercent}`))
+    .join("|");
+  const [seenSignature, setSeenSignature] = useState(quotaSignature);
+  const [seenPercents, setSeenPercents] = useState(() => quotaPercents(quotas));
+  if (seenSignature !== quotaSignature) {
+    const next = quotaPercents(quotas);
+    const reset = findQuotaReset(seenPercents, quotas);
+    setSeenSignature(quotaSignature);
+    setSeenPercents(next);
+    if (reset !== null) setCelebration(reset);
+  }
 
-  if (undoNotice !== null || quotas.length === 0) return null;
+  if (undoNotice !== null || quotas.length === 0) {
+    return <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />;
+  }
 
   return (
     <SidebarMenuItem className="ml-auto flex min-w-0 flex-1 items-center justify-end overflow-hidden">
@@ -633,6 +689,7 @@ export function SidebarFooterQuotaPill() {
           ) : null}
         </PopoverPopup>
       </Popover>
+      <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />
     </SidebarMenuItem>
   );
 }

@@ -72,8 +72,8 @@ const LIMIT_HEALTH_TEXT_CLASS: Record<LimitHealthLevel, string> = {
 
 export function limitHealthColor(
   remaining: number,
-  brandColor?: string | undefined,
-  driver?: ServerProvider["driver"] | undefined,
+  _brandColor?: string | undefined,
+  _driver?: ServerProvider["driver"] | undefined,
 ): string {
   const level = limitHealthLevel(remaining);
   if (level === "critical") {
@@ -82,12 +82,7 @@ export function limitHealthColor(
   if (level === "warning") {
     return "color-mix(in srgb, var(--warning) 72%, var(--muted-foreground) 8%)";
   }
-  if (brandColor) {
-    // Keep Claude's warm terracotta calmer in healthy states so amber/red warnings stay unmistakable.
-    return driver === "claudeAgent"
-      ? `color-mix(in srgb, ${brandColor} 48%, var(--muted-foreground) 24%)`
-      : `color-mix(in srgb, ${brandColor} 62%, var(--muted-foreground) 14%)`;
-  }
+  // Healthy reads as health on every surface; brand color stays on logos and labels.
   return "color-mix(in srgb, var(--success) 56%, var(--muted-foreground) 16%)";
 }
 

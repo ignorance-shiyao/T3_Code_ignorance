@@ -21,7 +21,6 @@ import { msg, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
@@ -33,7 +32,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { SegmentedBatteryBar, barColor, limitHealthTextClass } from "../usage/UsageLimits";
+import { SegmentedBatteryBar, limitHealthTextClass } from "../usage/UsageLimits";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { buildContextUsageBreakdown } from "./ThreadDetailsContext.logic";
 import { ThreadDetailsContextBody } from "./ThreadDetailsContextInsights";
@@ -93,9 +92,6 @@ export function ThreadDetailsUsage({
   if (!resolved && quotas.length === 0) return null;
 
   const activeProvider = providers.find((entry) => entry.instanceId === providerInstanceId);
-  const brandColor = activeProvider
-    ? (normalizeProviderAccentColor(activeProvider.accentColor) ?? barColor(activeProvider.driver))
-    : undefined;
   const driver = activeProvider?.driver;
   const needsAccess =
     resolved?.kind === "instance" &&
@@ -168,7 +164,6 @@ export function ThreadDetailsUsage({
                       now={now}
                       shortLabel={group.groupName !== null ? (badge ?? name) : name}
                       isBadge={badge !== null}
-                      brandColor={brandColor}
                       driver={driver}
                     />
                   ) : (
@@ -179,7 +174,6 @@ export function ThreadDetailsUsage({
                       accountLabel={item.accountLabel}
                       shortLabel={group.groupName !== null ? (badge ?? name) : name}
                       isBadge={badge !== null}
-                      brandColor={brandColor}
                       driver={driver}
                     />
                   ),
@@ -191,6 +185,15 @@ export function ThreadDetailsUsage({
       )}
     </ThreadDetailsSection>
   );
+}
+
+/** Within a day the clock time reads best; further out, the date. */
+function formatResetAt(resetsAt: number, now: number, locale: string) {
+  const options: Intl.DateTimeFormatOptions =
+    resetsAt - now < 24 * 60 * 60 * 1000
+      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+      : { month: "numeric", day: "numeric" };
+  return new Intl.DateTimeFormat(locale, options).format(new Date(resetsAt));
 }
 
 function InstanceNoticeRow({ limits }: { readonly limits: ServerProviderUsageLimits }) {
@@ -336,8 +339,8 @@ export function ThreadDetailsContext({
           onToggle={hasDetails ? () => setExpanded((open) => !open) : undefined}
           value={
             maxTokens !== null
-              ? hasDetails && expanded && used !== null
-                ? `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)} · ${used}%`
+              ? hasDetails && expanded
+                ? ""
                 : `${usedTokens} / ${formatContextWindowTokens(maxTokens, formattingLocale)}`
               : usedTokens
           }
@@ -396,7 +399,9 @@ function CompactLimitMeterRow({
   tooltip,
   brandColor,
   driver,
+  resetLabel = null,
 }: {
+  readonly resetLabel?: string | null;
   readonly label: string;
   readonly shortLabel: string;
   readonly isBadge?: boolean;
@@ -449,6 +454,9 @@ function CompactLimitMeterRow({
         >
           {value}
         </span>
+        <span className="w-9 shrink-0 text-end text-3xs text-muted-foreground tabular-nums">
+          {resetLabel}
+        </span>
         {description.length > 0 ? (
           <span id={descriptionId} hidden>
             {description.join(". ")}
@@ -484,6 +492,7 @@ function LimitRow({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
   const pace = paceOf(window, now);
@@ -510,6 +519,7 @@ function LimitRow({
       description={details}
       brandColor={brandColor}
       driver={driver}
+      resetLabel={resetsAt > now ? formatResetAt(resetsAt, now, locale) : null}
       tooltip={
         <>
           <span className="text-foreground">
@@ -543,6 +553,7 @@ function PoolRow({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = window.remainingPercent;
   const accounts = window.members.length;
@@ -578,6 +589,7 @@ function PoolRow({
       description={details}
       brandColor={brandColor}
       driver={driver}
+      resetLabel={next ? formatResetAt(next.at, now, locale) : null}
       tooltip={
         <>
           <span className="text-foreground">
