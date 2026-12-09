@@ -178,7 +178,7 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
       label={gt`Floating browser preview`}
       recording={recording}
       onOpenInPanel={openInPanel}
-      pillActions={
+      pinnedAction={
         canPopOut ? (
           <SharedTooltipTrigger
             render={
@@ -329,6 +329,7 @@ function MiniPlayerShell({
   label,
   onOpenInPanel,
   pillActions,
+  pinnedAction,
   recording = false,
   cornerRadius = frameCornerRadius,
   children,
@@ -339,6 +340,8 @@ function MiniPlayerShell({
   readonly label: string;
   readonly onOpenInPanel: () => void;
   readonly pillActions?: ReactNode;
+  // Stays visible over the frame instead of hiding in the hover pill.
+  readonly pinnedAction?: ReactNode;
   readonly recording?: boolean;
   readonly cornerRadius?: (frame: PreviewMiniPlayerSize) => number;
   readonly children: (frame: PreviewMiniPlayerFrame) => ReactNode;
@@ -570,6 +573,14 @@ function MiniPlayerShell({
             </div>
           </div>
 
+          {pinnedAction ? (
+            <div
+              className="pointer-events-auto absolute z-[49] flex rounded-lg border border-border/80 bg-popover/92 p-0.5 shadow-lg/20 backdrop-blur-xl"
+              style={{ left: pillInset, top: pillInset }}
+            >
+              {pinnedAction}
+            </div>
+          ) : null}
           <div className="absolute inset-0 z-[47] rounded-[inherit] bg-muted shadow-2xl/35" />
           {children(frame)}
           <div className="pointer-events-none absolute inset-0 z-[49] rounded-[inherit] ring-1 ring-inset ring-border/80" />
