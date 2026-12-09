@@ -60,7 +60,9 @@ export function SidebarThreadHeader({
   const isZh = useLocale().toLowerCase().startsWith("zh");
   const needsYouText = isZh
     ? `${needsYouCount} 个线程等你处理`
-    : `${needsYouCount} threads need you`;
+    : needsYouCount === 1
+      ? "1 thread needs you"
+      : `${needsYouCount} threads need you`;
   const history = useSearchQueryHistoryStore();
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
@@ -141,10 +143,11 @@ export function SidebarThreadHeader({
           <Button
             type="button"
             size="xs"
-            variant={needsYouOnly ? "secondary" : "ghost"}
+            variant="ghost-warning"
+            data-pressed={needsYouOnly ? "" : undefined}
             aria-pressed={needsYouOnly}
             aria-label={needsYouText}
-            className="gap-1 text-warning-foreground tabular-nums"
+            className="gap-1 tabular-nums"
             onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
           >
             <BellDotIcon className="size-3.5" />
