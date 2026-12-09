@@ -272,7 +272,11 @@ export function buildThreadContextInsights(
         estimateUnknownPayloadTokens(record.arguments) +
         estimateUnknownPayloadTokens(record.output) +
         estimateUnknownPayloadTokens(record.result) +
-        estimateUnknownPayloadTokens(record.changes);
+        estimateUnknownPayloadTokens(record.changes) +
+        estimateUnknownPayloadTokens(record.diffStr ?? record.newStr) +
+        estimateUnknownPayloadTokens(record.pattern) +
+        estimateUnknownPayloadTokens(record.patterns) +
+        estimateUnknownPayloadTokens(record.results);
       rawBuckets.tools += toolEst;
       if (tb) {
         tb.tools += toolEst;

@@ -122,4 +122,67 @@ describe("buildThreadContextInsights", () => {
     expect(model.trendPoints.every((point) => point.usedTokens <= 1_000_000)).toBe(true);
     expect(model.totalActiveMs).toBe(25_000);
   });
+
+  it("counts file diffs and search results toward tool tokens", () => {
+    const usage = {
+      usedTokens: 50_000,
+      totalProcessedTokens: null,
+      maxTokens: 200_000,
+      remainingTokens: 150_000,
+      usedPercentage: 25,
+      remainingPercentage: 75,
+      inputTokens: null,
+      cachedInputTokens: null,
+      outputTokens: null,
+      reasoningOutputTokens: null,
+      lastUsedTokens: null,
+      lastInputTokens: null,
+      lastCachedInputTokens: null,
+      lastOutputTokens: null,
+      lastReasoningOutputTokens: null,
+      toolUses: null,
+      durationMs: null,
+      compactsAutomatically: true,
+      autoCompactThreshold: null,
+      cost: null,
+      updatedAt: "2026-12-04T00:00:00.000Z",
+    };
+    const base = {
+      providerTurnId: "turn-1",
+      startedAt: "2026-12-04T00:00:00.000Z",
+      completedAt: null,
+      updatedAt: "2026-12-04T00:00:00.000Z",
+    };
+    const model = buildThreadContextInsights(usage, {
+      providerTurns: [
+        {
+          id: "turn-1",
+          ordinal: 1,
+          startedAt: "2026-12-04T00:00:00.000Z",
+          completedAt: "2026-12-04T00:00:10.000Z",
+          tokenUsage: null,
+          turnTokenUsage: null,
+        } as never,
+      ],
+      turnItems: [
+        {
+          ...base,
+          id: "a",
+          type: "file_change",
+          fileName: "a.ts",
+          diffStr: "x".repeat(4_000),
+        } as never,
+        {
+          ...base,
+          id: "b",
+          type: "file_search",
+          pattern: "foo",
+          results: [{ path: "y".repeat(4_000) }],
+        } as never,
+      ],
+    });
+
+    const tools = model.currentSlices.find((slice) => slice.key === "tools")?.tokens ?? 0;
+    expect(tools).toBeGreaterThan(1_500);
+  });
 });
