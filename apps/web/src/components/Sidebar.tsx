@@ -521,6 +521,8 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  // The needs-you filter lists only loaded threads, so paged older settled ones stay out.
+  readonly excludeOlderSettled: boolean;
 }) {
   const {
     projectScopeKey,
@@ -534,6 +536,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    excludeOlderSettled,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -610,8 +613,10 @@ function useSidebarThreads(input: {
     workingRouteThreadKey: routeRowThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
-    isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    isListedSettled: excludeOlderSettled ? undefined : olderSettledShelf.isListed,
+    unloadedSettledCount: excludeOlderSettled
+      ? 0
+      : olderSettledShelf.unloadedCount(partition.visibleThreads),
   });
   useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
   const {
@@ -1506,6 +1511,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    excludeOlderSettled: needsYouOnly,
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -4383,6 +4389,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "settled-header":
+                          if (needsYouOnly && settledCount === 0) break;
                           items.push(
                             <SidebarSectionHeader
                               key="settled-shelf-header"
