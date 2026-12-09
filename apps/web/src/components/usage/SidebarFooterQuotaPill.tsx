@@ -17,7 +17,6 @@ import { useLocale } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useThreadUndoNotice } from "../../hooks/showThreadUndoNotice";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
@@ -615,7 +614,6 @@ function findQuotaReset(
 }
 
 export function SidebarFooterQuotaPill() {
-  const undoNotice = useThreadUndoNotice((state) => state.notice);
   const navigate = useNavigate();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
@@ -635,12 +633,12 @@ export function SidebarFooterQuotaPill() {
     if (reset !== null) setCelebration(reset);
   }
 
-  if (undoNotice !== null || quotas.length === 0) {
+  if (quotas.length === 0) {
     return <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />;
   }
 
   return (
-    <SidebarMenuItem className="ml-auto flex min-w-0 flex-1 items-center justify-end overflow-hidden">
+    <SidebarMenuItem className="flex shrink-0 items-center">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={
@@ -695,7 +693,7 @@ export function SidebarFooterQuotaPill() {
             </button>
           }
         />
-        <PopoverPopup side="top" align="end" sideOffset={8}>
+        <PopoverPopup side="top" align="start" sideOffset={8}>
           {open ? (
             <SidebarQuotaPopoverBody
               quotas={quotas}
