@@ -1,7 +1,7 @@
 From d02f19db00893787f9cd4263c1b91e3ec52e73d0 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 14:52:51 +0800
-Subject: [PATCH 06/17] feat(web): sidebar footer folds utility links into the
+Subject: [PATCH 06/18] feat(web): sidebar footer folds utility links into the
  settings menu
 
 Pull requests, issues and the task board are rarely used and crowded the footer. The quota pill already opens usage, so the separate usage button was a duplicate entry.
