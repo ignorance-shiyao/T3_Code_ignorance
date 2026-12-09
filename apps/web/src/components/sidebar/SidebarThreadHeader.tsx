@@ -147,11 +147,10 @@ export function SidebarThreadHeader({
             data-pressed={needsYouOnly ? "" : undefined}
             aria-pressed={needsYouOnly}
             aria-label={needsYouText}
-            className="gap-1 tabular-nums"
             onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
           >
             <BellDotIcon className="size-3.5" />
-            {needsYouCount}
+            <span className="tabular-nums">{needsYouCount}</span>
           </Button>
         ) : null}
         {hasProjects ? projectScope : null}

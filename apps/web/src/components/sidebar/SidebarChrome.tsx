@@ -1,5 +1,4 @@
 import { ArrowLeftIcon, ArrowRightIcon, PanelsTopLeftIcon, SettingsIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -243,7 +242,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
 
   return (
-    <SidebarMenu className="flex-row items-center justify-between">
+    <SidebarMenu className="flex-row items-center">
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -255,7 +254,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         </SidebarMenuItem>
       ) : (
         <>
-          <SidebarMenuItem className="shrink-0">
+          <SidebarMenuItem className="flex min-w-0 flex-1 basis-0 justify-start">
             <Menu>
               <MenuTrigger render={<SidebarMenuButton aria-label={gt`Settings`} size="icon" />}>
                 <SettingsIcon />
@@ -293,8 +292,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           <SidebarFooterQuotaPill />
         </>
       )}
-      <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
+      {/* Equal-width side cells keep the quota pill centred whatever the update control does. */}
+      <li className="flex min-w-0 flex-1 basis-0 justify-end">
+        <SidebarMenu className="min-w-0 flex-1 flex-row items-center justify-end">
+          <SidebarThreadUndoNotice />
+          <SidebarUpdatePill />
+        </SidebarMenu>
+      </li>
     </SidebarMenu>
   );
 });
