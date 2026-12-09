@@ -1,5 +1,5 @@
-import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { useGT, useLocale } from "gt-react";
+import { BellDotIcon, HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -31,6 +31,9 @@ export interface SidebarThreadHeaderProps {
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
+  needsYouCount: number;
+  needsYouOnly: boolean;
+  onNeedsYouOnlyChange: (value: boolean) => void;
 }
 
 export function SidebarThreadHeader({
@@ -49,8 +52,15 @@ export function SidebarThreadHeader({
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
+  needsYouCount,
+  needsYouOnly,
+  onNeedsYouOnlyChange,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  const isZh = useLocale().toLowerCase().startsWith("zh");
+  const needsYouText = isZh
+    ? `${needsYouCount} 个线程等你处理`
+    : `${needsYouCount} threads need you`;
   const history = useSearchQueryHistoryStore();
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
@@ -127,6 +137,20 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
+        {needsYouCount > 0 ? (
+          <Button
+            type="button"
+            size="xs"
+            variant={needsYouOnly ? "secondary" : "ghost"}
+            aria-pressed={needsYouOnly}
+            aria-label={needsYouText}
+            className="gap-1 text-warning-foreground tabular-nums"
+            onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
+          >
+            <BellDotIcon className="size-3.5" />
+            {needsYouCount}
+          </Button>
+        ) : null}
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

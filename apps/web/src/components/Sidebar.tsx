@@ -498,6 +498,15 @@ function routeThreadOnly(
 }
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
+function threadNeedsYou(thread: EnvironmentThreadShell): boolean {
+  return (
+    thread.archivedAt === null &&
+    (thread.hasPendingApprovals ||
+      thread.hasPendingUserInput ||
+      (thread.pendingSubagentRequest ?? null) !== null)
+  );
+}
+
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
@@ -1235,10 +1244,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  const needsYouCount = threads.filter(threadNeedsYou).length;
+  const [needsYouOnlyRequested, setNeedsYouOnly] = useState(false);
+  const needsYouOnly = needsYouOnlyRequested && needsYouCount > 0;
+  const shownThreads = needsYouOnly ? threads.filter(threadNeedsYou) : threads;
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? shownThreads
+      : shownThreads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -3571,6 +3584,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
+              needsYouCount={needsYouCount}
+              needsYouOnly={needsYouOnly}
+              onNeedsYouOnlyChange={setNeedsYouOnly}
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <Combobox
