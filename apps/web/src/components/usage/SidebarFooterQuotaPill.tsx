@@ -122,7 +122,19 @@ interface QuotaRowItem {
   readonly label: string;
   readonly color: string;
   readonly remainingPercent: number;
-  readonly windows: readonly { readonly label: string; readonly remainingPercent: number }[];
+  readonly windows: readonly {
+    readonly label: string;
+    readonly remainingPercent: number;
+    readonly resetsAt: number | null;
+  }[];
+}
+
+function formatResetAt(resetsAt: number, now: number, locale: string) {
+  const options: Intl.DateTimeFormatOptions =
+    resetsAt - now < 24 * 60 * 60 * 1000
+      ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+      : { month: "numeric", day: "numeric" };
+  return new Intl.DateTimeFormat(locale, options).format(new Date(resetsAt));
 }
 
 function useAgentQuotas(now: number): readonly QuotaRowItem[] {
@@ -146,12 +158,14 @@ function useAgentQuotas(now: number): readonly QuotaRowItem[] {
       ? geminiGroup.items.map(({ item, badge, name }) => ({
           label: badge ?? name,
           remainingPercent: item.remainingPercent,
+          resetsAt: item.resets[0]?.at ?? null,
         }))
       : windows.slice(0, 2).map((w) => {
           const parsed = formatCompactLimitLabel(w.label);
           return {
             label: parsed.badge ?? parsed.name,
             remainingPercent: w.remainingPercent,
+            resetsAt: w.resets[0]?.at ?? null,
           };
         });
     if (flatWindows.length === 0) continue;
@@ -443,7 +457,7 @@ function SidebarQuotaPopoverBody({
                   return (
                     <div
                       key={w.label}
-                      className="grid grid-cols-[28px_1fr_30px] items-center gap-1.5 text-3xs"
+                      className="grid grid-cols-[28px_1fr_30px_32px] items-center gap-1.5 text-3xs"
                     >
                       <span className="rounded bg-muted px-1 py-0.5 text-center font-semibold text-muted-foreground">
                         {w.label}
@@ -464,6 +478,11 @@ function SidebarQuotaPopoverBody({
                         )}
                       >
                         {w.remainingPercent}%
+                      </span>
+                      <span className="text-right text-muted-foreground tabular-nums">
+                        {w.resetsAt !== null && w.resetsAt > now
+                          ? formatResetAt(w.resetsAt, now, locale)
+                          : ""}
                       </span>
                     </div>
                   );
