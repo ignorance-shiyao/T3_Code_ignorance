@@ -5,6 +5,7 @@ import {
   nextShownOrder,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
+  type ThreadSearchScope,
 } from "@t3tools/client-runtime/state/thread-search";
 import {
   foldSearchQuery,
@@ -85,7 +86,10 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
   );
 }
 
-function useConnectedThreadSearch(query: string) {
+function useConnectedThreadSearch(
+  query: string,
+  projectIdsByEnvironment: ThreadSearchScope["projectIdsByEnvironment"],
+) {
   const { environments } = useEnvironments();
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const environmentIds: ReadonlyArray<EnvironmentId> = environments
@@ -101,11 +105,10 @@ function useConnectedThreadSearch(query: string) {
           }),
         )
       : undefined;
-  return useThreadSearch(
-    environmentIds,
-    query,
-    environmentLabels === undefined ? {} : { environmentLabels },
-  );
+  return useThreadSearch(environmentIds, query, {
+    ...(environmentLabels === undefined ? {} : { environmentLabels }),
+    ...(projectIdsByEnvironment === undefined ? {} : { projectIdsByEnvironment }),
+  });
 }
 
 type PaletteActiveThread = {
@@ -119,6 +122,7 @@ type PaletteActiveThread = {
  */
 function useThreadActionItems(input: {
   readonly activeThread: PaletteActiveThread | null;
+  readonly projectIdsByEnvironment?: ThreadSearchScope["projectIdsByEnvironment"];
   readonly runThread: (thread: SidebarThreadSummary) => Promise<void>;
 }) {
   const { activeThread, runThread } = input;
@@ -131,7 +135,11 @@ function useThreadActionItems(input: {
   const { projectByKey } = useProjectLookups();
   return buildThreadActionItems(
     {
-      threads,
+      threads: input.projectIdsByEnvironment
+        ? threads.filter((thread) =>
+            input.projectIdsByEnvironment?.[thread.environmentId]?.includes(thread.projectId),
+          )
+        : threads,
       ...(environments.length > 1
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
@@ -190,12 +198,13 @@ function useThreadActionItems(input: {
 export function useCommandPaletteThreadItems(input: {
   readonly activeThread: PaletteActiveThread | null;
   readonly threadSearchQuery: string;
+  readonly projectIdsByEnvironment?: ThreadSearchScope["projectIdsByEnvironment"];
   readonly hasInteractedWithResults?: boolean;
 }) {
   const { activeThread, threadSearchQuery, hasInteractedWithResults = false } = input;
   const messages = useMessages();
   const navigate = useNavigate();
-  const messageSearch = useConnectedThreadSearch(threadSearchQuery);
+  const messageSearch = useConnectedThreadSearch(threadSearchQuery, input.projectIdsByEnvironment);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
@@ -231,7 +240,11 @@ export function useCommandPaletteThreadItems(input: {
       params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
     });
   });
-  const threadItems = useThreadActionItems({ activeThread, runThread });
+  const threadItems = useThreadActionItems({
+    activeThread,
+    runThread,
+    projectIdsByEnvironment: input.projectIdsByEnvironment,
+  });
 
   const itemByValue = new Map(threadItems.map((item) => [item.value, item]));
   const itemForMatch = (match: EnvironmentThreadSearchMatch) =>

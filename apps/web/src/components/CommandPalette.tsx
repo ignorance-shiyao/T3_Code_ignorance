@@ -1,3 +1,5 @@
+import { groupProjectIdsByEnvironment } from "@t3tools/client-runtime/state/thread-search";
+import { Kbd } from "./ui/kbd";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -74,6 +76,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  XIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -505,6 +508,7 @@ function OpenCommandPaletteDialog(props: {
       : createCommandPaletteSearchState(initialSearch.query);
   });
   const { query, views: viewStack } = searchState;
+  const [projectFilterKey, setProjectFilterKey] = useState<string | null>(null);
   const viewGeneration = useRef(0);
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
   const deferredQuery = useDeferredValue(query);
@@ -730,6 +734,10 @@ function OpenCommandPaletteDialog(props: {
     groups: pickableProjectGroups(projectGroups),
     preferredProjectRef: contextualProjectRef,
   });
+  const projectFilter = projectPickerEntries.find(
+    ({ group }) => group.projectKey === projectFilterKey,
+  )?.group;
+  const isProjectFilterPicker = currentView?.groups[0]?.value === "project-filter-picker";
   const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
     ...targetProject,
     displayName: group.displayName,
@@ -869,6 +877,19 @@ function OpenCommandPaletteDialog(props: {
     browseEnvironmentId !== null && !isRemoteProjectRepositoryStep && newProjectFlow === null;
   const browsePath = getFilesystemBrowsePath(query, browseEnvironmentPlatform, canBrowsePaths);
   const isBrowsing = browsePath.isBrowsing;
+  const canFilterProjects =
+    currentView === null &&
+    !isBrowsing &&
+    !isActionsOnly &&
+    linkedThreadSearch?.linkedThreads === undefined;
+  const scopedProjectFilter = canFilterProjects ? projectFilter : undefined;
+  const projectIdsByEnvironment = scopedProjectFilter
+    ? groupProjectIdsByEnvironment(
+        scopedProjectFilter.memberProjects.map((project) =>
+          scopeProjectRef(project.environmentId, project.id),
+        ),
+      )
+    : undefined;
   const browseDirectoryPath = browsePath.directoryPath;
   const paletteMode = getCommandPaletteMode({ currentView, isBrowsing });
   const getAddProjectInitialQueryForEnvironment = (environmentId: EnvironmentId | null): string => {
@@ -1133,23 +1154,25 @@ function OpenCommandPaletteDialog(props: {
     isSearchFailed: isThreadSearchFailed,
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
-    threadSearchQuery,
+    threadSearchQuery: isProjectFilterPicker ? "" : threadSearchQuery,
+    projectIdsByEnvironment,
     hasInteractedWithResults:
       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
   });
-  // Recent means used recently: written in or opened, whichever is later. The
-  // open thread would always lead that list, so it is left out.
+  // Recent means used recently: written in or opened, whichever is later. Threads
+  // waiting on you lead it. The open thread would always lead, so it is left out.
   const activeThreadValue = activeThread
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
   const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
+    .filter((item) => scopedProjectFilter !== undefined || item.value !== activeThreadValue)
     .toSorted(
       (left, right) =>
+        Number(right.needsYou === true) - Number(left.needsYou === true) ||
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
-        (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
+          (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
     )
-    .slice(0, RECENT_THREAD_LIMIT);
+    .slice(0, scopedProjectFilter ? undefined : RECENT_THREAD_LIMIT);
 
   const pushPaletteView = useStableCallback((view: CommandPaletteView): void => {
     viewGeneration.current += 1;
@@ -2118,10 +2141,14 @@ function OpenCommandPaletteDialog(props: {
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
   const searchedGroups = filterCommandPaletteGroups(
     {
-      activeGroups,
+      activeGroups: scopedProjectFilter
+        ? !deferredQuery.trim() && recentThreadItems.length > 0
+          ? [{ value: "recent-threads", label: gt`Threads`, items: recentThreadItems }]
+          : []
+        : activeGroups,
       query: deferredQuery,
       isInSubmenu: currentView !== null,
-      ...(deferredQuery.trim().length > 0
+      ...(!scopedProjectFilter && !isProjectFilterPicker && deferredQuery.trim().length > 0
         ? {
             allOptions: {
               rootGroups,
@@ -2129,8 +2156,8 @@ function OpenCommandPaletteDialog(props: {
             },
           }
         : {}),
-      projectSearchItems: projectSearchItems,
-      settingsSearchItems,
+      projectSearchItems: scopedProjectFilter ? [] : projectSearchItems,
+      settingsSearchItems: scopedProjectFilter ? [] : settingsSearchItems,
       threadSearchItems:
         isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
           ? buildLinkedThreadActionItems(
@@ -3160,6 +3187,22 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
+    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && !event.repeat) {
+      if (event.key === "Backspace" && query === "" && scopedProjectFilter) {
+        event.preventDefault();
+        clearTypedHighlight();
+        setProjectFilterKey(null);
+        return;
+      }
+      if (event.key === "Tab" && highlightedProjectFilter) {
+        event.preventDefault();
+        event.stopPropagation();
+        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+        applyProjectFilter(highlightedProjectFilter.projectKey);
+        return;
+      }
+    }
+
     if (event.key === "Tab" && isBrowsing && !relativePathNeedsActiveProject) {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       const claimTab = () => {
@@ -3482,6 +3525,27 @@ function OpenCommandPaletteDialog(props: {
           ? gt`Select`
           : undefined;
 
+  const highlightedProjectValue =
+    highlightedItemValue ?? (autoHighlightsFirstRow ? resultRows.itemValues[0] : null);
+  const projectValue = isProjectFilterPicker
+    ? highlightedProjectValue?.replace(/^filter:/, "")
+    : highlightedProjectValue;
+  const highlightedProjectFilter =
+    (canFilterProjects || isProjectFilterPicker) &&
+    !scopedProjectFilter &&
+    highlightedProjectValue &&
+    resultRows.itemValues.includes(highlightedProjectValue) &&
+    projectValue?.startsWith("project:")
+      ? projectGroupByTargetKey.get(projectValue.slice("project:".length))
+      : undefined;
+
+  function applyProjectFilter(projectKey: string) {
+    if (isProjectFilterPicker) popView();
+    clearTypedHighlight();
+    setProjectFilterKey(projectKey);
+    setQuery("");
+  }
+
   const footerTrailing = canOpenProjectFromFileManager ? (
     <CommandFooterAction
       disabled={isPickingProjectFolder || workspaceFolderPending}
@@ -3497,8 +3561,40 @@ function OpenCommandPaletteDialog(props: {
     <span className="text-muted-foreground text-xs">
       <T>Searching messages…</T>
     </span>
+  ) : canFilterProjects && !scopedProjectFilter && projectSearchItems.length > 0 ? (
+    <CommandFooterAction
+      onClick={() => {
+        if (highlightedProjectFilter) {
+          applyProjectFilter(highlightedProjectFilter.projectKey);
+          return;
+        }
+        pushPaletteView({
+          addonIcon: <FolderIcon />,
+          groups: [
+            {
+              value: "project-filter-picker",
+              label: gt`Projects`,
+              items: projectSearchItems.map((item) => ({
+                ...item,
+                value: `filter:${item.value}`,
+                keepOpen: true,
+                run: async () => {
+                  const group = projectGroupByTargetKey.get(item.value.slice(8));
+                  if (!group) return;
+                  popView();
+                  setProjectFilterKey(group.projectKey);
+                  setQuery("");
+                },
+              })),
+            },
+          ],
+        });
+      }}
+    >
+      {highlightedProjectFilter ? <Kbd>Tab</Kbd> : null}
+      {gt`Filter by project`}
+    </CommandFooterAction>
   ) : null;
-
   return (
     <CommandPaletteContent
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
@@ -3507,6 +3603,25 @@ function OpenCommandPaletteDialog(props: {
       footerActionLabel={footerActionLabel}
       footerTrailing={footerTrailing}
       inputAccessory={inputAccessory}
+      inputLeading={
+        scopedProjectFilter ? (
+          <button
+            type="button"
+            aria-label={gt`Remove project filter`}
+            className="flex max-w-36 shrink-0 items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-foreground hover:bg-accent/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+            onClick={(event) => {
+              const input =
+                event.currentTarget.parentElement?.querySelector<HTMLInputElement>("input");
+              clearTypedHighlight();
+              setProjectFilterKey(null);
+              input?.focus();
+            }}
+          >
+            <span className="truncate">{scopedProjectFilter.displayName}</span>
+            <XIcon className="size-3 shrink-0" />
+          </button>
+        ) : undefined
+      }
       inputProps={{
         className:
           hasHighlightedNewProjectItem || workspaceFolder !== null

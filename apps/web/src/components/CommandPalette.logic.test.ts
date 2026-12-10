@@ -77,6 +77,27 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
+  it("marks threads waiting on an approval or answer, unless archived", () => {
+    const flags = buildThreadActionItems({
+      threads: [
+        makeThread({ id: ThreadId.make("idle"), title: "Idle" }),
+        makeThread({ id: ThreadId.make("ask"), title: "Ask", hasPendingUserInput: true }),
+        makeThread({
+          id: ThreadId.make("old"),
+          title: "Old",
+          hasPendingApprovals: true,
+          archivedAt: "2026-03-02T00:00:00.000Z",
+        }),
+      ],
+      projectByKey: new Map(),
+      icon: null,
+      runThread: async () => undefined,
+    }).map((item) => [item.title, item.needsYou]);
+    expect(flags).toEqual([
+      ["Idle", false],
+      ["Ask", true],
+    ]);
+  });
   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
     const action = (value: string, title: string) => ({
       kind: "action" as const,

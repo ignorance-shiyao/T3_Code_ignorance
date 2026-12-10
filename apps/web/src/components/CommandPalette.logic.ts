@@ -230,6 +230,8 @@ export interface CommandPaletteItem {
   readonly timestamp?: string;
   /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
   readonly threadSearch?: ThreadSearchSubject;
+  /** The thread waits on an approval or an answer, so recents list it first. */
+  readonly needsYou?: boolean;
   readonly threadRef?: ScopedThreadRef;
   /** Shown in place of the description when the match is not in the title. */
   readonly matchHint?: SearchMatchHint;
@@ -470,6 +472,9 @@ export type BuildThreadActionItemsThread = Pick<
       | "handoff"
       | "settledOverride"
       | "pinnedAt"
+      | "hasPendingApprovals"
+      | "hasPendingUserInput"
+      | "pendingSubagentRequest"
     >
   > & {
     updatedAt: string;
@@ -523,6 +528,11 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
         kind: "action" as const,
         value: `thread:${thread.environmentId}:${thread.id}`,
         threadRef: { environmentId: thread.environmentId, threadId: thread.id },
+        needsYou:
+          thread.archivedAt === null &&
+          (thread.hasPendingApprovals === true ||
+            thread.hasPendingUserInput === true ||
+            (thread.pendingSubagentRequest ?? null) !== null),
         searchTerms: [thread.title],
         threadSearch: threadSearchSubject(
           {

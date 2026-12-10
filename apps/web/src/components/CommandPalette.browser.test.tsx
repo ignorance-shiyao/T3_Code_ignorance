@@ -146,6 +146,47 @@ describe("CommandPalette open intents", () => {
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
   });
 
+  it("scopes thread results with Tab and removes the project filter with Backspace", async () => {
+    const acme = makeProject("Acme");
+    const beta = makeProject("Beta");
+    setup({
+      projects: [acme, beta],
+      threads: [
+        makeThreadFixture({
+          id: ThreadId.make("acme-thread"),
+          projectId: acme.id,
+          environmentId: acme.environmentId,
+          title: "One shared result",
+        }),
+        makeThreadFixture({
+          id: ThreadId.make("beta-thread"),
+          projectId: beta.id,
+          environmentId: beta.environmentId,
+          title: "Two shared result",
+        }),
+      ],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "Acme" });
+    const search = page.getByRole("combobox");
+    const project = page.getByRole("option", { name: /^Acme/ }).first();
+    await expect.element(project).toBeVisible();
+    await project.hover();
+    await userEvent.keyboard("{Tab}");
+    const filter = page.getByRole("button", { name: "Remove project filter" });
+    await expect.element(filter).toHaveTextContent("Acme");
+    await userEvent.fill(search, "shared result");
+    await expect.element(page.getByRole("option", { name: /One shared result/ })).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /Two shared result/ }))
+      .not.toBeInTheDocument();
+    await userEvent.fill(search, "");
+    await userEvent.keyboard("{Backspace}");
+    await expect.element(filter).not.toBeInTheDocument();
+    await userEvent.fill(search, "shared result");
+    await expect.element(page.getByRole("option", { name: /Two shared result/ })).toBeVisible();
+  });
+
   it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     setup({ projects: [makeProject("server"), makeProject("lima")] });
