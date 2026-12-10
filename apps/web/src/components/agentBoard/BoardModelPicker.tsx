@@ -56,7 +56,9 @@ function BoardModelPickerInner({
   const instanceEntries = providerInstanceEntriesFor(providerList, settings, projectId ?? null);
 
   const firstEnabledEntry =
-    instanceEntries.find((entry) => entry.enabled && entry.isAvailable && entry.models.length > 0) ??
+    instanceEntries.find(
+      (entry) => entry.enabled && entry.isAvailable && entry.models.length > 0,
+    ) ??
     instanceEntries.find((entry) => entry.enabled) ??
     instanceEntries[0];
 
@@ -70,7 +72,8 @@ function BoardModelPickerInner({
   const activeInstanceId =
     effectiveSelection?.instanceId ?? firstEnabledEntry?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = effectiveSelection?.model ?? firstEnabledEntry?.models[0]?.slug ?? "";
-  const activeEntry = instanceEntries.find((entry) => entry.instanceId === activeInstanceId) ?? null;
+  const activeEntry =
+    instanceEntries.find((entry) => entry.instanceId === activeInstanceId) ?? null;
 
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     settings,
@@ -200,7 +203,7 @@ export function BoardModelPicker(props: {
   return <BoardModelPickerInner {...props} environmentId={props.environmentId} />;
 }
 
-export function resolveBoardModelDisplay(
+function resolveBoardModelDisplay(
   selection: ModelSelection | undefined,
   providers: readonly ServerProvider[] | undefined,
   instanceEntries?: readonly ProviderInstanceEntry[],
@@ -269,9 +272,7 @@ export function BoardModelChip({
           iconClassName="size-4"
         />
       ) : null}
-      <span className="truncate font-medium text-foreground">
-        {info.name}
-      </span>
+      <span className="truncate font-medium text-foreground">{info.name}</span>
       {info.source ? (
         <span className="shrink-0 truncate text-2xs text-muted-foreground">· {info.source}</span>
       ) : null}

@@ -25,7 +25,7 @@ const RANGE_ZH = {
 
 const WEEKDAYS_EN = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
 
-export function getLocalTimeZone(): string {
+function getLocalTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   } catch {
