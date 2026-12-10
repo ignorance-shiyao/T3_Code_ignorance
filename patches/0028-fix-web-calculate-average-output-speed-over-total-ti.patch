@@ -1,0 +1,127 @@
+From 18ff7b05781b08818681f84698cffbe2e633d6cc Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Thu, 10 Dec 2026 17:56:07 +0800
+Subject: [PATCH 28/30] fix(web): calculate average output speed over total
+ time
+
+Use the same total duration that the timing panel displays so tools and waiting are included.
+---
+ ...ThreadDetailsContextInsights.logic.test.ts | 19 ++++++++++++++++++-
+ .../ThreadDetailsContextInsights.logic.ts     | 11 +++++------
+ .../chat/ThreadDetailsContextInsights.tsx     | 10 +++++++---
+ 3 files changed, 30 insertions(+), 10 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.test.ts b/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.test.ts
+index a95ee2e840..28557bb23f 100644
+--- a/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.test.ts
++++ b/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.test.ts
+@@ -53,9 +53,10 @@ describe("buildThreadContextInsights", () => {
+       { key: "system", tokens: 115_100, sharePercent: 100, estimated: true },
+     ]);
+     expect(model.trendPoints).toEqual([]);
++    expect(model.averageOutputTokensPerSecond).toBeNull();
+   });
+ 
+-  it("ignores multi-step billed totals that exceed maxTokens in context trend", () => {
++  it("averages output over total turn time and excludes over-window billing totals from the context trend", () => {
+     const model = buildThreadContextInsights(
+       {
+         usedTokens: 120_000,
+@@ -114,6 +115,21 @@ describe("buildThreadContextInsights", () => {
+             completedAt: null,
+             updatedAt: "2026-12-04T05:00:00.000Z",
+           } as never,
++          {
++            id: "tool",
++            providerTurnId: "turn-1",
++            type: "command_execution",
++            startedAt: "2026-12-04T00:00:01.000Z",
++            completedAt: "2026-12-04T00:00:06.000Z",
++          } as never,
++          {
++            id: "reply",
++            providerTurnId: "turn-1",
++            type: "assistant_message",
++            text: "Done.",
++            startedAt: "2026-12-04T00:00:08.000Z",
++            completedAt: "2026-12-04T00:00:10.000Z",
++          } as never,
+         ],
+       },
+     );
+@@ -121,6 +137,7 @@ describe("buildThreadContextInsights", () => {
+     expect(model.hasVisibleContent).toBe(true);
+     expect(model.trendPoints.every((point) => point.usedTokens <= 1_000_000)).toBe(true);
+     expect(model.totalActiveMs).toBe(25_000);
++    expect(model.averageOutputTokensPerSecond).toBe(400);
+   });
+ 
+   it("counts file diffs and search results toward tool tokens", () => {
+diff --git a/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.ts b/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.ts
+index a23d026ed9..8ab92bd085 100644
+--- a/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.ts
++++ b/apps/web/src/components/chat/ThreadDetailsContextInsights.logic.ts
+@@ -50,7 +50,7 @@ export interface ThreadContextInsightsModel {
+   readonly tokenSlices: readonly InsightCategorySlice[];
+   readonly hasVisibleContent: boolean;
+   readonly totalActiveMs: number;
+-  readonly outputTokensPerSecond: number | null;
++  readonly averageOutputTokensPerSecond: number | null;
+   readonly timingSlices: readonly TimingPhaseSlice[];
+   readonly timingRibbon: readonly TimingRibbonBand[];
+   readonly currentUsedTokens: number;
+@@ -308,11 +308,10 @@ export function buildThreadContextInsights(
+   }
+   const totalActiveMs = Math.max(totalTurnActiveMs, accountedPhaseMs);
+ 
+-  const generationMs = phaseMs.assistant + phaseMs.reasoning;
+   const outputForSpeed = hasTurnBilling ? sumOutput : latestOutput;
+-  const outputTokensPerSecond =
+-    outputForSpeed > 0 && generationMs >= 500
+-      ? Math.round(outputForSpeed / (generationMs / 1000))
++  const averageOutputTokensPerSecond =
++    outputForSpeed > 0 && totalActiveMs >= 500
++      ? Math.round(outputForSpeed / (totalActiveMs / 1000))
+       : null;
+ 
+   const timingKeys: TimingPhaseKey[] = ["tools", "reasoning", "assistant", "wait"];
+@@ -407,7 +406,7 @@ export function buildThreadContextInsights(
+     tokenSlices,
+     hasVisibleContent,
+     totalActiveMs,
+-    outputTokensPerSecond,
++    averageOutputTokensPerSecond,
+     timingSlices,
+     timingRibbon,
+     currentUsedTokens: usage.usedTokens,
+diff --git a/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx b/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx
+index 8e78b030e5..e4cd1e433b 100644
+--- a/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsContextInsights.tsx
+@@ -596,9 +596,7 @@ export function ThreadDetailsContextBody({
+               <div className="flex items-center justify-between gap-2 text-2xs tabular-nums">
+                 <span className="text-muted-foreground">{gt`Timing`}</span>
+                 <span className="text-foreground/80">
+-                  {model.outputTokensPerSecond !== null
+-                    ? gt`${{ duration: formatDurationCompact(model.totalActiveMs) }} · ${{ speed: model.outputTokensPerSecond }} tok/s`
+-                    : formatDurationCompact(model.totalActiveMs)}
++                  {formatDurationCompact(model.totalActiveMs)}
+                 </span>
+               </div>
+               {model.timingSlices.length > 0 ? (
+@@ -650,6 +648,12 @@ export function ThreadDetailsContextBody({
+             </>
+           ) : null}
+ 
++          {model.averageOutputTokensPerSecond !== null ? (
++            <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
++              <span>{gt`Average output speed`}</span>
++              <span>{`${model.averageOutputTokensPerSecond} tok/s`}</span>
++            </div>
++          ) : null}
+           {hasSessionTotal ? (
+             <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
+               <span>{gt`Session total`}</span>
+-- 
+2.56.1
+

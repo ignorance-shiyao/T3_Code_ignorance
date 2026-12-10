@@ -1,0 +1,520 @@
+From dd1e3ce5e1c84c6395a976a5fec781b035f3f30f Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Thu, 10 Dec 2026 17:56:05 +0800
+Subject: [PATCH 23/30] feat(web): rename terminal tabs locally
+
+Keep custom terminal labels consistent across the drawer and right panel without changing the server.
+---
+ apps/web/src/components/ChatView.tsx          |  8 +++
+ .../RightPanelTabs.browser.test.tsx           | 33 +++++++++-
+ apps/web/src/components/RightPanelTabs.tsx    | 63 +++++++++++++------
+ .../src/components/ThreadTerminalDrawer.tsx   | 61 +++++++++++++++---
+ .../terminal/useThreadTerminalActions.ts      |  6 ++
+ apps/web/src/terminalUiStateStore.test.ts     | 20 ++++++
+ apps/web/src/terminalUiStateStore.ts          | 30 ++++++++-
+ 7 files changed, 191 insertions(+), 30 deletions(-)
+
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 3b549c7a07..7630af4503 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -1246,6 +1246,9 @@ export default function ChatView(props: ChatViewProps) {
+   const activeServerOrderedTerminalIds = activeThreadKnownSessions.map(
+     (session) => session.target.terminalId,
+   );
++  const activeTerminalNames = useTerminalUiStateStore((state) =>
++    routeThreadRef ? state.terminalNamesByThreadKey[scopedThreadKey(routeThreadRef)] : undefined,
++  );
+   const activeTerminalLabelsById = (() => {
+     const labels = new Map<string, string>();
+     for (const session of activeThreadKnownSessions) {
+@@ -1254,6 +1257,7 @@ export default function ChatView(props: ChatViewProps) {
+         resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
+       );
+     }
++    for (const [id, name] of Object.entries(activeTerminalNames ?? {})) labels.set(id, name);
+     return labels;
+   })();
+   const activeThreadRef = useActiveThreadRef(activeThread);
+@@ -4736,6 +4740,10 @@ export default function ChatView(props: ChatViewProps) {
+           onCloseSurface={closeRightPanelSurfaceStable}
+           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}
+           onOpenInMainView={openSurfaceInMainView}
++          onRenameTerminal={(terminalId, title) => {
++            if (activeThreadRef)
++              useTerminalUiStateStore.getState().renameTerminal(activeThreadRef, terminalId, title);
++          }}
+           onRenameDevice={(surfaceId, title) => {
+             if (activeThreadRef)
+               useRightPanelStore.getState().renameDevice(activeThreadRef, surfaceId, title);
+diff --git a/apps/web/src/components/RightPanelTabs.browser.test.tsx b/apps/web/src/components/RightPanelTabs.browser.test.tsx
+index 4c5d99a0d6..8fc689d1cb 100644
+--- a/apps/web/src/components/RightPanelTabs.browser.test.tsx
++++ b/apps/web/src/components/RightPanelTabs.browser.test.tsx
+@@ -26,7 +26,7 @@ const BROWSER_SURFACE: RightPanelSurface = {
+ };
+ const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
+ 
+-function panel(activeSurface: RightPanelSurface) {
++function panel(activeSurface: RightPanelSurface, overrides: Partial<RightPanelTabsProps> = {}) {
+   const noop = () => {};
+   const props: RightPanelTabsProps = {
+     mode: "inline",
+@@ -79,7 +79,7 @@ function panel(activeSurface: RightPanelSurface) {
+       </div>
+     ),
+   };
+-  return <RightPanelTabs {...props} />;
++  return <RightPanelTabs {...props} {...overrides} />;
+ }
+ 
+ // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
+@@ -229,3 +229,32 @@ describe("preview file tab context menu", () => {
+     expect(keptItems.some((item) => item.id === "keep-open")).toBe(false);
+   });
+ });
++
++it("renames a terminal tab in place and leaves its name intact on Escape", async () => {
++  const terminal: RightPanelSurface = {
++    id: "terminal:one",
++    resourceId: "one",
++    kind: "terminal",
++    terminalIds: ["one"],
++    activeTerminalId: "one",
++  };
++  const names = new Map([["one", "Original terminal"]]);
++  const options = {
++    surfaces: [terminal],
++    terminalLabelsById: names,
++    onRenameTerminal: (id: string, name: string) => names.set(id, name),
++  };
++  await using screen = await render(panel(terminal, options));
++  await page.getByRole("button", { name: "Original terminal", exact: true }).dblClick();
++  const input = page.getByRole("textbox", { name: "Terminal name" });
++  await userEvent.fill(input, "Dev server");
++  await userEvent.keyboard("{Enter}");
++  await screen.rerender(panel(terminal, { ...options, terminalLabelsById: new Map(names) }));
++  const renamedTab = page.getByRole("button", { name: "Dev server", exact: true });
++  await expect.element(renamedTab).toBeVisible();
++  await renamedTab.dblClick();
++  await userEvent.fill(input, "Discard this");
++  await userEvent.keyboard("{Escape}");
++  await expect.element(input).not.toBeInTheDocument();
++  expect(names.get("one")).toBe("Dev server");
++});
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index dae105b78e..6cd7524fd9 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -160,6 +160,7 @@ export interface RightPanelTabsProps {
+   terminalLabelsById: ReadonlyMap<string, string>;
+   onActivate: (surface: RightPanelSurface) => void;
+   onKeepFile?: (relativePath: string) => void;
++  onRenameTerminal?: (terminalId: string, title: string) => void;
+   onRenameDevice?: (surfaceId: string, title: string) => void;
+   onCloseSurface: (surface: RightPanelSurface) => void;
+   onCloseSelectedSurfaces: (surfaces: readonly RightPanelSurface[]) => void;
+@@ -1051,7 +1052,7 @@ interface RightPanelTabHandlers {
+   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
+   onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
+   onStartRename: (surfaceId: string) => void;
+-  onFinishRename: (surfaceId: string, title: string) => void;
++  onFinishRename: (surface: RightPanelSurface, title: string | null) => void;
+ }
+ 
+ // Chromium on Linux only suppresses primary-selection paste when mouseup is cancelled.
+@@ -1184,22 +1185,26 @@ function RightPanelTab(
+       )}
+       {props.renaming ? (
+         <input
+-          aria-label={gt`Device tab name`}
++          key={surface.kind === "terminal" ? surface.activeTerminalId : surface.id}
++          aria-label={surface.kind === "terminal" ? gt`Terminal name` : gt`Device tab name`}
+           className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
+           defaultValue={title}
++          maxLength={surface.kind === "terminal" ? 80 : undefined}
+           ref={(element) => {
+             element?.focus();
+             element?.select();
+           }}
+-          onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
++          onBlur={(event) => {
++            const value = event.currentTarget.value;
++            onFinishRename(surface, value === title ? null : value);
++          }}
+           onKeyDown={(event) => {
+             event.stopPropagation();
+             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+-            if (event.key === "Enter") event.currentTarget.blur();
+-            if (event.key === "Escape") {
+-              event.currentTarget.value = title;
+-              event.currentTarget.blur();
+-            }
++            if (event.key !== "Enter" && event.key !== "Escape") return;
++            event.preventDefault();
++            if (event.key === "Escape") event.currentTarget.value = title;
++            event.currentTarget.blur();
+           }}
+         />
+       ) : (
+@@ -1207,11 +1212,18 @@ function RightPanelTab(
+           render={
+             <button
+               type="button"
++              onKeyDown={(event) => {
++                if (event.key === "F2" && props.canRename) {
++                  event.preventDefault();
++                  event.stopPropagation();
++                  onStartRename(surface.id);
++                }
++              }}
+               onDoubleClick={(event) => {
+                 if (!event.shiftKey && isPreviewFileSurface(surface)) {
+                   onKeepFile(surface.relativePath);
+                 }
+-                if (!event.shiftKey && surface.kind === "device" && props.canRename) {
++                if (!event.shiftKey && props.canRename) {
+                   onStartRename(surface.id);
+                 }
+               }}
+@@ -1290,7 +1302,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+   const { resolvedTheme } = useTheme();
+   const tabListRef = useRef<HTMLDivElement>(null);
+   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
+-  const [renamingDevice, setRenamingDevice] = useState<string | null>(null);
++  const [renamingTab, setRenamingTab] = useState<string | null>(null);
+   const [selection, setSelection] = useState<{
+     scope: RightPanelTabsProps["selectionScope"];
+     anchorId: string;
+@@ -1508,7 +1520,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+     if (isPreviewFileSurface(surface) && props.onKeepFile) {
+       items.push({ id: "keep-open", label: gt`Keep open` });
+     }
+-    if (surface.kind === "device" && props.onRenameDevice)
++    if (
++      (surface.kind === "device" && props.onRenameDevice) ||
++      (surface.kind === "terminal" && props.onRenameTerminal)
++    )
+       items.push({ id: "rename", label: gt`Rename` });
+     if (surface.kind === "file" && surface.attachment === undefined) {
+       items.push({ id: "copy-path", label: gt`Copy path` });
+@@ -1571,7 +1586,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+         }
+         break;
+       case "rename":
+-        setRenamingDevice(surface.id);
++        setRenamingTab(surface.id);
+         break;
+       case "copy-path":
+         if (surface.kind === "file" && surface.attachment === undefined) {
+@@ -1640,11 +1655,16 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+       void handleTabContextMenu(event, surface);
+     },
+   );
+-  const onStartRenameTab = useStableCallback((surfaceId: string) => setRenamingDevice(surfaceId));
+-  const onFinishRenameTab = useStableCallback((surfaceId: string, title: string) => {
+-    props.onRenameDevice?.(surfaceId, title);
+-    setRenamingDevice(null);
+-  });
++  const onStartRenameTab = useStableCallback((surfaceId: string) => setRenamingTab(surfaceId));
++  const onFinishRenameTab = useStableCallback(
++    (surface: RightPanelSurface, title: string | null) => {
++      if (title !== null) {
++        if (surface.kind === "device") props.onRenameDevice?.(surface.id, title);
++        if (surface.kind === "terminal") props.onRenameTerminal?.(surface.activeTerminalId, title);
++      }
++      setRenamingTab(null);
++    },
++  );
+ 
+   // A newly active tab, or tabs that start overflowing, can sit outside the scrolled strip.
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the active tab DOM node into view after it changes or the tab strip starts overflowing
+@@ -1772,7 +1792,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+                     <RightPanelTab
+                       key={surface.id}
+                       surface={surface}
+-                      dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
++                      dragDisabled={!props.onMoveSurfaces || renamingTab === surface.id}
+                       active={surface.id === props.activeSurfaceId}
+                       selected={selectedIds.includes(surface.id)}
+                       tabListRef={tabListRef}
+@@ -1795,8 +1815,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+                       environmentId={props.environmentId}
+                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
+                       subagentsStatus={props.subagentsStatus}
+-                      renaming={renamingDevice === surface.id}
+-                      canRename={props.onRenameDevice !== undefined}
++                      renaming={renamingTab === surface.id}
++                      canRename={
++                        (surface.kind === "device" && props.onRenameDevice !== undefined) ||
++                        (surface.kind === "terminal" && props.onRenameTerminal !== undefined)
++                      }
+                       ownsDesktopTitleBar={ownsDesktopTitleBar}
+                       onActivate={onActivateTab}
+                       onKeepFile={onKeepFileTab}
+diff --git a/apps/web/src/components/ThreadTerminalDrawer.tsx b/apps/web/src/components/ThreadTerminalDrawer.tsx
+index ffd34bd3a0..f216fca9d7 100644
+--- a/apps/web/src/components/ThreadTerminalDrawer.tsx
++++ b/apps/web/src/components/ThreadTerminalDrawer.tsx
+@@ -1,3 +1,5 @@
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
++import { useTerminalUiStateStore } from "../terminalUiStateStore";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { contextMenuSourceOf } from "../contextMenuSource";
+ import { workspaceAreaProps } from "../lib/workspaceFocus";
+@@ -1507,6 +1509,7 @@ function TerminalSidebarGroup({
+   canOperateTerminal,
+   onActiveTerminalChange,
+   onCloseTerminal,
++  onRenameTerminal,
+ }: {
+   terminalGroup: ThreadTerminalGroup;
+   activeTerminalId: string;
+@@ -1516,8 +1519,10 @@ function TerminalSidebarGroup({
+   canOperateTerminal: boolean;
+   onActiveTerminalChange: (terminalId: string) => void;
+   onCloseTerminal: (terminalId: string) => void;
++  onRenameTerminal: (terminalId: string, name: string) => void;
+ }) {
+   const gt = useGT();
++  const [renamingId, setRenamingId] = useState<string | null>(null);
+   const isGroupActive = terminalGroup.terminalIds.includes(activeTerminalId);
+   const groupActiveTerminalId = isGroupActive
+     ? activeTerminalId
+@@ -1585,13 +1590,48 @@ function TerminalSidebarGroup({
+               ) : (
+                 <TerminalSquare className="size-3 shrink-0" />
+               )}
+-              <button
+-                type="button"
+-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
+-                onClick={() => onActiveTerminalChange(terminalId)}
+-              >
+-                <span className="truncate">{terminalLabel}</span>
+-              </button>
++              {renamingId === terminalId ? (
++                <input
++                  aria-label={gt`Terminal name`}
++                  className="min-w-0 flex-1 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
++                  defaultValue={terminalLabel}
++                  maxLength={80}
++                  ref={(element) => {
++                    element?.focus();
++                    element?.select();
++                  }}
++                  onBlur={(event) => {
++                    if (event.currentTarget.value !== terminalLabel) {
++                      onRenameTerminal(terminalId, event.currentTarget.value);
++                    }
++                    setRenamingId(null);
++                  }}
++                  onKeyDown={(event) => {
++                    event.stopPropagation();
++                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
++                    if (event.key === "Escape") event.currentTarget.value = terminalLabel;
++                    if (event.key === "Enter" || event.key === "Escape") {
++                      event.preventDefault();
++                      event.currentTarget.blur();
++                    }
++                  }}
++                />
++              ) : (
++                <button
++                  type="button"
++                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
++                  onClick={() => onActiveTerminalChange(terminalId)}
++                  onDoubleClick={() => setRenamingId(terminalId)}
++                  onKeyDown={(event) => {
++                    if (event.key !== "F2") return;
++                    event.preventDefault();
++                    event.stopPropagation();
++                    setRenamingId(terminalId);
++                  }}
++                >
++                  <span className="truncate">{terminalLabel}</span>
++                </button>
++              )}
+             </div>
+           );
+         })}
+@@ -1744,6 +1784,9 @@ export default function ThreadTerminalDrawer({
+     }
+     return next;
+   })();
++  const terminalNames = useTerminalUiStateStore(
++    (state) => state.terminalNamesByThreadKey[scopedThreadKey(threadRef)],
++  );
+   const terminalLabelById = (() => {
+     const next = new Map<string, string>();
+     for (const terminalId of normalizedTerminalIds) {
+@@ -1752,6 +1795,7 @@ export default function ThreadTerminalDrawer({
+         terminalLabelsById?.get(terminalId) ?? getTerminalLabel(terminalId, messages),
+       );
+     }
++    for (const [id, name] of Object.entries(terminalNames ?? {})) next.set(id, name);
+     return next;
+   })();
+ 
+@@ -2107,6 +2151,9 @@ export default function ThreadTerminalDrawer({
+                     canOperateTerminal={canOperateTerminal}
+                     onActiveTerminalChange={onActiveTerminalChange}
+                     onCloseTerminal={confirmCloseTerminal}
++                    onRenameTerminal={(terminalId, name) =>
++                      useTerminalUiStateStore.getState().renameTerminal(threadRef, terminalId, name)
++                    }
+                   />
+                 ))}
+               </div>
+diff --git a/apps/web/src/components/terminal/useThreadTerminalActions.ts b/apps/web/src/components/terminal/useThreadTerminalActions.ts
+index a0b467f76f..beb04d17c1 100644
+--- a/apps/web/src/components/terminal/useThreadTerminalActions.ts
++++ b/apps/web/src/components/terminal/useThreadTerminalActions.ts
+@@ -97,6 +97,9 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
+     const location = input.location ?? defaultLaunchLocation();
+     if (!location) return null;
+     const terminalId = input.terminalId ?? allocateTerminalId();
++    if (input.terminalId === undefined) {
++      useTerminalUiStateStore.getState().renameTerminal(threadRef, terminalId, "");
++    }
+     input.place(terminalId);
+     const result = openTerminalCommand({
+       environmentId: threadRef.environmentId,
+@@ -127,6 +130,9 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
+         environmentId,
+         input: { threadId, terminalId, deleteHistory: true },
+       });
++      if (closeResult._tag === "Success") {
++        useTerminalUiStateStore.getState().renameTerminal(target, terminalId, "");
++      }
+       if (
+         closeResult._tag === "Failure" &&
+         !isAtomCommandInterrupted(closeResult) &&
+diff --git a/apps/web/src/terminalUiStateStore.test.ts b/apps/web/src/terminalUiStateStore.test.ts
+index d4f32e5a34..efee11d735 100644
+--- a/apps/web/src/terminalUiStateStore.test.ts
++++ b/apps/web/src/terminalUiStateStore.test.ts
+@@ -18,11 +18,31 @@ describe("terminalUiStateStore actions", () => {
+     useTerminalUiStateStore.persist.clearStorage();
+     useTerminalUiStateStore.setState({
+       terminalUiStateByThreadKey: {},
++      terminalNamesByThreadKey: {},
+       serverObservationsByThreadKey: {},
+       suppressedTerminalIdsByThreadKey: {},
+     });
+   });
+ 
++  it("persists names per scoped thread and clears them when the thread is removed", async () => {
++    const terminalId = "terminal-1";
++    const threadKey = scopedThreadKey(THREAD_REF);
++    const other = scopeThreadRef("environment-b" as never, THREAD_ID);
++    const store = useTerminalUiStateStore.getState();
++    store.renameTerminal(THREAD_REF, terminalId, " Scripts ");
++    store.renameTerminal(other, terminalId, "Dev server");
++    await useTerminalUiStateStore.persist.rehydrate();
++    expect(
++      useTerminalUiStateStore.getState().terminalNamesByThreadKey[threadKey]?.[terminalId],
++    ).toBe("Scripts");
++    store.renameTerminal(other, terminalId, "");
++    expect(
++      useTerminalUiStateStore.getState().terminalNamesByThreadKey[scopedThreadKey(other)],
++    ).toBeUndefined();
++    store.removeTerminalUiState(THREAD_REF);
++    expect(useTerminalUiStateStore.getState().terminalNamesByThreadKey[threadKey]).toBeUndefined();
++  });
++
+   it("resets to default and clears persisted entry when closing the last terminal", () => {
+     const store = useTerminalUiStateStore.getState();
+     store.newTerminal(THREAD_REF, "terminal-only");
+diff --git a/apps/web/src/terminalUiStateStore.ts b/apps/web/src/terminalUiStateStore.ts
+index e10ad02046..de95512e2a 100644
+--- a/apps/web/src/terminalUiStateStore.ts
++++ b/apps/web/src/terminalUiStateStore.ts
+@@ -584,7 +584,11 @@ function forgetObservedTerminalId(
+   return { ...serverObservationsByThreadKey, [threadKey]: { ...observation, ids } };
+ }
+ 
++const EMPTY_TERMINAL_NAMES: Readonly<Record<string, string>> = Object.freeze({});
++
+ interface TerminalUiStateStoreState {
++  terminalNamesByThreadKey: Record<string, Readonly<Record<string, string>>>;
++  renameTerminal: (threadRef: ScopedThreadRef, terminalId: string, name: string) => void;
+   serverObservationsByThreadKey: Record<string, TerminalServerObservation>;
+   terminalUiStateByThreadKey: Record<string, ThreadTerminalUiState>;
+   suppressedTerminalIdsByThreadKey: Record<string, string[]>;
+@@ -619,11 +623,13 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
+           if (
+             state.terminalUiStateByThreadKey[threadKey] === undefined &&
+             state.suppressedTerminalIdsByThreadKey[threadKey] === undefined &&
+-            state.serverObservationsByThreadKey[threadKey] === undefined
++            state.serverObservationsByThreadKey[threadKey] === undefined &&
++            state.terminalNamesByThreadKey[threadKey] === undefined
+           ) {
+             return state;
+           }
+           return {
++            terminalNamesByThreadKey: removeRecordEntry(state.terminalNamesByThreadKey, threadKey),
+             terminalUiStateByThreadKey: removeRecordEntry(
+               state.terminalUiStateByThreadKey,
+               threadKey,
+@@ -689,6 +695,23 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
+       };
+ 
+       return {
++        terminalNamesByThreadKey: {},
++        renameTerminal: (threadRef, terminalId, rawName) => {
++          const threadKey = terminalThreadKey(threadRef);
++          const name = rawName.trim().slice(0, 80);
++          set((state) => {
++            const names = state.terminalNamesByThreadKey[threadKey] ?? EMPTY_TERMINAL_NAMES;
++            if ((Object.hasOwn(names, terminalId) ? names[terminalId] : "") === name) return state;
++            const next = name
++              ? { ...names, [terminalId]: name }
++              : removeRecordEntry(names, terminalId);
++            return {
++              terminalNamesByThreadKey: Object.keys(next).length
++                ? { ...state.terminalNamesByThreadKey, [threadKey]: next }
++                : removeRecordEntry(state.terminalNamesByThreadKey, threadKey),
++            };
++          });
++        },
+         terminalUiStateByThreadKey: {},
+         serverObservationsByThreadKey: {},
+         suppressedTerminalIdsByThreadKey: {},
+@@ -805,6 +828,7 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
+                 ...Object.keys(state.terminalUiStateByThreadKey),
+                 ...Object.keys(state.suppressedTerminalIdsByThreadKey),
+                 ...Object.keys(state.serverObservationsByThreadKey),
++                ...Object.keys(state.terminalNamesByThreadKey),
+               ].filter((key) => !activeThreadKeys.has(key)),
+             );
+             if (orphanedIds.size === 0) {
+@@ -815,15 +839,18 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
+               ...state.suppressedTerminalIdsByThreadKey,
+             };
+             const serverObservationsByThreadKey = { ...state.serverObservationsByThreadKey };
++            const terminalNamesByThreadKey = { ...state.terminalNamesByThreadKey };
+             for (const id of orphanedIds) {
+               delete nextTerminalUiStateByThreadKey[id];
+               delete nextSuppressedTerminalIdsByThreadKey[id];
+               delete serverObservationsByThreadKey[id];
++              delete terminalNamesByThreadKey[id];
+             }
+             return {
+               terminalUiStateByThreadKey: nextTerminalUiStateByThreadKey,
+               suppressedTerminalIdsByThreadKey: nextSuppressedTerminalIdsByThreadKey,
+               serverObservationsByThreadKey,
++              terminalNamesByThreadKey,
+             };
+           }),
+       };
+@@ -834,6 +861,7 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
+       storage: createJSONStorage(createTerminalUiStateStorage),
+       migrate: migratePersistedTerminalUiStateStoreState,
+       partialize: (state) => ({
++        terminalNamesByThreadKey: state.terminalNamesByThreadKey,
+         terminalUiStateByThreadKey: state.terminalUiStateByThreadKey,
+         serverObservationsByThreadKey: Object.fromEntries(
+           Object.entries(state.serverObservationsByThreadKey).filter(
+-- 
+2.56.1
+

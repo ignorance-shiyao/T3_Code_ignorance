@@ -1,0 +1,42 @@
+From 97ad37074d741622aae5345229c199afbf04bce7 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Thu, 10 Dec 2026 17:56:06 +0800
+Subject: [PATCH 25/30] fix(web): separate provider icons in the thread sidebar
+
+Keep previous providers legible by putting their icons alongside the current one.
+---
+ apps/web/src/components/sidebar/SidebarThreadRow.tsx | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index 08b8ee00bf..da6cafb7c3 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -283,21 +283,19 @@ function SidebarProviderStack(props: {
+     return <span className="inline-flex shrink-0 items-center">{current}</span>;
+   }
+   return (
+-    <span className="inline-flex shrink-0 items-center">
++    <span className="inline-flex shrink-0 items-center gap-1">
+       {stack.slice(0, -1).map((instanceId) => {
+         const entry = props.providerEntryByInstanceId.get(instanceId);
+         if (entry === undefined) return null;
+         return (
+           <ProviderInstanceIcon
+             key={instanceId}
+-            // The next icon overlaps this one. The mask cuts a circle around that icon's whole box
+-            // out of it, in rem so the cut follows the interface font size.
+-            className="-mr-1.5 [mask-image:radial-gradient(circle_at_0.78125rem_50%,transparent_0.5625rem,black_0.59375rem)]"
+             driverKind={entry.driverKind}
+             displayName={entry.displayName}
+             acpRegistryAgentId={entry.acpRegistryAgentId}
+             acpRegistryIconUrl={entry.acpRegistryIconUrl}
+-            iconClassName="size-3 opacity-35 grayscale"
++            size="compact"
++            iconClassName="opacity-60 grayscale"
+           />
+         );
+       })}
+-- 
+2.56.1
+

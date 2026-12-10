@@ -1,0 +1,498 @@
+From 6f305fea38d86a53754988512b554277f6dbccad Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Thu, 10 Dec 2026 17:56:04 +0800
+Subject: [PATCH 21/30] feat(web): improve command palette thread discovery
+
+Scope thread and message results to a project and put threads waiting on the user first in recents.
+---
+ .../CommandPalette.browser.test.tsx           |  41 ++++++
+ .../components/CommandPalette.logic.test.ts   |  21 +++
+ .../src/components/CommandPalette.logic.ts    |  10 ++
+ apps/web/src/components/CommandPalette.tsx    | 137 ++++++++++++++++--
+ .../src/components/CommandPaletteContent.tsx  |  11 +-
+ .../components/CommandPaletteThreadItems.tsx  |  31 ++--
+ 6 files changed, 230 insertions(+), 21 deletions(-)
+
+diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
+index 0d4497a8e6..443b10eb46 100644
+--- a/apps/web/src/components/CommandPalette.browser.test.tsx
++++ b/apps/web/src/components/CommandPalette.browser.test.tsx
+@@ -146,6 +146,47 @@ describe("CommandPalette open intents", () => {
+     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
+   });
+ 
++  it("scopes thread results with Tab and removes the project filter with Backspace", async () => {
++    const acme = makeProject("Acme");
++    const beta = makeProject("Beta");
++    setup({
++      projects: [acme, beta],
++      threads: [
++        makeThreadFixture({
++          id: ThreadId.make("acme-thread"),
++          projectId: acme.id,
++          environmentId: acme.environmentId,
++          title: "One shared result",
++        }),
++        makeThreadFixture({
++          id: ThreadId.make("beta-thread"),
++          projectId: beta.id,
++          environmentId: beta.environmentId,
++          title: "Two shared result",
++        }),
++      ],
++    });
++    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
++    openCommandPalette({ query: "Acme" });
++    const search = page.getByRole("combobox");
++    const project = page.getByRole("option", { name: /^Acme/ }).first();
++    await expect.element(project).toBeVisible();
++    await project.hover();
++    await userEvent.keyboard("{Tab}");
++    const filter = page.getByRole("button", { name: "Remove project filter" });
++    await expect.element(filter).toHaveTextContent("Acme");
++    await userEvent.fill(search, "shared result");
++    await expect.element(page.getByRole("option", { name: /One shared result/ })).toBeVisible();
++    await expect
++      .element(page.getByRole("option", { name: /Two shared result/ }))
++      .not.toBeInTheDocument();
++    await userEvent.fill(search, "");
++    await userEvent.keyboard("{Backspace}");
++    await expect.element(filter).not.toBeInTheDocument();
++    await userEvent.fill(search, "shared result");
++    await expect.element(page.getByRole("option", { name: /Two shared result/ })).toBeVisible();
++  });
++
+   it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
+     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+     setup({ projects: [makeProject("server"), makeProject("lima")] });
+diff --git a/apps/web/src/components/CommandPalette.logic.test.ts b/apps/web/src/components/CommandPalette.logic.test.ts
+index af1884be35..8c043631af 100644
+--- a/apps/web/src/components/CommandPalette.logic.test.ts
++++ b/apps/web/src/components/CommandPalette.logic.test.ts
+@@ -77,6 +77,27 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
+ }
+ 
+ describe("buildThreadActionItems", () => {
++  it("marks threads waiting on an approval or answer, unless archived", () => {
++    const flags = buildThreadActionItems({
++      threads: [
++        makeThread({ id: ThreadId.make("idle"), title: "Idle" }),
++        makeThread({ id: ThreadId.make("ask"), title: "Ask", hasPendingUserInput: true }),
++        makeThread({
++          id: ThreadId.make("old"),
++          title: "Old",
++          hasPendingApprovals: true,
++          archivedAt: "2026-03-02T00:00:00.000Z",
++        }),
++      ],
++      projectByKey: new Map(),
++      icon: null,
++      runThread: async () => undefined,
++    }).map((item) => [item.title, item.needsYou]);
++    expect(flags).toEqual([
++      ["Idle", false],
++      ["Ask", true],
++    ]);
++  });
+   it("orders groups by their best match, so a strong thread is not under a weak action", () => {
+     const action = (value: string, title: string) => ({
+       kind: "action" as const,
+diff --git a/apps/web/src/components/CommandPalette.logic.ts b/apps/web/src/components/CommandPalette.logic.ts
+index c178c4e57e..d88db93336 100644
+--- a/apps/web/src/components/CommandPalette.logic.ts
++++ b/apps/web/src/components/CommandPalette.logic.ts
+@@ -230,6 +230,8 @@ export interface CommandPaletteItem {
+   readonly timestamp?: string;
+   /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
+   readonly threadSearch?: ThreadSearchSubject;
++  /** The thread waits on an approval or an answer, so recents list it first. */
++  readonly needsYou?: boolean;
+   readonly threadRef?: ScopedThreadRef;
+   /** Shown in place of the description when the match is not in the title. */
+   readonly matchHint?: SearchMatchHint;
+@@ -470,6 +472,9 @@ export type BuildThreadActionItemsThread = Pick<
+       | "handoff"
+       | "settledOverride"
+       | "pinnedAt"
++      | "hasPendingApprovals"
++      | "hasPendingUserInput"
++      | "pendingSubagentRequest"
+     >
+   > & {
+     updatedAt: string;
+@@ -523,6 +528,11 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
+         kind: "action" as const,
+         value: `thread:${thread.environmentId}:${thread.id}`,
+         threadRef: { environmentId: thread.environmentId, threadId: thread.id },
++        needsYou:
++          thread.archivedAt === null &&
++          (thread.hasPendingApprovals === true ||
++            thread.hasPendingUserInput === true ||
++            (thread.pendingSubagentRequest ?? null) !== null),
+         searchTerms: [thread.title],
+         threadSearch: threadSearchSubject(
+           {
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index 09d37e0610..fd05b73410 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -1,3 +1,5 @@
++import { groupProjectIdsByEnvironment } from "@t3tools/client-runtime/state/thread-search";
++import { Kbd } from "./ui/kbd";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import { msg, T, useGT, useMessages, Var } from "gt-react";
+ import { m, type MessageResolver } from "../i18n/messages";
+@@ -74,6 +76,7 @@ import {
+   FolderGit2Icon,
+   FolderIcon,
+   FolderPlusIcon,
++  XIcon,
+   MessageSquareDashedIcon,
+   LinkIcon,
+   MessageSquareIcon,
+@@ -505,6 +508,7 @@ function OpenCommandPaletteDialog(props: {
+       : createCommandPaletteSearchState(initialSearch.query);
+   });
+   const { query, views: viewStack } = searchState;
++  const [projectFilterKey, setProjectFilterKey] = useState<string | null>(null);
+   const viewGeneration = useRef(0);
+   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
+   const deferredQuery = useDeferredValue(query);
+@@ -730,6 +734,10 @@ function OpenCommandPaletteDialog(props: {
+     groups: pickableProjectGroups(projectGroups),
+     preferredProjectRef: contextualProjectRef,
+   });
++  const projectFilter = projectPickerEntries.find(
++    ({ group }) => group.projectKey === projectFilterKey,
++  )?.group;
++  const isProjectFilterPicker = currentView?.groups[0]?.value === "project-filter-picker";
+   const pickerProjects = projectPickerEntries.map(({ group, targetProject }) => ({
+     ...targetProject,
+     displayName: group.displayName,
+@@ -869,6 +877,19 @@ function OpenCommandPaletteDialog(props: {
+     browseEnvironmentId !== null && !isRemoteProjectRepositoryStep && newProjectFlow === null;
+   const browsePath = getFilesystemBrowsePath(query, browseEnvironmentPlatform, canBrowsePaths);
+   const isBrowsing = browsePath.isBrowsing;
++  const canFilterProjects =
++    currentView === null &&
++    !isBrowsing &&
++    !isActionsOnly &&
++    linkedThreadSearch?.linkedThreads === undefined;
++  const scopedProjectFilter = canFilterProjects ? projectFilter : undefined;
++  const projectIdsByEnvironment = scopedProjectFilter
++    ? groupProjectIdsByEnvironment(
++        scopedProjectFilter.memberProjects.map((project) =>
++          scopeProjectRef(project.environmentId, project.id),
++        ),
++      )
++    : undefined;
+   const browseDirectoryPath = browsePath.directoryPath;
+   const paletteMode = getCommandPaletteMode({ currentView, isBrowsing });
+   const getAddProjectInitialQueryForEnvironment = (environmentId: EnvironmentId | null): string => {
+@@ -1133,23 +1154,25 @@ function OpenCommandPaletteDialog(props: {
+     isSearchFailed: isThreadSearchFailed,
+   } = useCommandPaletteThreadItems({
+     activeThread: activeThread ?? null,
+-    threadSearchQuery,
++    threadSearchQuery: isProjectFilterPicker ? "" : threadSearchQuery,
++    projectIdsByEnvironment,
+     hasInteractedWithResults:
+       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
+   });
+-  // Recent means used recently: written in or opened, whichever is later. The
+-  // open thread would always lead that list, so it is left out.
++  // Recent means used recently: written in or opened, whichever is later. Threads
++  // waiting on you lead it. The open thread would always lead, so it is left out.
+   const activeThreadValue = activeThread
+     ? `thread:${activeThread.environmentId}:${activeThread.id}`
+     : null;
+   const recentThreadItems = allThreadItems
+-    .filter((item) => item.value !== activeThreadValue)
++    .filter((item) => scopedProjectFilter !== undefined || item.value !== activeThreadValue)
+     .toSorted(
+       (left, right) =>
++        Number(right.needsYou === true) - Number(left.needsYou === true) ||
+         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
+-        (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
++          (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
+     )
+-    .slice(0, RECENT_THREAD_LIMIT);
++    .slice(0, scopedProjectFilter ? undefined : RECENT_THREAD_LIMIT);
+ 
+   const pushPaletteView = useStableCallback((view: CommandPaletteView): void => {
+     viewGeneration.current += 1;
+@@ -2118,10 +2141,14 @@ function OpenCommandPaletteDialog(props: {
+     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
+   const searchedGroups = filterCommandPaletteGroups(
+     {
+-      activeGroups,
++      activeGroups: scopedProjectFilter
++        ? !deferredQuery.trim() && recentThreadItems.length > 0
++          ? [{ value: "recent-threads", label: gt`Threads`, items: recentThreadItems }]
++          : []
++        : activeGroups,
+       query: deferredQuery,
+       isInSubmenu: currentView !== null,
+-      ...(deferredQuery.trim().length > 0
++      ...(!scopedProjectFilter && !isProjectFilterPicker && deferredQuery.trim().length > 0
+         ? {
+             allOptions: {
+               rootGroups,
+@@ -2129,8 +2156,8 @@ function OpenCommandPaletteDialog(props: {
+             },
+           }
+         : {}),
+-      projectSearchItems: projectSearchItems,
+-      settingsSearchItems,
++      projectSearchItems: scopedProjectFilter ? [] : projectSearchItems,
++      settingsSearchItems: scopedProjectFilter ? [] : settingsSearchItems,
+       threadSearchItems:
+         isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
+           ? buildLinkedThreadActionItems(
+@@ -3160,6 +3187,22 @@ function OpenCommandPaletteDialog(props: {
+       return;
+     }
+ 
++    if (!event.nativeEvent.isComposing && event.keyCode !== 229 && !event.repeat) {
++      if (event.key === "Backspace" && query === "" && scopedProjectFilter) {
++        event.preventDefault();
++        clearTypedHighlight();
++        setProjectFilterKey(null);
++        return;
++      }
++      if (event.key === "Tab" && highlightedProjectFilter) {
++        event.preventDefault();
++        event.stopPropagation();
++        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
++        applyProjectFilter(highlightedProjectFilter.projectKey);
++        return;
++      }
++    }
++
+     if (event.key === "Tab" && isBrowsing && !relativePathNeedsActiveProject) {
+       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+       const claimTab = () => {
+@@ -3482,6 +3525,27 @@ function OpenCommandPaletteDialog(props: {
+           ? gt`Select`
+           : undefined;
+ 
++  const highlightedProjectValue =
++    highlightedItemValue ?? (autoHighlightsFirstRow ? resultRows.itemValues[0] : null);
++  const projectValue = isProjectFilterPicker
++    ? highlightedProjectValue?.replace(/^filter:/, "")
++    : highlightedProjectValue;
++  const highlightedProjectFilter =
++    (canFilterProjects || isProjectFilterPicker) &&
++    !scopedProjectFilter &&
++    highlightedProjectValue &&
++    resultRows.itemValues.includes(highlightedProjectValue) &&
++    projectValue?.startsWith("project:")
++      ? projectGroupByTargetKey.get(projectValue.slice("project:".length))
++      : undefined;
++
++  function applyProjectFilter(projectKey: string) {
++    if (isProjectFilterPicker) popView();
++    clearTypedHighlight();
++    setProjectFilterKey(projectKey);
++    setQuery("");
++  }
++
+   const footerTrailing = canOpenProjectFromFileManager ? (
+     <CommandFooterAction
+       disabled={isPickingProjectFolder || workspaceFolderPending}
+@@ -3497,8 +3561,40 @@ function OpenCommandPaletteDialog(props: {
+     <span className="text-muted-foreground text-xs">
+       <T>Searching messages…</T>
+     </span>
++  ) : canFilterProjects && !scopedProjectFilter && projectSearchItems.length > 0 ? (
++    <CommandFooterAction
++      onClick={() => {
++        if (highlightedProjectFilter) {
++          applyProjectFilter(highlightedProjectFilter.projectKey);
++          return;
++        }
++        pushPaletteView({
++          addonIcon: <FolderIcon />,
++          groups: [
++            {
++              value: "project-filter-picker",
++              label: gt`Projects`,
++              items: projectSearchItems.map((item) => ({
++                ...item,
++                value: `filter:${item.value}`,
++                keepOpen: true,
++                run: async () => {
++                  const group = projectGroupByTargetKey.get(item.value.slice(8));
++                  if (!group) return;
++                  popView();
++                  setProjectFilterKey(group.projectKey);
++                  setQuery("");
++                },
++              })),
++            },
++          ],
++        });
++      }}
++    >
++      {highlightedProjectFilter ? <Kbd>Tab</Kbd> : null}
++      {gt`Filter by project`}
++    </CommandFooterAction>
+   ) : null;
+-
+   return (
+     <CommandPaletteContent
+       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
+@@ -3507,6 +3603,25 @@ function OpenCommandPaletteDialog(props: {
+       footerActionLabel={footerActionLabel}
+       footerTrailing={footerTrailing}
+       inputAccessory={inputAccessory}
++      inputLeading={
++        scopedProjectFilter ? (
++          <button
++            type="button"
++            aria-label={gt`Remove project filter`}
++            className="flex max-w-36 shrink-0 items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-foreground hover:bg-accent/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
++            onClick={(event) => {
++              const input =
++                event.currentTarget.parentElement?.querySelector<HTMLInputElement>("input");
++              clearTypedHighlight();
++              setProjectFilterKey(null);
++              input?.focus();
++            }}
++          >
++            <span className="truncate">{scopedProjectFilter.displayName}</span>
++            <XIcon className="size-3 shrink-0" />
++          </button>
++        ) : undefined
++      }
+       inputProps={{
+         className:
+           hasHighlightedNewProjectItem || workspaceFolder !== null
+diff --git a/apps/web/src/components/CommandPaletteContent.tsx b/apps/web/src/components/CommandPaletteContent.tsx
+index 1eb5d2046b..8c94ce0e77 100644
+--- a/apps/web/src/components/CommandPaletteContent.tsx
++++ b/apps/web/src/components/CommandPaletteContent.tsx
+@@ -42,6 +42,7 @@ type CommandPaletteContentProps = Omit<ComponentProps<typeof Command>, "children
+   readonly footerActionLabel?: ReactNode;
+   readonly footerTrailing?: ReactNode;
+   readonly inputAccessory?: ReactNode;
++  readonly inputLeading?: ReactNode;
+   readonly inputProps: ComponentProps<typeof CommandInput>;
+   readonly pendingSelectionRef?: RefObject<PendingInputSelection | null>;
+   readonly panelSize?: "list" | "tall-list" | "fill";
+@@ -55,6 +56,7 @@ export function CommandPaletteContent({
+   footerActionLabel,
+   footerTrailing,
+   inputAccessory,
++  inputLeading,
+   inputProps,
+   pendingSelectionRef,
+   panelSize = "list",
+@@ -65,7 +67,14 @@ export function CommandPaletteContent({
+   return (
+     <div className="contents" data-testid={testId}>
+       <Command {...commandProps}>
+-        <div className="relative">
++        <div
++          className={
++            inputLeading
++              ? "relative flex items-center pl-3 [&>div]:min-w-0 [&>div]:flex-1"
++              : "relative"
++          }
++        >
++          {inputLeading}
+           <CommandInput
+             autoFocus={false}
+             {...inputProps}
+diff --git a/apps/web/src/components/CommandPaletteThreadItems.tsx b/apps/web/src/components/CommandPaletteThreadItems.tsx
+index 18835625a3..2367696496 100644
+--- a/apps/web/src/components/CommandPaletteThreadItems.tsx
++++ b/apps/web/src/components/CommandPaletteThreadItems.tsx
+@@ -5,6 +5,7 @@ import {
+   nextShownOrder,
+   type EnvironmentThreadSearchMatch,
+   type ShownOrder,
++  type ThreadSearchScope,
+ } from "@t3tools/client-runtime/state/thread-search";
+ import {
+   foldSearchQuery,
+@@ -85,7 +86,10 @@ function PaletteThreadPullRequestNumber({ thread }: { thread: SidebarThreadSumma
+   );
+ }
+ 
+-function useConnectedThreadSearch(query: string) {
++function useConnectedThreadSearch(
++  query: string,
++  projectIdsByEnvironment: ThreadSearchScope["projectIdsByEnvironment"],
++) {
+   const { environments } = useEnvironments();
+   const { projectEnvironmentLocationById } = useEnvironmentLookups();
+   const environmentIds: ReadonlyArray<EnvironmentId> = environments
+@@ -101,11 +105,10 @@ function useConnectedThreadSearch(query: string) {
+           }),
+         )
+       : undefined;
+-  return useThreadSearch(
+-    environmentIds,
+-    query,
+-    environmentLabels === undefined ? {} : { environmentLabels },
+-  );
++  return useThreadSearch(environmentIds, query, {
++    ...(environmentLabels === undefined ? {} : { environmentLabels }),
++    ...(projectIdsByEnvironment === undefined ? {} : { projectIdsByEnvironment }),
++  });
+ }
+ 
+ type PaletteActiveThread = {
+@@ -119,6 +122,7 @@ type PaletteActiveThread = {
+  */
+ function useThreadActionItems(input: {
+   readonly activeThread: PaletteActiveThread | null;
++  readonly projectIdsByEnvironment?: ThreadSearchScope["projectIdsByEnvironment"];
+   readonly runThread: (thread: SidebarThreadSummary) => Promise<void>;
+ }) {
+   const { activeThread, runThread } = input;
+@@ -131,7 +135,11 @@ function useThreadActionItems(input: {
+   const { projectByKey } = useProjectLookups();
+   return buildThreadActionItems(
+     {
+-      threads,
++      threads: input.projectIdsByEnvironment
++        ? threads.filter((thread) =>
++            input.projectIdsByEnvironment?.[thread.environmentId]?.includes(thread.projectId),
++          )
++        : threads,
+       ...(environments.length > 1
+         ? {
+             environmentLabelOf: (thread: (typeof threads)[number]) =>
+@@ -190,12 +198,13 @@ function useThreadActionItems(input: {
+ export function useCommandPaletteThreadItems(input: {
+   readonly activeThread: PaletteActiveThread | null;
+   readonly threadSearchQuery: string;
++  readonly projectIdsByEnvironment?: ThreadSearchScope["projectIdsByEnvironment"];
+   readonly hasInteractedWithResults?: boolean;
+ }) {
+   const { activeThread, threadSearchQuery, hasInteractedWithResults = false } = input;
+   const messages = useMessages();
+   const navigate = useNavigate();
+-  const messageSearch = useConnectedThreadSearch(threadSearchQuery);
++  const messageSearch = useConnectedThreadSearch(threadSearchQuery, input.projectIdsByEnvironment);
+   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
+   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
+   const [now] = useState(() => Date.now());
+@@ -231,7 +240,11 @@ export function useCommandPaletteThreadItems(input: {
+       params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
+     });
+   });
+-  const threadItems = useThreadActionItems({ activeThread, runThread });
++  const threadItems = useThreadActionItems({
++    activeThread,
++    runThread,
++    projectIdsByEnvironment: input.projectIdsByEnvironment,
++  });
+ 
+   const itemByValue = new Map(threadItems.map((item) => [item.value, item]));
+   const itemForMatch = (match: EnvironmentThreadSearchMatch) =>
+-- 
+2.56.1
+

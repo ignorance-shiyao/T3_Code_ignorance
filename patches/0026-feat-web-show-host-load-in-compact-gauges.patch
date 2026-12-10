@@ -1,0 +1,230 @@
+From 039b37bf6e65d7b11dd6eade25045501310fc3d6 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Thu, 10 Dec 2026 17:56:06 +0800
+Subject: [PATCH 26/30] feat(web): show host load in compact gauges
+
+Make CPU, memory, and disk load easier to compare while retaining exact values in tooltips.
+---
+ .../chat/ThreadDetailsMachineLoad.tsx         | 136 +++++++++++++++---
+ .../components/chat/ThreadDetailsUsage.tsx    |   2 +-
+ 2 files changed, 117 insertions(+), 21 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx b/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
+index 36c2260cf6..72c56e29d2 100644
+--- a/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
+@@ -7,7 +7,7 @@ import {
+ } from "@t3tools/contracts";
+ import { AsyncResult, Atom } from "effect/reactivity";
+ import { useGT, plural, part } from "gt-react";
+-import { use, useState, useSyncExternalStore } from "react";
++import { type ReactNode, use, useState, useSyncExternalStore } from "react";
+ 
+ import { formatBytes } from "../../lib/formatBytes";
+ import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
+@@ -19,7 +19,9 @@ import {
+   summarizeHostStorage,
+ } from "./ThreadDetailsMachineLoad.logic";
+ import { ThreadDetailsSection } from "./ThreadDetailsSection";
+-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
++import { type UsageTone } from "./ThreadDetailsUsage";
++import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
++import { cn } from "~/lib/utils";
+ 
+ const IDLE_HOST_RESOURCES_ATOM = Atom.make(
+   AsyncResult.initial<HostResourcesSnapshot, never>(),
+@@ -144,6 +146,100 @@ function DiskTooltip({
+   );
+ }
+ 
++// "12.4 GB" + "16.0 GB" -> "12.4/16.0 GB", so the pair fits under a gauge.
++function compactBytesPair(used: number, total: number): string {
++  const [usedValue, usedUnit] = formatBytes(used).split(" ");
++  const [totalValue, totalUnit] = formatBytes(total).split(" ");
++  return usedUnit === totalUnit
++    ? `${usedValue}/${totalValue} ${totalUnit}`
++    : `${formatBytes(used)}/${formatBytes(total)}`;
++}
++
++function LoadGauge({
++  label,
++  fill,
++  tone,
++  value,
++  ariaValue = value,
++  tooltip,
++}: {
++  readonly label: string;
++  readonly fill: number | null;
++  readonly tone: UsageTone;
++  readonly value: string;
++  readonly ariaValue?: string;
++  readonly tooltip: ReactNode;
++}) {
++  const gt = useGT();
++  const percent = fill ?? 0;
++  const color =
++    tone === "error" ? "text-error" : tone === "warning" ? "text-warning" : "text-primary";
++  return (
++    <Tooltip>
++      <TooltipTrigger
++        render={
++          <div
++            tabIndex={0}
++            aria-label={gt`${{ label }}: ${{ value: ariaValue }}`}
++            className="group flex min-w-0 cursor-default flex-col items-center gap-1 rounded-xl px-1 py-1.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset dark:hover:bg-white/[0.08]"
++          />
++        }
++      >
++        <span className={cn("relative grid size-14 place-items-center", color)}>
++          <svg
++            viewBox="0 0 56 56"
++            className="absolute inset-0 size-full -rotate-90"
++            fill="none"
++            aria-hidden
++          >
++            <circle
++              cx="28"
++              cy="28"
++              r="23"
++              stroke="currentColor"
++              strokeOpacity=".12"
++              strokeWidth="5"
++            />
++            {fill !== null ? (
++              <circle
++                cx="28"
++                cy="28"
++                r="23"
++                pathLength="100"
++                stroke="currentColor"
++                strokeWidth="5"
++                strokeLinecap="round"
++                strokeDasharray={`${Math.max(percent, 2)} 100`}
++                className="motion-safe:transition-[stroke-dasharray] motion-safe:duration-700 motion-safe:ease-out motion-safe:starting:[stroke-dasharray:0_100]"
++              />
++            ) : null}
++          </svg>
++          <span className="absolute inset-2.5 rounded-full bg-current opacity-8 motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-110" />
++          <span className="relative text-xs font-semibold text-foreground tabular-nums">
++            {fill === null ? "–" : `${percent}%`}
++          </span>
++        </span>
++        <span className="text-xs font-medium text-foreground/80">{label}</span>
++        <span
++          className={cn(
++            "max-w-full truncate text-3xs tabular-nums",
++            tone === "error"
++              ? "text-error-foreground"
++              : tone === "warning"
++                ? "text-warning-foreground"
++                : "text-muted-foreground",
++          )}
++        >
++          {value}
++        </span>
++      </TooltipTrigger>
++      <TooltipPopup side="left" sideOffset={16}>
++        <div className="flex flex-col gap-0.5">{tooltip}</div>
++      </TooltipPopup>
++    </Tooltip>
++  );
++}
++
+ /** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
+ export function ThreadDetailsMachineLoad({
+   environmentId,
+@@ -184,6 +280,13 @@ export function ThreadDetailsMachineLoad({
+     pressure === undefined
+       ? null
+       : toneOf(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" }));
++  const cpuCountLabel = gt`${plural(
++    { count: snapshot.cpuCount },
++    {
++      one: part`${{ count: snapshot.cpuCount }} CPU`,
++      other: part`${{ count: snapshot.cpuCount }} CPUs`,
++    },
++  )}`;
+   return (
+     <ThreadDetailsSection
+       headingId="thread-details-machine-load-heading"
+@@ -191,39 +294,33 @@ export function ThreadDetailsMachineLoad({
+       showHeading={false}
+       data-thread-details-compact-rows
+     >
+-      <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
+-        <UsageRow
++      <div className="grid grid-cols-3 gap-1 text-xs">
++        <LoadGauge
+           label={gt({ context: "machine load row label" })`CPU`}
+           fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
+           tone={cpuTone}
+-          muted
+-          value={
++          value={cpuCountLabel}
++          ariaValue={
+             snapshot.cpuUtilization === null
+               ? gt`Unavailable`
+-              : `${percentOf(snapshot.cpuUtilization)}%`
++              : `${percentOf(snapshot.cpuUtilization)}%, ${cpuCountLabel}`
+           }
+           tooltip={
+             <span className="text-foreground">
+               {cpuTone === null
+-                ? gt`${plural(
+-                    { count: snapshot.cpuCount },
+-                    {
+-                      one: part`${{ count: snapshot.cpuCount }} CPU`,
+-                      other: part`${{ count: snapshot.cpuCount }} CPUs`,
+-                    },
+-                  )}`
++                ? cpuCountLabel
+                 : gt`Work waits for a free CPU or for the disk, so agents run slowly.`}
+             </span>
+           }
+         />
+-        <UsageRow
++        <LoadGauge
+           label={gt({ context: "machine load row label" })`Memory`}
+           fill={
+             snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
+           }
+           tone={toneOf(pressure?.memory)}
+-          muted
+-          value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
++          value={compactBytesPair(usedMemory, snapshot.totalMemoryBytes)}
++          ariaValue={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
+           tooltip={
+             <span className="text-foreground">
+               {pressure?.memory === undefined || pressure.memory === "none"
+@@ -233,12 +330,11 @@ export function ThreadDetailsMachineLoad({
+           }
+         />
+         {storage !== null ? (
+-          <UsageRow
++          <LoadGauge
+             label={gt({ context: "machine load row label" })`Disk`}
+             fill={storage.primary.usedPercent}
+             tone={toneOf(pressure?.disk)}
+-            muted
+-            value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
++            value={compactBytesPair(storage.primary.usedBytes, storage.primary.totalBytes)}
+             ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
+             tooltip={
+               <DiskTooltip
+diff --git a/apps/web/src/components/chat/ThreadDetailsUsage.tsx b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+index 0437aa9ab7..ded753cd5d 100644
+--- a/apps/web/src/components/chat/ThreadDetailsUsage.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsUsage.tsx
+@@ -611,7 +611,7 @@ function PoolRow({
+ }
+ 
+ /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
+-export function UsageRow({
++function UsageRow({
+   label,
+   fill,
+   tone,
+-- 
+2.56.1
+

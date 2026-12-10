@@ -1,7 +1,7 @@
 From c5abcaea058692590b496d1f4a61b69a4af6a04e Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 12:57:23 +0800
-Subject: [PATCH 02/18] fix(web): context insights count file diffs and search
+Subject: [PATCH 02/30] fix(web): context insights count file diffs and search
  results as tool tokens
 
 The tool estimate only read input/command/output-style fields, so file
