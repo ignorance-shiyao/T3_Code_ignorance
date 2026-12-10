@@ -1,4 +1,5 @@
 import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { isMacPlatform } from "~/lib/utils";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
 import {
@@ -224,6 +225,19 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || isContextMenuOpen() || event.target instanceof HTMLVideoElement)
       return;
+    // Cmd/Ctrl+W closes the preview, not the tab behind it; chat shortcuts stand down
+    // for open layers. While drawing it is swallowed so strokes are not lost.
+    if (
+      (isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "w"
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!editing && !event.repeat) close();
+      return;
+    }
     if (!editing && zoomableImageRef.current?.pan(event.key)) {
       event.preventDefault();
       event.stopPropagation();

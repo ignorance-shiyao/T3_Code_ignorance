@@ -3,9 +3,36 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { isMacPlatform } from "~/lib/utils";
 import { ExpandedImageDialog } from "./ExpandedImageDialog";
 
 describe("ExpandedImageDialog", () => {
+  it("Cmd/Ctrl+W closes the preview, but not while drawing", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const src = canvas.toDataURL("image/png");
+    const file = new File([await (await fetch(src)).blob()], "shot.png", { type: "image/png" });
+    const edit = { file, name: "shot.png", mimeType: "image/png", save: vi.fn() };
+    const onClose = vi.fn();
+    await using screen = await render(
+      <ExpandedImageDialog
+        preview={{ images: [{ src, name: "shot.png", mimeType: "image/png", edit }], index: 0 }}
+        onClose={onClose}
+      />,
+      { router: false },
+    );
+    const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
+
+    await userEvent.click(screen.getByRole("button", { name: "Draw on image" }));
+    await userEvent.keyboard(`{${mod}>}w{/${mod}}`);
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard(`{${mod}>}w{/${mod}}`);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("Enter saves after using the canvas following a toolbar click", async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
