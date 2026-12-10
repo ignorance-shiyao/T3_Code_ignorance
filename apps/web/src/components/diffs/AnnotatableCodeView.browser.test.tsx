@@ -1,6 +1,7 @@
 import type { CodeViewDiffItem, FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import { StrictMode, type ComponentProps } from "react";
+import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -139,6 +140,32 @@ function setup(nextRange: SelectedLineRange = defaultRange): Disposable {
 }
 
 describe("diff comment drafts", () => {
+  it("adds a comment on the keyboard-selected line and skips collapsed files", async () => {
+    using _drafts = setup();
+    const first = file("first.ts");
+    const next = file("next.ts");
+    await using _screen = await render(
+      view([first, { ...file("hidden.ts"), collapsed: true }, next]),
+      { container },
+    );
+    const diff = page.getByRole("region", { name: "Diff lines" });
+    await userEvent.tab();
+    await expect.element(diff).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}c");
+    await expect.element(page.getByRole("textbox")).toBeVisible();
+    await typeComment("Keyboard comment");
+    await click("Comment");
+
+    expect(useComposerDraftStore.getState().getComposerDraft(target)?.reviewComments).toEqual([
+      expect.objectContaining({
+        filePath: "next.ts",
+        text: "Keyboard comment",
+        selection: expect.objectContaining({ start: 1, end: 1, side: "deletions" }),
+      }),
+    ]);
+    await expect.element(diff).toHaveFocus();
+  });
+
   it("keeps the text and quoted line through refresh and a provisional lazy patch", async () => {
     using _drafts = setup();
     const original = file("shared.ts", 1, "rename-pure", "old.ts");
