@@ -1,19 +1,21 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { CheckIcon, StarIcon } from "lucide-react";
+import { StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
+import { modelTileAccent, modelTileParts, modelTileTone } from "./modelPickerTiles";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   index: number;
+  tile?: boolean;
   slug: string;
   name: string;
   subProvider?: string | undefined;
@@ -42,7 +44,122 @@ export const ModelListRow = memo(function ModelListRow(props: {
     subProvider: props.subProvider,
   };
 
-  const row = (
+  const actions = (
+    <div className={cn("flex shrink-0 items-center gap-1.5", props.tile && "gap-0.5")}>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            onClick={(event) => {
+              event.stopPropagation();
+              props.onToggleFavorite(props.instanceId, props.slug);
+            }}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+            }}
+            disabled={Boolean(props.disabledReason)}
+            aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
+          >
+            <StarIcon
+              className={cn(
+                "size-3.5 sm:size-3",
+                props.isFavorite && "fill-current text-warning",
+                (!props.isFavorite || props.favoriteStarOnHover) &&
+                  "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
+              )}
+            />
+          </Button>
+        }
+        label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
+        align="center"
+      />
+      {props.jumpLabel && !props.tile ? <Kbd>{props.jumpLabel}</Kbd> : null}
+    </div>
+  );
+  const modelName = getDisplayModelName(model);
+  const tone = modelTileTone(props.driverKind);
+  const parts = modelTileParts(modelName);
+  const row = props.tile ? (
+    <ComboboxItem
+      variant="tile"
+      hideIndicator
+      selectedFill={false}
+      index={props.index}
+      value={modelPickerModelKey(props.instanceId, props.slug)}
+      disabled={Boolean(props.disabledReason)}
+      className={cn(
+        "group !min-w-0 max-w-full",
+        props.disabledReason &&
+          "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
+      )}
+    >
+      <div
+        className={cn(
+          "relative flex h-26 min-w-0 flex-1 flex-col justify-between gap-1 overflow-hidden rounded-xl border bg-popover py-2 ps-3 pe-1.5 text-left",
+          modelTileAccent(props.driverKind),
+          "motion-safe:transition-[transform,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-out",
+          "motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0",
+          "group-hover:border-(--tile)/60 group-hover:shadow-md/10 motion-safe:group-hover:-translate-y-0.5",
+          "group-data-highlighted:border-(--tile)/60 motion-safe:group-active:translate-y-0 motion-safe:group-active:scale-[.97]",
+          props.isSelected ? "border-(--tile)" : "border-border/80",
+        )}
+      >
+        {parts.version ? (
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute -top-2.5 -right-0.5 text-5xl leading-none font-extrabold tracking-tighter tabular-nums motion-safe:transition-opacity motion-safe:duration-200",
+              tone,
+              props.isSelected ? "opacity-20" : "opacity-10 group-hover:opacity-15",
+            )}
+          >
+            {parts.version}
+          </span>
+        ) : null}
+        <div className="relative flex min-w-0 items-center justify-between gap-1.5">
+          <ProviderInstanceIcon
+            driverKind={props.driverKind}
+            displayName={props.providerDisplayName}
+            accentColor={props.providerAccentColor}
+            acpRegistryAgentId={props.acpRegistryAgentId}
+            acpRegistryIconUrl={props.acpRegistryIconUrl}
+            className="size-5 shrink-0"
+            iconClassName="size-5"
+            indicatorBackground="var(--popover)"
+          />
+          {actions}
+        </div>
+        <span className="relative min-w-0 truncate pe-1.5 text-lg leading-tight font-semibold text-foreground">
+          {parts.family}
+        </span>
+        <div className="relative flex min-w-0 items-center gap-1 pe-1.5">
+          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {modelName}
+            <span className="sr-only">, {props.providerDisplayName}</span>
+          </span>
+          {props.unavailable ? (
+            <span className="text-3xs text-muted-foreground">{gt({
+              context: "badge on a model that cannot be selected",
+            })`Unavailable`}</span>
+          ) : null}
+          {props.showNewBadge ? (
+            <span className="text-3xs text-update-foreground">{gt({
+              context: "badge on a newly added model",
+            })`New`}</span>
+          ) : null}
+          {props.isSelected ? (
+            <span
+              aria-hidden
+              className="grid size-5 shrink-0 place-items-center rounded-full bg-(--tile) text-white motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:ease-out motion-safe:starting:scale-0 motion-safe:starting:opacity-0"
+            >
+              <CenteredCheck className="size-3" />
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </ComboboxItem>
+  ) : (
     <ComboboxItem
       hideIndicator
       selectedFill={false}
@@ -55,6 +172,15 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
+      {props.isSelected ? (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute inset-0 rounded-md bg-(--tile)/10 ring-1 ring-(--tile)/40 ring-inset",
+            modelTileAccent(props.driverKind),
+          )}
+        />
+      ) : null}
       {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
       <ProviderInstanceIcon
         driverKind={props.driverKind}
@@ -70,7 +196,10 @@ export const ModelListRow = memo(function ModelListRow(props: {
       />
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div
-          className="min-w-0 truncate text-sm font-normal leading-snug"
+          className={cn(
+            "relative min-w-0 truncate text-sm leading-snug",
+            props.isSelected ? "font-semibold" : "font-normal",
+          )}
           // Names the row in full on hover only when it is cut off.
           onPointerEnter={(event) => {
             const name = event.currentTarget;
@@ -81,7 +210,17 @@ export const ModelListRow = memo(function ModelListRow(props: {
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
-        {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+        {props.isSelected ? (
+          <span
+            aria-hidden
+            className={cn(
+              "grid size-4 shrink-0 place-items-center rounded-full bg-(--tile) text-white motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:starting:scale-0 motion-safe:starting:opacity-0",
+              modelTileAccent(props.driverKind),
+            )}
+          >
+            <CenteredCheck className="size-2.5" />
+          </span>
+        ) : null}
         {props.subProvider ? (
           <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
             {props.subProvider}
@@ -102,37 +241,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
-        <SharedTooltipTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onToggleFavorite(props.instanceId, props.slug);
-              }}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-              }}
-              disabled={Boolean(props.disabledReason)}
-              aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
-            >
-              <StarIcon
-                className={cn(
-                  "size-3.5 sm:size-3",
-                  props.isFavorite && "fill-current text-warning",
-                  (!props.isFavorite || props.favoriteStarOnHover) &&
-                    "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
-                )}
-              />
-            </Button>
-          }
-          label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
-          align="center"
-        />
-        {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
-      </div>
+      {actions}
     </ComboboxItem>
   );
 
@@ -144,3 +253,21 @@ export const ModelListRow = memo(function ModelListRow(props: {
     <SharedTooltipTrigger render={row} label={props.disabledReason} side="left" align="center" />
   );
 });
+
+// Lucide's check sits off-centre in its box; this path's bounds are centred so it lines up in a round badge.
+function CenteredCheck(props: { className: string }) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={props.className}
+      aria-hidden
+    >
+      <path d="M2.75 6.25 5 8.5l4.25-5" />
+    </svg>
+  );
+}

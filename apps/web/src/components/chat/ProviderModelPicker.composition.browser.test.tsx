@@ -7,26 +7,39 @@ import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { cn } from "~/lib/utils";
 
 const instanceId = ProviderInstanceId.make("codex");
+const claudeId = ProviderInstanceId.make("claude");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  docked = false,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  docked?: boolean;
+}) {
   const [model, setModel] = useState("original");
+  const [activeInstanceId, setInstanceId] = useState(instanceId);
   return (
-    <>
+    <div className={cn(docked && "flex min-h-dvh flex-col items-start justify-end gap-4 p-8")}>
       <output aria-label="Selected model">{model}</output>
       <ProviderModelPicker
         environmentId={null}
-        activeInstanceId={instanceId}
+        activeInstanceId={activeInstanceId}
         model={model}
         lockedProvider={null}
-        instanceEntries={deriveProviderInstanceEntries([
-          {
-            instanceId,
-            driver: ProviderDriverKind.make("codex"),
+        {...(docked ? { effortColumn: <div /> } : {})}
+        instanceEntries={deriveProviderInstanceEntries(
+          [instanceId, claudeId].map((id) => ({
+            instanceId: id,
+            driver: ProviderDriverKind.make(id === instanceId ? "codex" : "claudeAgent"),
+            displayName: id === instanceId ? "Codex fixture" : "Claude fixture",
             enabled: true,
             installed: true,
             version: null,
@@ -36,8 +49,8 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
             models: [],
             slashCommands: [],
             skills: [],
-          },
-        ])}
+          })),
+        )}
         keybindings={keybindings}
         modelOptionsByInstance={
           new Map([
@@ -48,12 +61,16 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
                 { slug: "target", name: "Target model" },
               ],
             ],
+            [claudeId, [{ slug: "sonnet", name: "Claude Sonnet" }]],
           ])
         }
         triggerAriaLabel="Choose model"
-        onInstanceModelChange={(_, selected) => setModel(selected)}
+        onInstanceModelChange={(id, selected) => {
+          setInstanceId(id);
+          setModel(selected);
+        }}
       />
-    </>
+    </div>
   );
 }
 
@@ -91,3 +108,31 @@ it("keeps composition keys out of model selection and dismissal", async () => {
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
 });
+
+it.each([390, 1280])(
+  "browses provider groups and keeps the docked picker open at %i px",
+  async (width) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(width, 800);
+    await using _viewport = {
+      [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+    };
+    await using screen = await render(<Picker docked />);
+    await page.getByRole("button", { name: "Choose model" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "All models" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /Claude Sonnet/ })).toBeVisible();
+
+    await page.getByRole("button", { name: "Claude fixture" }).click();
+    await expect
+      .element(page.getByRole("option", { name: /Original model/ }))
+      .not.toBeInTheDocument();
+    await page.getByRole("option", { name: /Claude Sonnet/ }).click();
+    await expect
+      .element(screen.getByRole("status", { name: "Selected model" }))
+      .toHaveTextContent("sonnet");
+    await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  },
+);

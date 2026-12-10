@@ -89,20 +89,34 @@ function Column() {
   );
 }
 
-it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
+it("changes only the reasoning option through the slider and keeps other traits separate", async () => {
   await using screen = await render(<Column />, { router: false }); // no routes involved
   const status = screen.getByRole("status");
   expect(status.element().querySelector("[data-composer-effort-glyph]")).not.toBeNull();
   await expect.element(status).toHaveTextContent("");
 
-  const levels = screen.getByRole("radiogroup", { name: "Thinking" });
-  await expect.element(levels.getByRole("radio")).toHaveLength(3);
-  await expect.element(screen.getByRole("radio", { name: "Plan" })).not.toBeInTheDocument();
-
-  // Up and Down walk from the levels through the option rows without opening their menus.
+  const slider = screen.getByRole("slider", { name: "Thinking" });
   await userEvent.tab();
-  await expect.element(screen.getByRole("radio", { name: "Medium" })).toHaveFocus();
-  await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+  await expect.element(slider).toHaveFocus();
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
+  await userEvent.keyboard("{Home}");
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Low");
+  const bounds = slider.element().getBoundingClientRect();
+  await userEvent.pointer([
+    { target: slider, coords: { x: 8, y: bounds.height / 2 }, keys: "[MouseLeft>]" },
+    { target: slider, coords: { x: bounds.width - 8, y: bounds.height / 2 } },
+    { keys: "[/MouseLeft]" },
+  ]);
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
+  await userEvent.tab();
+  await expect
+    .element(screen.getByRole("button", { name: "Session Mode: Bypass Permissions" }))
+    .toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
   const speed = screen.getByRole("button", { name: "Speed: Standard" });
   await expect.element(speed).toHaveFocus();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();

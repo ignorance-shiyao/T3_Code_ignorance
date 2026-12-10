@@ -1,8 +1,9 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
-import { msg, T, useMessages } from "gt-react";
-import { PlusIcon, StarIcon } from "lucide-react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { LayersIcon, PlusIcon, StarIcon } from "lucide-react";
+import type { ModelPickerTab } from "./modelPickerTiles";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
@@ -58,7 +59,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
   messageResolver: MessageResolver;
-  onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
+  onSelectInstance: (instanceId: ModelPickerTab) => void;
   setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
 }) {
   const isUnavailable = !isProviderInstancePickerReady(props.entry);
@@ -139,11 +140,12 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
 });
 
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
-  selectedInstanceId: ProviderInstanceId | "favorites";
-  onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
+  selectedInstanceId: ModelPickerTab;
+  onSelectInstance: (instanceId: ModelPickerTab) => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   showFavorites?: boolean;
+  showAll?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
@@ -153,9 +155,14 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   const m = useMessages();
   const showFavorites = props.showFavorites ?? true;
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
+  const gt = useGT();
+  const allLabel = gt`All models`;
   const sidebarContentRef = useRef<HTMLDivElement>(null);
-  const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
+  const [selectedIndicator, setSelectedIndicator] = useState<{
+    top: number;
+    height: number;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM box to position the selection highlight
   useLayoutEffect(() => {
     const content = sidebarContentRef.current;
     if (!content) {
@@ -165,15 +172,16 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       content.querySelectorAll<HTMLElement>("[data-model-picker-provider]"),
     ).find((item) => item.dataset.modelPickerProvider === props.selectedInstanceId);
     if (!selectedItem) {
-      setSelectedIndicatorTop(null);
+      setSelectedIndicator(null);
       return;
     }
-    setSelectedIndicatorTop(selectedItem.offsetTop + selectedItem.offsetHeight / 2 - 10);
+    setSelectedIndicator({ top: selectedItem.offsetTop, height: selectedItem.offsetHeight });
   }, [
     // Adding, removing or reordering providers moves the selected item, so the indicator re-measures.
     props.instanceEntries,
     props.selectedInstanceId,
     showFavorites,
+    props.showAll,
   ]);
 
   return (
@@ -193,12 +201,37 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div ref={sidebarContentRef} className="relative flex min-h-full flex-col gap-1 p-1">
-          {selectedIndicatorTop !== null ? (
+          {selectedIndicator !== null ? (
             <div
               data-model-picker-selected-indicator="true"
-              className="pointer-events-none absolute right-1 z-10 h-5 w-0.75 rounded-full bg-primary transition-[top] duration-200 ease-out"
-              style={{ top: selectedIndicatorTop }}
+              className="pointer-events-none absolute inset-x-1 rounded-md bg-primary/12 motion-safe:transition-[top] motion-safe:duration-150 motion-safe:ease-out"
+              style={selectedIndicator}
             />
+          ) : null}
+          {props.showAll ? (
+            <div className="relative w-full" data-model-picker-provider="all">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Toolbar.Button
+                      className={cn(
+                        RAIL_BUTTON_CLASS_NAME,
+                        props.selectedInstanceId === "all" && "text-primary",
+                      )}
+                      onClick={() => props.onSelectInstance("all")}
+                      type="button"
+                      aria-label={allLabel}
+                      aria-pressed={props.selectedInstanceId === "all"}
+                    >
+                      <LayersIcon className="size-5" aria-hidden />
+                    </Toolbar.Button>
+                  }
+                />
+                <TooltipPopup side={PICKER_TOOLTIP_SIDE} sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}>
+                  {allLabel}
+                </TooltipPopup>
+              </Tooltip>
+            </div>
           ) : null}
           {showFavorites ? (
             <>
@@ -207,7 +240,10 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   <TooltipTrigger
                     render={
                       <Toolbar.Button
-                        className={RAIL_BUTTON_CLASS_NAME}
+                        className={cn(
+                          RAIL_BUTTON_CLASS_NAME,
+                          props.selectedInstanceId === "favorites" && "text-primary",
+                        )}
                         onClick={() => props.onSelectInstance("favorites")}
                         type="button"
                         aria-label={m(msg("Favorites"))}
@@ -226,7 +262,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   </TooltipPopup>
                 </Tooltip>
               </div>
-              <div className="border-b border-border/70" aria-hidden="true" />
+              <div className="h-1.5" aria-hidden="true" />
             </>
           ) : null}
 

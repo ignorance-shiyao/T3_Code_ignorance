@@ -6,9 +6,10 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
+import { LayoutGridIcon, ListIcon, XIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import { T, useGT, plural, part } from "gt-react";
 import {
-  createContext,
   memo,
   type ReactNode,
   useContext,
@@ -33,6 +34,8 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema } from "./modelPickerTiles";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -85,9 +88,6 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
   };
 }
 
-/** What a docked effort column needs from its picker: the model it serves. */
-export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
-
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
   workspaceCwd?: string | null;
@@ -125,7 +125,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   /** Composer shortcuts this trigger answers besides the picker's own. */
   triggerShortcuts?: string;
   /**
-   * Docks an effort column beside the list and a footer under both. The popup then stays open
+   * Docks an effort row below the list, beside the footer controls. The popup then stays open
    * until Escape or an outside press, and picking a model moves focus to its levels.
    */
   effortColumn?: ReactNode;
@@ -151,6 +151,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     if (isMenuOpen) refreshModelCatalog();
   }, [isMenuOpen]);
   const gt = useGT();
+  const [pickerView, setPickerView] = useLocalStorage(
+    MODEL_PICKER_VIEW_KEY,
+    "grid",
+    ModelPickerViewSchema,
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
@@ -201,9 +206,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const focusEffort = (rows: "levels" | "any") => {
     const column = popupRef.current?.querySelector("[data-model-picker-effort]");
     const level =
+      column?.querySelector<HTMLElement>("[data-effort-slider]:not(:disabled)") ??
       column?.querySelector<HTMLElement>(
         '[data-effort-level][aria-checked="true"]:not(:disabled)',
-      ) ?? column?.querySelector<HTMLElement>("[data-effort-level]:not(:disabled)");
+      ) ??
+      column?.querySelector<HTMLElement>("[data-effort-level]:not(:disabled)");
     // No aria-checked here: an On switch is checked but is not where focus belongs.
     const row =
       level ??
@@ -302,6 +309,45 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     "data-chat-provider-model-picker-label": "true",
   } as const;
 
+  const searchActions = (
+    <>
+      <div className="flex items-center rounded-md bg-muted p-0.5">
+        {(
+          [
+            ["grid", gt`Card view`, LayoutGridIcon],
+            ["list", gt`List view`, ListIcon],
+          ] as const
+        ).map(([view, viewLabel, ViewIcon]) => (
+          <SharedTooltipTrigger
+            key={view}
+            render={
+              <Button
+                type="button"
+                variant={pickerView === view ? "default" : "ghost-muted"}
+                size="icon-xs"
+                aria-label={viewLabel}
+                aria-pressed={pickerView === view}
+                onClick={() => setPickerView(view)}
+              />
+            }
+            label={viewLabel}
+          >
+            <ViewIcon />
+          </SharedTooltipTrigger>
+        ))}
+      </div>
+      <Button
+        type="button"
+        variant="ghost-muted"
+        size="icon-xs"
+        aria-label={gt`Close model picker`}
+        onClick={() => setIsMenuOpen(false)}
+      >
+        <XIcon />
+      </Button>
+    </>
+  );
+
   const picker = (
     <ModelPickerContent
       searchInputRef={searchInputRef}
@@ -342,6 +388,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(docked
         ? {
             docked,
+            searchActions,
             onFocusEffort: () => void focusEffort("any"),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
@@ -490,31 +537,37 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         className="before:hidden"
         padding="none"
         touchBackdrop
+        {...(docked ? { "aria-label": gt`Model selection` } : {})}
       >
         {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
+          <div className="flex max-h-(--available-height) flex-col">
+            {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
+            <div className="flex h-118 min-h-0 max-w-[calc(100vw-1.25rem)] flex-col max-sm:h-auto max-sm:w-screen">
+              {picker}
+              <div
+                data-model-picker-effort
+                className="flex h-16 shrink-0 items-center gap-6 px-4.5 max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-3"
+                onKeyDown={(event) => {
+                  if (
+                    (event.target instanceof HTMLInputElement &&
+                      event.target.hasAttribute("data-effort-slider")) ||
+                    event.key !== "ArrowUp" ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey
+                  )
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  searchInputRef.current?.focus();
+                }}
+              >
+                {props.effortColumn}
+                {props.footer}
               </div>
-              {props.footer}
             </div>
-          </DockedPickerContext>
+          </div>
         ) : (
           picker
         )}
