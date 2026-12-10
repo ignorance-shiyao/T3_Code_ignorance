@@ -160,6 +160,7 @@ export interface RightPanelTabsProps {
   terminalLabelsById: ReadonlyMap<string, string>;
   onActivate: (surface: RightPanelSurface) => void;
   onKeepFile?: (relativePath: string) => void;
+  onRenameTerminal?: (terminalId: string, title: string) => void;
   onRenameDevice?: (surfaceId: string, title: string) => void;
   onCloseSurface: (surface: RightPanelSurface) => void;
   onCloseSelectedSurfaces: (surfaces: readonly RightPanelSurface[]) => void;
@@ -1051,7 +1052,7 @@ interface RightPanelTabHandlers {
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onStartRename: (surfaceId: string) => void;
-  onFinishRename: (surfaceId: string, title: string) => void;
+  onFinishRename: (surface: RightPanelSurface, title: string | null) => void;
 }
 
 // Chromium on Linux only suppresses primary-selection paste when mouseup is cancelled.
@@ -1184,22 +1185,26 @@ function RightPanelTab(
       )}
       {props.renaming ? (
         <input
-          aria-label={gt`Device tab name`}
+          key={surface.kind === "terminal" ? surface.activeTerminalId : surface.id}
+          aria-label={surface.kind === "terminal" ? gt`Terminal name` : gt`Device tab name`}
           className="w-24 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
           defaultValue={title}
+          maxLength={surface.kind === "terminal" ? 80 : undefined}
           ref={(element) => {
             element?.focus();
             element?.select();
           }}
-          onBlur={(event) => onFinishRename(surface.id, event.currentTarget.value)}
+          onBlur={(event) => {
+            const value = event.currentTarget.value;
+            onFinishRename(surface, value === title ? null : value);
+          }}
           onKeyDown={(event) => {
             event.stopPropagation();
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "Enter") event.currentTarget.blur();
-            if (event.key === "Escape") {
-              event.currentTarget.value = title;
-              event.currentTarget.blur();
-            }
+            if (event.key !== "Enter" && event.key !== "Escape") return;
+            event.preventDefault();
+            if (event.key === "Escape") event.currentTarget.value = title;
+            event.currentTarget.blur();
           }}
         />
       ) : (
@@ -1207,11 +1212,18 @@ function RightPanelTab(
           render={
             <button
               type="button"
+              onKeyDown={(event) => {
+                if (event.key === "F2" && props.canRename) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onStartRename(surface.id);
+                }
+              }}
               onDoubleClick={(event) => {
                 if (!event.shiftKey && isPreviewFileSurface(surface)) {
                   onKeepFile(surface.relativePath);
                 }
-                if (!event.shiftKey && surface.kind === "device" && props.canRename) {
+                if (!event.shiftKey && props.canRename) {
                   onStartRename(surface.id);
                 }
               }}
@@ -1290,7 +1302,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
-  const [renamingDevice, setRenamingDevice] = useState<string | null>(null);
+  const [renamingTab, setRenamingTab] = useState<string | null>(null);
   const [selection, setSelection] = useState<{
     scope: RightPanelTabsProps["selectionScope"];
     anchorId: string;
@@ -1508,7 +1520,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if (isPreviewFileSurface(surface) && props.onKeepFile) {
       items.push({ id: "keep-open", label: gt`Keep open` });
     }
-    if (surface.kind === "device" && props.onRenameDevice)
+    if (
+      (surface.kind === "device" && props.onRenameDevice) ||
+      (surface.kind === "terminal" && props.onRenameTerminal)
+    )
       items.push({ id: "rename", label: gt`Rename` });
     if (surface.kind === "file" && surface.attachment === undefined) {
       items.push({ id: "copy-path", label: gt`Copy path` });
@@ -1571,7 +1586,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         }
         break;
       case "rename":
-        setRenamingDevice(surface.id);
+        setRenamingTab(surface.id);
         break;
       case "copy-path":
         if (surface.kind === "file" && surface.attachment === undefined) {
@@ -1640,11 +1655,16 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       void handleTabContextMenu(event, surface);
     },
   );
-  const onStartRenameTab = useStableCallback((surfaceId: string) => setRenamingDevice(surfaceId));
-  const onFinishRenameTab = useStableCallback((surfaceId: string, title: string) => {
-    props.onRenameDevice?.(surfaceId, title);
-    setRenamingDevice(null);
-  });
+  const onStartRenameTab = useStableCallback((surfaceId: string) => setRenamingTab(surfaceId));
+  const onFinishRenameTab = useStableCallback(
+    (surface: RightPanelSurface, title: string | null) => {
+      if (title !== null) {
+        if (surface.kind === "device") props.onRenameDevice?.(surface.id, title);
+        if (surface.kind === "terminal") props.onRenameTerminal?.(surface.activeTerminalId, title);
+      }
+      setRenamingTab(null);
+    },
+  );
 
   // A newly active tab, or tabs that start overflowing, can sit outside the scrolled strip.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the active tab DOM node into view after it changes or the tab strip starts overflowing
@@ -1772,7 +1792,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                     <RightPanelTab
                       key={surface.id}
                       surface={surface}
-                      dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
+                      dragDisabled={!props.onMoveSurfaces || renamingTab === surface.id}
                       active={surface.id === props.activeSurfaceId}
                       selected={selectedIds.includes(surface.id)}
                       tabListRef={tabListRef}
@@ -1795,8 +1815,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       environmentId={props.environmentId}
                       pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
                       subagentsStatus={props.subagentsStatus}
-                      renaming={renamingDevice === surface.id}
-                      canRename={props.onRenameDevice !== undefined}
+                      renaming={renamingTab === surface.id}
+                      canRename={
+                        (surface.kind === "device" && props.onRenameDevice !== undefined) ||
+                        (surface.kind === "terminal" && props.onRenameTerminal !== undefined)
+                      }
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
                       onActivate={onActivateTab}
                       onKeepFile={onKeepFileTab}

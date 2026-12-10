@@ -1246,6 +1246,9 @@ export default function ChatView(props: ChatViewProps) {
   const activeServerOrderedTerminalIds = activeThreadKnownSessions.map(
     (session) => session.target.terminalId,
   );
+  const activeTerminalNames = useTerminalUiStateStore((state) =>
+    routeThreadRef ? state.terminalNamesByThreadKey[scopedThreadKey(routeThreadRef)] : undefined,
+  );
   const activeTerminalLabelsById = (() => {
     const labels = new Map<string, string>();
     for (const session of activeThreadKnownSessions) {
@@ -1254,6 +1257,7 @@ export default function ChatView(props: ChatViewProps) {
         resolveTerminalSessionLabel(session.target.terminalId, session.state.summary, messages),
       );
     }
+    for (const [id, name] of Object.entries(activeTerminalNames ?? {})) labels.set(id, name);
     return labels;
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
@@ -4736,6 +4740,10 @@ export default function ChatView(props: ChatViewProps) {
           onCloseSurface={closeRightPanelSurfaceStable}
           onCloseSelectedSurfaces={closeSelectedRightPanelSurfaces}
           onOpenInMainView={openSurfaceInMainView}
+          onRenameTerminal={(terminalId, title) => {
+            if (activeThreadRef)
+              useTerminalUiStateStore.getState().renameTerminal(activeThreadRef, terminalId, title);
+          }}
           onRenameDevice={(surfaceId, title) => {
             if (activeThreadRef)
               useRightPanelStore.getState().renameDevice(activeThreadRef, surfaceId, title);

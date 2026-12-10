@@ -1,3 +1,5 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -1507,6 +1509,7 @@ function TerminalSidebarGroup({
   canOperateTerminal,
   onActiveTerminalChange,
   onCloseTerminal,
+  onRenameTerminal,
 }: {
   terminalGroup: ThreadTerminalGroup;
   activeTerminalId: string;
@@ -1516,8 +1519,10 @@ function TerminalSidebarGroup({
   canOperateTerminal: boolean;
   onActiveTerminalChange: (terminalId: string) => void;
   onCloseTerminal: (terminalId: string) => void;
+  onRenameTerminal: (terminalId: string, name: string) => void;
 }) {
   const gt = useGT();
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   const isGroupActive = terminalGroup.terminalIds.includes(activeTerminalId);
   const groupActiveTerminalId = isGroupActive
     ? activeTerminalId
@@ -1585,13 +1590,48 @@ function TerminalSidebarGroup({
               ) : (
                 <TerminalSquare className="size-3 shrink-0" />
               )}
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
-                onClick={() => onActiveTerminalChange(terminalId)}
-              >
-                <span className="truncate">{terminalLabel}</span>
-              </button>
+              {renamingId === terminalId ? (
+                <input
+                  aria-label={gt`Terminal name`}
+                  className="min-w-0 flex-1 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
+                  defaultValue={terminalLabel}
+                  maxLength={80}
+                  ref={(element) => {
+                    element?.focus();
+                    element?.select();
+                  }}
+                  onBlur={(event) => {
+                    if (event.currentTarget.value !== terminalLabel) {
+                      onRenameTerminal(terminalId, event.currentTarget.value);
+                    }
+                    setRenamingId(null);
+                  }}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    if (event.key === "Escape") event.currentTarget.value = terminalLabel;
+                    if (event.key === "Enter" || event.key === "Escape") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
+                  onClick={() => onActiveTerminalChange(terminalId)}
+                  onDoubleClick={() => setRenamingId(terminalId)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "F2") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setRenamingId(terminalId);
+                  }}
+                >
+                  <span className="truncate">{terminalLabel}</span>
+                </button>
+              )}
             </div>
           );
         })}
@@ -1744,6 +1784,9 @@ export default function ThreadTerminalDrawer({
     }
     return next;
   })();
+  const terminalNames = useTerminalUiStateStore(
+    (state) => state.terminalNamesByThreadKey[scopedThreadKey(threadRef)],
+  );
   const terminalLabelById = (() => {
     const next = new Map<string, string>();
     for (const terminalId of normalizedTerminalIds) {
@@ -1752,6 +1795,7 @@ export default function ThreadTerminalDrawer({
         terminalLabelsById?.get(terminalId) ?? getTerminalLabel(terminalId, messages),
       );
     }
+    for (const [id, name] of Object.entries(terminalNames ?? {})) next.set(id, name);
     return next;
   })();
 
@@ -2107,6 +2151,9 @@ export default function ThreadTerminalDrawer({
                     canOperateTerminal={canOperateTerminal}
                     onActiveTerminalChange={onActiveTerminalChange}
                     onCloseTerminal={confirmCloseTerminal}
+                    onRenameTerminal={(terminalId, name) =>
+                      useTerminalUiStateStore.getState().renameTerminal(threadRef, terminalId, name)
+                    }
                   />
                 ))}
               </div>

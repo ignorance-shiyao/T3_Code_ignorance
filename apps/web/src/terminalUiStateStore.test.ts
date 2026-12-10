@@ -18,9 +18,29 @@ describe("terminalUiStateStore actions", () => {
     useTerminalUiStateStore.persist.clearStorage();
     useTerminalUiStateStore.setState({
       terminalUiStateByThreadKey: {},
+      terminalNamesByThreadKey: {},
       serverObservationsByThreadKey: {},
       suppressedTerminalIdsByThreadKey: {},
     });
+  });
+
+  it("persists names per scoped thread and clears them when the thread is removed", async () => {
+    const terminalId = "terminal-1";
+    const threadKey = scopedThreadKey(THREAD_REF);
+    const other = scopeThreadRef("environment-b" as never, THREAD_ID);
+    const store = useTerminalUiStateStore.getState();
+    store.renameTerminal(THREAD_REF, terminalId, " Scripts ");
+    store.renameTerminal(other, terminalId, "Dev server");
+    await useTerminalUiStateStore.persist.rehydrate();
+    expect(
+      useTerminalUiStateStore.getState().terminalNamesByThreadKey[threadKey]?.[terminalId],
+    ).toBe("Scripts");
+    store.renameTerminal(other, terminalId, "");
+    expect(
+      useTerminalUiStateStore.getState().terminalNamesByThreadKey[scopedThreadKey(other)],
+    ).toBeUndefined();
+    store.removeTerminalUiState(THREAD_REF);
+    expect(useTerminalUiStateStore.getState().terminalNamesByThreadKey[threadKey]).toBeUndefined();
   });
 
   it("resets to default and clears persisted entry when closing the last terminal", () => {

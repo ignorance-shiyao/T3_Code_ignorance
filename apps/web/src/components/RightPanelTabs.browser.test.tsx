@@ -26,7 +26,7 @@ const BROWSER_SURFACE: RightPanelSurface = {
 };
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
-function panel(activeSurface: RightPanelSurface) {
+function panel(activeSurface: RightPanelSurface, overrides: Partial<RightPanelTabsProps> = {}) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
@@ -79,7 +79,7 @@ function panel(activeSurface: RightPanelSurface) {
       </div>
     ),
   };
-  return <RightPanelTabs {...props} />;
+  return <RightPanelTabs {...props} {...overrides} />;
 }
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
@@ -228,4 +228,33 @@ describe("preview file tab context menu", () => {
     const keptItems = showContextMenu.mock.calls[1]?.[0] as Array<{ id: string; label: string }>;
     expect(keptItems.some((item) => item.id === "keep-open")).toBe(false);
   });
+});
+
+it("renames a terminal tab in place and leaves its name intact on Escape", async () => {
+  const terminal: RightPanelSurface = {
+    id: "terminal:one",
+    resourceId: "one",
+    kind: "terminal",
+    terminalIds: ["one"],
+    activeTerminalId: "one",
+  };
+  const names = new Map([["one", "Original terminal"]]);
+  const options = {
+    surfaces: [terminal],
+    terminalLabelsById: names,
+    onRenameTerminal: (id: string, name: string) => names.set(id, name),
+  };
+  await using screen = await render(panel(terminal, options));
+  await page.getByRole("button", { name: "Original terminal", exact: true }).dblClick();
+  const input = page.getByRole("textbox", { name: "Terminal name" });
+  await userEvent.fill(input, "Dev server");
+  await userEvent.keyboard("{Enter}");
+  await screen.rerender(panel(terminal, { ...options, terminalLabelsById: new Map(names) }));
+  const renamedTab = page.getByRole("button", { name: "Dev server", exact: true });
+  await expect.element(renamedTab).toBeVisible();
+  await renamedTab.dblClick();
+  await userEvent.fill(input, "Discard this");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(input).not.toBeInTheDocument();
+  expect(names.get("one")).toBe("Dev server");
 });

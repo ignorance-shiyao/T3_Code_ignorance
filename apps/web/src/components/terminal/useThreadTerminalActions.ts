@@ -97,6 +97,9 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
     const location = input.location ?? defaultLaunchLocation();
     if (!location) return null;
     const terminalId = input.terminalId ?? allocateTerminalId();
+    if (input.terminalId === undefined) {
+      useTerminalUiStateStore.getState().renameTerminal(threadRef, terminalId, "");
+    }
     input.place(terminalId);
     const result = openTerminalCommand({
       environmentId: threadRef.environmentId,
@@ -127,6 +130,9 @@ export function useThreadTerminalActions(threadRef: ScopedThreadRef | null) {
         environmentId,
         input: { threadId, terminalId, deleteHistory: true },
       });
+      if (closeResult._tag === "Success") {
+        useTerminalUiStateStore.getState().renameTerminal(target, terminalId, "");
+      }
       if (
         closeResult._tag === "Failure" &&
         !isAtomCommandInterrupted(closeResult) &&
