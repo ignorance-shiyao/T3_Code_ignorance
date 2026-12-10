@@ -611,7 +611,7 @@ function PoolRow({
 }
 
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
-export function UsageRow({
+function UsageRow({
   label,
   fill,
   tone,
