@@ -596,9 +596,7 @@ export function ThreadDetailsContextBody({
               <div className="flex items-center justify-between gap-2 text-2xs tabular-nums">
                 <span className="text-muted-foreground">{gt`Timing`}</span>
                 <span className="text-foreground/80">
-                  {model.outputTokensPerSecond !== null
-                    ? gt`${{ duration: formatDurationCompact(model.totalActiveMs) }} · ${{ speed: model.outputTokensPerSecond }} tok/s`
-                    : formatDurationCompact(model.totalActiveMs)}
+                  {formatDurationCompact(model.totalActiveMs)}
                 </span>
               </div>
               {model.timingSlices.length > 0 ? (
@@ -650,6 +648,12 @@ export function ThreadDetailsContextBody({
             </>
           ) : null}
 
+          {model.averageOutputTokensPerSecond !== null ? (
+            <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
+              <span>{gt`Average output speed`}</span>
+              <span>{`${model.averageOutputTokensPerSecond} tok/s`}</span>
+            </div>
+          ) : null}
           {hasSessionTotal ? (
             <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
               <span>{gt`Session total`}</span>

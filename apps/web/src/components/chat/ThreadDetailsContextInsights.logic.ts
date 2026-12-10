@@ -50,7 +50,7 @@ export interface ThreadContextInsightsModel {
   readonly tokenSlices: readonly InsightCategorySlice[];
   readonly hasVisibleContent: boolean;
   readonly totalActiveMs: number;
-  readonly outputTokensPerSecond: number | null;
+  readonly averageOutputTokensPerSecond: number | null;
   readonly timingSlices: readonly TimingPhaseSlice[];
   readonly timingRibbon: readonly TimingRibbonBand[];
   readonly currentUsedTokens: number;
@@ -308,11 +308,10 @@ export function buildThreadContextInsights(
   }
   const totalActiveMs = Math.max(totalTurnActiveMs, accountedPhaseMs);
 
-  const generationMs = phaseMs.assistant + phaseMs.reasoning;
   const outputForSpeed = hasTurnBilling ? sumOutput : latestOutput;
-  const outputTokensPerSecond =
-    outputForSpeed > 0 && generationMs >= 500
-      ? Math.round(outputForSpeed / (generationMs / 1000))
+  const averageOutputTokensPerSecond =
+    outputForSpeed > 0 && totalActiveMs >= 500
+      ? Math.round(outputForSpeed / (totalActiveMs / 1000))
       : null;
 
   const timingKeys: TimingPhaseKey[] = ["tools", "reasoning", "assistant", "wait"];
@@ -407,7 +406,7 @@ export function buildThreadContextInsights(
     tokenSlices,
     hasVisibleContent,
     totalActiveMs,
-    outputTokensPerSecond,
+    averageOutputTokensPerSecond,
     timingSlices,
     timingRibbon,
     currentUsedTokens: usage.usedTokens,

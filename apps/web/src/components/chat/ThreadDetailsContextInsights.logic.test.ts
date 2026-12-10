@@ -53,9 +53,10 @@ describe("buildThreadContextInsights", () => {
       { key: "system", tokens: 115_100, sharePercent: 100, estimated: true },
     ]);
     expect(model.trendPoints).toEqual([]);
+    expect(model.averageOutputTokensPerSecond).toBeNull();
   });
 
-  it("ignores multi-step billed totals that exceed maxTokens in context trend", () => {
+  it("averages output over total turn time and excludes over-window billing totals from the context trend", () => {
     const model = buildThreadContextInsights(
       {
         usedTokens: 120_000,
@@ -114,6 +115,21 @@ describe("buildThreadContextInsights", () => {
             completedAt: null,
             updatedAt: "2026-12-04T05:00:00.000Z",
           } as never,
+          {
+            id: "tool",
+            providerTurnId: "turn-1",
+            type: "command_execution",
+            startedAt: "2026-12-04T00:00:01.000Z",
+            completedAt: "2026-12-04T00:00:06.000Z",
+          } as never,
+          {
+            id: "reply",
+            providerTurnId: "turn-1",
+            type: "assistant_message",
+            text: "Done.",
+            startedAt: "2026-12-04T00:00:08.000Z",
+            completedAt: "2026-12-04T00:00:10.000Z",
+          } as never,
         ],
       },
     );
@@ -121,6 +137,7 @@ describe("buildThreadContextInsights", () => {
     expect(model.hasVisibleContent).toBe(true);
     expect(model.trendPoints.every((point) => point.usedTokens <= 1_000_000)).toBe(true);
     expect(model.totalActiveMs).toBe(25_000);
+    expect(model.averageOutputTokensPerSecond).toBe(400);
   });
 
   it("counts file diffs and search results toward tool tokens", () => {
