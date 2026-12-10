@@ -21,6 +21,7 @@ interface WebKitVideo {
 interface ActivePictureInPicture {
   readonly key: string;
   readonly stop: () => void;
+  opened: boolean;
 }
 
 // Owns its stream outside React so the floating window survives panel unmounts.
@@ -36,8 +37,10 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
-export const serverPictureInPictureKey = (threadId: string, tabId: string) =>
-  JSON.stringify([threadId, tabId]);
+export const serverPictureInPictureKey = (
+  ref: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
+  tabId: string,
+) => JSON.stringify([ref.environmentId, ref.threadId, tabId]);
 
 export function supportsServerPictureInPicture(): boolean {
   if (typeof document === "undefined") return false;
@@ -52,7 +55,7 @@ export function supportsServerPictureInPicture(): boolean {
 export function useServerPictureInPictureKey(): string | null {
   return useSyncExternalStore(
     subscribe,
-    () => active?.key ?? null,
+    () => (active?.opened ? active.key : null),
     () => null,
   );
 }
@@ -71,6 +74,8 @@ export async function openServerPictureInPicture(input: {
   readonly tabId: string;
   readonly seed: HTMLCanvasElement | null;
 }): Promise<void> {
+  const key = serverPictureInPictureKey(input, input.tabId);
+  if (active?.key === key) return;
   closeServerPictureInPicture();
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
@@ -137,11 +142,18 @@ export async function openServerPictureInPicture(input: {
     );
   };
 
+  const markOpened = () => {
+    if (active !== current || current.opened) return;
+    current.opened = true;
+    emit();
+  };
   const onPresentationMode = () => {
-    if (video.webkitPresentationMode !== "picture-in-picture") onLeave();
+    if (video.webkitPresentationMode === "picture-in-picture") markOpened();
+    else if (current.opened) onLeave();
   };
   const current: ActivePictureInPicture = {
-    key: serverPictureInPictureKey(input.threadId, input.tabId),
+    key,
+    opened: false,
     stop: () => {
       stopped = true;
       stopWatchingPreview();
@@ -161,7 +173,6 @@ export async function openServerPictureInPicture(input: {
     },
   };
   active = current;
-  emit();
 
   try {
     await video.play();
@@ -173,9 +184,11 @@ export async function openServerPictureInPicture(input: {
     if (document.pictureInPictureEnabled && typeof video.requestPictureInPicture === "function") {
       video.addEventListener("leavepictureinpicture", onLeave);
       await video.requestPictureInPicture();
+      markOpened();
     } else {
       video.addEventListener("webkitpresentationmodechanged", onPresentationMode);
       video.webkitSetPresentationMode?.("picture-in-picture");
+      onPresentationMode();
     }
   } catch (error) {
     if (stopped) return;

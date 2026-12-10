@@ -38,7 +38,6 @@ export interface PreviewMoreMenuActions {
   readonly clearCookies: () => void;
   readonly clearCache: () => void;
   readonly openDevTools?: () => void;
-  readonly toggleNativePictureInPicture?: () => void;
   readonly find?: () => void;
 }
 
@@ -49,7 +48,6 @@ interface Props {
   colorScheme: DesktopPreviewColorScheme;
   deviceToolbarVisible: boolean;
   onToggleDeviceToolbar: () => void;
-  nativePictureInPicture: boolean;
   profileName: string | undefined;
   findShortcutLabel?: string | null;
   move?: { readonly label: string; readonly onMove: () => void };
@@ -84,7 +82,6 @@ export function PreviewMoreMenu({
   colorScheme,
   deviceToolbarVisible,
   onToggleDeviceToolbar,
-  nativePictureInPicture,
   profileName,
   findShortcutLabel,
   move,
@@ -109,13 +106,6 @@ export function PreviewMoreMenu({
         {actions.openDevTools ? (
           <MenuItem onClick={actions.openDevTools} disabled={disabled}>
             <T>Open DevTools</T>
-          </MenuItem>
-        ) : null}
-        {actions.toggleNativePictureInPicture ? (
-          <MenuItem onClick={actions.toggleNativePictureInPicture} disabled={disabled}>
-            {nativePictureInPicture
-              ? gt`Close separate preview window`
-              : gt`Open separate preview window`}
           </MenuItem>
         ) : null}
         {move ? <MenuItem onClick={move.onMove}>{move.label}</MenuItem> : null}

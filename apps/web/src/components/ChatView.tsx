@@ -221,6 +221,12 @@ import {
 } from "../rightPanelStore";
 import { isPreviewSupportedInRuntime, useThreadPreviewState } from "../previewStateStore";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
+import {
+  serverPictureInPictureKey,
+  useServerPictureInPictureKey,
+} from "../browser/serverPictureInPicture";
+import { PreviewPopoutButton } from "./preview/PreviewPopoutButton";
+import { setPreviewPoppedOut } from "./preview/previewPopout";
 import { ThreadPreviewMiniPlayerHost } from "./preview/ThreadPreviewMiniPlayerHost";
 import { useThreadPreviewCanvasSource } from "./preview/threadPreviewMiniPlayerState";
 import {
@@ -1311,6 +1317,12 @@ export default function ChatView(props: ChatViewProps) {
     selectActiveRightPanelSurface(state.byThreadKey, activeThreadRef),
   );
   const activePreviewState = useThreadPreviewState(activeThreadRef);
+  const serverPopoutKey = useServerPictureInPictureKey();
+  const isStreamedPopout = (tabId: string) =>
+    activeThreadRef !== null &&
+    serverPopoutKey === serverPictureInPictureKey(activeThreadRef, tabId);
+  const isPreviewPoppedOut = (tabId: string) =>
+    isStreamedPopout(tabId) || Boolean(activePreviewState.desktopByTabId[tabId]?.pictureInPicture);
   const activePreviewServerEpoch = activePreviewState.serverEpoch;
   const resolvePreviewRuntimeTabId = activeThreadRef
     ? (tabId: string) => previewRuntimeTabId(activeThreadRef, activePreviewServerEpoch, tabId)
@@ -2300,7 +2312,8 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadRef &&
     activePreviewMiniPlayer &&
     previewMiniPlayerVisible &&
-    (activePreviewMiniPlayer.source.kind === "device" || canOperatePreview)
+    (activePreviewMiniPlayer.source.kind === "device" ||
+      (canOperatePreview && !isPreviewPoppedOut(activePreviewMiniPlayer.source.tabId)))
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
@@ -3903,11 +3916,42 @@ export default function ChatView(props: ChatViewProps) {
     keybindings,
     "rightPanel.toggleMaximized",
   );
+  const returnablePreviewTab = embedded
+    ? undefined
+    : Object.keys(activePreviewState.sessions).find(
+        (tabId) =>
+          isPreviewPoppedOut(tabId) &&
+          !(
+            previewPanelOpen &&
+            activeRightPanelSurface?.kind === "preview" &&
+            activeRightPanelSurface.resourceId === tabId
+          ),
+      );
   const panelToggleControls = (
-    <PanelLayoutControls
-      {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
-    />
+    <>
+      {activeThreadRef && returnablePreviewTab ? (
+        <PreviewPopoutButton
+          poppedOut
+          onClick={() =>
+            void setPreviewPoppedOut({
+              threadRef: activeThreadRef,
+              tabId: returnablePreviewTab,
+              runtimeTabId: previewRuntimeTabId(
+                activeThreadRef,
+                activePreviewServerEpoch,
+                returnablePreviewTab,
+              ),
+              streamed: isStreamedPopout(returnablePreviewTab),
+              open: false,
+            })
+          }
+        />
+      ) : null}
+      <PanelLayoutControls
+        {...panelToggleControlProps}
+        showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      />
+    </>
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const panelLayoutControls = (

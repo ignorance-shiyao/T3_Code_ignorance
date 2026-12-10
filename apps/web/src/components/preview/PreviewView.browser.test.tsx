@@ -13,6 +13,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import {
+  closeServerPictureInPicture,
+  openServerPictureInPicture,
+  useServerPictureInPictureKey,
+} from "~/browser/serverPictureInPicture";
 
 import type { PreviewableServer } from "./useDiscoveredLocalServers";
 
@@ -251,6 +256,57 @@ function setup() {
 }
 
 describe("PreviewView", () => {
+  it("offers to pop out and then return the same preview from the toolbar", async () => {
+    setup();
+    await using screen = await render(view());
+    await userEvent.click(screen.getByRole("button", { name: "Pop preview into separate window" }));
+    expect(mocks.openPictureInPicture).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID);
+
+    mocks.pictureInPicture = true;
+    await screen.rerender(view());
+    await expect.element(screen.getByText("Preview is in a separate window")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Return preview" }));
+    expect(mocks.closePictureInPicture).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID);
+
+    mocks.pictureInPicture = false;
+    await screen.rerender(view());
+    await expect
+      .element(screen.getByText("Preview is in a separate window"))
+      .not.toBeInTheDocument();
+  });
+
+  it("keeps the source available while the browser decides whether to open picture-in-picture", async () => {
+    function Status() {
+      return <output>{useServerPictureInPictureKey() ? "Popped out" : "In app"}</output>;
+    }
+
+    const request = Promise.withResolvers<PictureInPictureWindow>();
+    const requested = Promise.withResolvers<void>();
+    using _enabled = vi
+      .spyOn(Document.prototype, "pictureInPictureEnabled", "get")
+      .mockReturnValue(true);
+    using _ready = vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(1);
+    using _play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    using _request = vi
+      .spyOn(HTMLVideoElement.prototype, "requestPictureInPicture")
+      .mockImplementation(() => {
+        requested.resolve();
+        return request.promise;
+      });
+    await using screen = await render(<Status />);
+    const open = openServerPictureInPicture({ ...TEST_THREAD_REF, tabId: "tab-1", seed: null });
+    const rejected = expect(open).rejects.toThrow("Picture-in-picture denied");
+    await requested.promise;
+    try {
+      await expect.element(screen.getByText("In app")).toBeVisible();
+    } finally {
+      request.reject(new Error("Picture-in-picture denied"));
+      await rejected;
+      closeServerPictureInPicture();
+    }
+    await expect.element(screen.getByText("In app")).toBeVisible();
+  });
+
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"

@@ -5,7 +5,7 @@ import {
   Camera,
   ExternalLink,
   MousePointerClick,
-  PictureInPicture2,
+  PanelTop,
 } from "lucide-react";
 import {
   type FormEvent,
@@ -291,7 +291,7 @@ export function PreviewChromeRow({
             }
             label={pictureInPicture ? gt`Close floating preview` : gt`Float preview over chat`}
           >
-            <PictureInPicture2 className={cn(pictureInPicture && "text-primary")} />
+            <PanelTop className={cn(pictureInPicture && "text-primary")} />
           </SharedTooltipTrigger>
         ) : null}
         {trailingActions}

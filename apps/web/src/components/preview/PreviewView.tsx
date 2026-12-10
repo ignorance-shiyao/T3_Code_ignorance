@@ -77,6 +77,13 @@ import { subscribePreviewAction } from "./previewActionBus";
 import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
+import {
+  serverPictureInPictureKey,
+  supportsServerPictureInPicture,
+  useServerPictureInPictureKey,
+} from "~/browser/serverPictureInPicture";
+import { PreviewPopoutButton } from "./PreviewPopoutButton";
+import { setPreviewPoppedOut } from "./previewPopout";
 import { PreviewChromeRow } from "./PreviewChromeRow";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
@@ -263,9 +270,20 @@ export function PreviewView({
   // A desktop page that mounted before its tab went headless leaves its stale state here.
   const desktopOverlay =
     tabId && !isServerTab ? (previewState.desktopByTabId[tabId] ?? null) : null;
+  const serverPopoutKey = useServerPictureInPictureKey();
+  const poppedOut =
+    tabId !== null &&
+    (isServerTab
+      ? serverPopoutKey === serverPictureInPictureKey(threadRef, tabId)
+      : Boolean(desktopOverlay?.pictureInPicture));
   const layoutZoomFactor = useBrowserLayoutZoomFactor(desktopOverlay?.zoomFactor ?? 1);
   const navStatus = previewNavStatus(snapshot, desktopOverlay);
   const url = navStatus._tag === "Idle" ? "" : navStatus.url;
+  const pdfUrl =
+    navStatus._tag === "Success" ? previewPdfAssetUrl(url, environmentHttpBaseUrl) : null;
+  const canPopOut = isServerTab
+    ? pdfUrl === null && supportsServerPictureInPicture()
+    : Boolean(previewBridge);
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const canGoBack = desktopOverlay?.canGoBack ?? snapshot?.canGoBack ?? false;
   const canGoForward = desktopOverlay?.canGoForward ?? snapshot?.canGoForward ?? false;
@@ -405,6 +423,7 @@ export function PreviewView({
   };
 
   const canFindInPage =
+    !poppedOut &&
     previewBridge !== null &&
     runtimeTabId !== null &&
     desktopOverlay !== null &&
@@ -547,7 +566,6 @@ export function PreviewView({
         ...(nativeServerTab && previewBridge
           ? {
               openDevTools: desktopCall(previewBridge.openDevTools),
-              toggleNativePictureInPicture: () => handleNativePictureInPicture(),
               ...(canFindInPage ? { find: handleFind } : {}),
             }
           : {}),
@@ -571,22 +589,19 @@ export function PreviewView({
               ?.clearCache(threadRef.environmentId, activeProfileId)
               .catch(() => undefined),
           openDevTools: desktopCall(previewBridge.openDevTools),
-          toggleNativePictureInPicture: () => handleNativePictureInPicture(),
           ...(canFindInPage ? { find: handleFind } : {}),
         }
       : null;
 
-  const handleNativePictureInPicture = () => {
-    if (!previewBridge || !runtimeTabId) return;
-    const operation = desktopOverlay?.pictureInPicture
-      ? previewBridge.pictureInPicture.close
-      : previewBridge.pictureInPicture.open;
-    void operation(runtimeTabId).catch((error) => {
-      toastManager.add({
-        type: "error",
-        title: gt`Unable to update popped-out preview`,
-        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-      });
+  const handlePopout = () => {
+    if (!tabId || !runtimeTabId) return;
+    void setPreviewPoppedOut({
+      threadRef,
+      tabId,
+      runtimeTabId,
+      streamed: isServerTab,
+      open: !poppedOut,
+      seed: serverSurfaceRef.current?.canvas() ?? null,
     });
   };
 
@@ -1000,14 +1015,14 @@ export function PreviewView({
         captureDisabled={!desktopOverlay || isUnreachable}
         recording={recordingRuntimeTabId !== null}
         onPictureInPicture={
-          tabId && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
+          tabId && !poppedOut && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
         }
         pictureInPictureDisabled={
           isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
         }
         onPickElement={previewBridge && tabId && !isServerTab ? handlePickElement : undefined}
         pickActive={pickActive}
-        pickDisabled={!tabId || isUnreachable}
+        pickDisabled={!tabId || isUnreachable || poppedOut}
         pickDisabledReason={
           isUnreachable
             ? gt`Page didn't load. Pick is unavailable until the page renders`
@@ -1024,140 +1039,160 @@ export function PreviewView({
           ) : null
         }
         trailingActions={
-          moreMenuActions ? (
-            <PreviewMoreMenu
-              enabled={
-                runtimeTabId !== null &&
-                (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
-              }
-              actions={moreMenuActions}
-              {...(moveTarget
-                ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
-                : {})}
-              profileName={activeProfileName}
-              findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
-                context: { previewFocus: true },
-              })}
-              zoomFactor={
-                serverOwnsRendering ? serverZoomFactor : (desktopOverlay?.zoomFactor ?? 1)
-              }
-              colorScheme={
-                serverOwnsRendering
-                  ? (snapshot?.colorScheme ?? "system")
-                  : (desktopOverlay?.colorScheme ?? "system")
-              }
-              deviceToolbarVisible={viewport._tag !== "fill"}
-              onToggleDeviceToolbar={handleToggleDeviceToolbar}
-              nativePictureInPicture={desktopOverlay?.pictureInPicture ?? false}
-            />
-          ) : null
+          <>
+            {tabId && (canPopOut || poppedOut) ? (
+              <PreviewPopoutButton
+                poppedOut={poppedOut}
+                disabled={
+                  !poppedOut &&
+                  (showEmptyState ||
+                    isUnreachable ||
+                    (!isServerTab && !desktopOverlay?.hasWebContents))
+                }
+                onClick={handlePopout}
+              />
+            ) : null}
+            {moreMenuActions ? (
+              <PreviewMoreMenu
+                enabled={
+                  runtimeTabId !== null &&
+                  (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
+                }
+                actions={moreMenuActions}
+                {...(moveTarget
+                  ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
+                  : {})}
+                profileName={activeProfileName}
+                findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
+                  context: { previewFocus: true },
+                })}
+                zoomFactor={
+                  serverOwnsRendering ? serverZoomFactor : (desktopOverlay?.zoomFactor ?? 1)
+                }
+                colorScheme={
+                  serverOwnsRendering
+                    ? (snapshot?.colorScheme ?? "system")
+                    : (desktopOverlay?.colorScheme ?? "system")
+                }
+                deviceToolbarVisible={viewport._tag !== "fill"}
+                onToggleDeviceToolbar={handleToggleDeviceToolbar}
+              />
+            ) : null}
+          </>
         }
       />
 
       <div ref={serverBodyRef} className="relative min-h-0 flex-1 overflow-hidden">
-        {runtimeTabId && snapshot && isServerTab ? (
+        {poppedOut ? (
+          <div
+            role="status"
+            className="grid size-full place-items-center p-4 text-center text-sm text-muted-foreground"
+          >
+            {gt`Preview is in a separate window`}
+          </div>
+        ) : (
           <>
-            {viewport._tag !== "fill" && !showEmptyState && !isUnreachable ? (
-              <div className="absolute inset-x-0 top-0 z-10">
-                <BrowserDeviceToolbar
-                  setting={viewport}
-                  width={serverToolbarWidth}
-                  aspectRatio={serverLockedAspectRatio}
-                  onAspectRatioChange={setServerAspectRatio}
-                  onChange={(setting) =>
-                    commitBrowserViewportChange(
-                      { threadRef, tabId: snapshot.tabId, runtimeTabId },
-                      setting,
-                    )
-                  }
+            {runtimeTabId && snapshot && isServerTab ? (
+              <>
+                {viewport._tag !== "fill" && !showEmptyState && !isUnreachable ? (
+                  <div className="absolute inset-x-0 top-0 z-10">
+                    <BrowserDeviceToolbar
+                      setting={viewport}
+                      width={serverToolbarWidth}
+                      aspectRatio={serverLockedAspectRatio}
+                      onAspectRatioChange={setServerAspectRatio}
+                      onChange={(setting) =>
+                        commitBrowserViewportChange(
+                          { threadRef, tabId: snapshot.tabId, runtimeTabId },
+                          setting,
+                        )
+                      }
+                    />
+                  </div>
+                ) : null}
+                <div
+                  ref={serverSurfaceBoxRef}
+                  className={cn(
+                    "absolute inset-x-0 bottom-0",
+                    (showEmptyState || isUnreachable) && "invisible",
+                  )}
+                  style={{ top: viewport._tag !== "fill" ? BROWSER_DEVICE_TOOLBAR_HEIGHT : 0 }}
+                >
+                  <ServerBrowserSurface
+                    key={runtimeTabId}
+                    ref={serverSurfaceRef}
+                    environmentId={threadRef.environmentId}
+                    threadId={threadRef.threadId}
+                    tabId={snapshot.tabId}
+                    pdfUrl={pdfUrl}
+                    visible={visible}
+                    onFirstFrame={() => setServerStreamSettledTabId(runtimeTabId)}
+                    onNoFrames={() => setServerStreamSettledTabId(runtimeTabId)}
+                    onControl={(control) =>
+                      setServerControlledTabId(control?.controller === "you" ? runtimeTabId : null)
+                    }
+                    onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "panel")}
+                    // Stays connected under the empty state so a URL picked there reaches the page.
+                    className="absolute inset-0 h-full w-full"
+                  />
+                </div>
+              </>
+            ) : runtimeTabId && snapshot && !showEmptyState ? (
+              previewBridge ? (
+                <BrowserSurfaceSlot
+                  key={runtimeTabId}
+                  tabId={runtimeTabId}
+                  visible={visible && !isUnreachable}
+                  className="absolute inset-0 h-full w-full"
+                >
+                  {pageOverlays}
+                </BrowserSurfaceSlot>
+              ) : (
+                <div className="flex h-full items-center justify-center p-8 text-center">
+                  <p className="max-w-sm text-sm text-muted-foreground">
+                    <T>This tab is open in the T3 Code desktop app.</T>
+                  </p>
+                </div>
+              )
+            ) : null}
+            {showEmptyState ? (
+              <PreviewEmptyState
+                threadRef={threadRef}
+                environmentId={threadRef.environmentId}
+                configuredUrls={configuredUrls}
+                recentEntries={recentHistoryEntries}
+                onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
+                onOpenUrl={(next) => void handleOpenServerUrl(next)}
+              />
+            ) : null}
+            {snapshot && desktopOverlay ? (
+              <ZoomIndicator zoomFactor={desktopOverlay.zoomFactor} />
+            ) : null}
+            {desktopSlotShown ? null : pageOverlays}
+            {navStatus._tag === "LoadFailed" && navStatus.download ? (
+              <div className="absolute inset-0 z-10 bg-background">
+                <ServerTabFileNotShown
+                  threadRef={threadRef}
+                  tabId={snapshot?.tabId ?? ""}
+                  url={navStatus.url}
+                  download={navStatus.download}
+                />
+              </div>
+            ) : navStatus._tag === "LoadFailed" ? (
+              <div className="absolute inset-0 z-10 bg-background">
+                <PreviewUnreachable
+                  url={navStatus.url}
+                  code={navStatus.code}
+                  description={navStatus.description}
+                  onReload={handleRefresh}
+                  {...(moveTarget === "server"
+                    ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
+                    : {})}
                 />
               </div>
             ) : null}
-            <div
-              ref={serverSurfaceBoxRef}
-              className={cn(
-                "absolute inset-x-0 bottom-0",
-                (showEmptyState || isUnreachable) && "invisible",
-              )}
-              style={{ top: viewport._tag !== "fill" ? BROWSER_DEVICE_TOOLBAR_HEIGHT : 0 }}
-            >
-              <ServerBrowserSurface
-                key={runtimeTabId}
-                ref={serverSurfaceRef}
-                environmentId={threadRef.environmentId}
-                threadId={threadRef.threadId}
-                tabId={snapshot.tabId}
-                pdfUrl={
-                  navStatus._tag === "Success"
-                    ? previewPdfAssetUrl(url, environmentHttpBaseUrl)
-                    : null
-                }
-                visible={visible}
-                onFirstFrame={() => setServerStreamSettledTabId(runtimeTabId)}
-                onNoFrames={() => setServerStreamSettledTabId(runtimeTabId)}
-                onControl={(control) =>
-                  setServerControlledTabId(control?.controller === "you" ? runtimeTabId : null)
-                }
-                onPopup={(popupTabId) => showPreviewPopup(threadRef, popupTabId, "panel")}
-                // Stays connected under the empty state so a URL picked there reaches the page.
-                className="absolute inset-0 h-full w-full"
-              />
-            </div>
           </>
-        ) : runtimeTabId && snapshot && !showEmptyState ? (
-          previewBridge ? (
-            <BrowserSurfaceSlot
-              key={runtimeTabId}
-              tabId={runtimeTabId}
-              visible={visible && !isUnreachable}
-              className="absolute inset-0 h-full w-full"
-            >
-              {pageOverlays}
-            </BrowserSurfaceSlot>
-          ) : (
-            <div className="flex h-full items-center justify-center p-8 text-center">
-              <p className="max-w-sm text-sm text-muted-foreground">
-                <T>This tab is open in the T3 Code desktop app.</T>
-              </p>
-            </div>
-          )
-        ) : null}
-        {showEmptyState ? (
-          <PreviewEmptyState
-            threadRef={threadRef}
-            environmentId={threadRef.environmentId}
-            configuredUrls={configuredUrls}
-            recentEntries={recentHistoryEntries}
-            onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
-            onOpenUrl={(next) => void handleOpenServerUrl(next)}
-          />
-        ) : null}
-        {snapshot && desktopOverlay ? (
-          <ZoomIndicator zoomFactor={desktopOverlay.zoomFactor} />
-        ) : null}
-        {desktopSlotShown ? null : pageOverlays}
-        {navStatus._tag === "LoadFailed" && navStatus.download ? (
-          <div className="absolute inset-0 z-10 bg-background">
-            <ServerTabFileNotShown
-              threadRef={threadRef}
-              tabId={snapshot?.tabId ?? ""}
-              url={navStatus.url}
-              download={navStatus.download}
-            />
-          </div>
-        ) : navStatus._tag === "LoadFailed" ? (
-          <div className="absolute inset-0 z-10 bg-background">
-            <PreviewUnreachable
-              url={navStatus.url}
-              code={navStatus.code}
-              description={navStatus.description}
-              onReload={handleRefresh}
-              {...(moveTarget === "server"
-                ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
-                : {})}
-            />
-          </div>
-        ) : null}
+        )}
       </div>
     </div>
   );

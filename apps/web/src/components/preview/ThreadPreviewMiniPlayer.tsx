@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import { useEnvironmentHttpBaseUrl } from "~/state/environments";
-import { PanelRightIcon, PictureInPicture2, XIcon } from "lucide-react";
+import { PanelRightIcon, XIcon } from "lucide-react";
 import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -25,14 +23,11 @@ import type { BrowserViewportResizeDirection } from "~/browser/browserViewportLa
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { type ServerBrowserHandle, ServerBrowserSurface } from "~/browser/ServerBrowserSurface";
 import {
-  closeServerPictureInPicture,
-  openServerPictureInPicture,
   serverPictureInPictureKey,
   supportsServerPictureInPicture,
   useServerPictureInPictureKey,
 } from "~/browser/serverPictureInPicture";
 import { Button } from "~/components/ui/button";
-import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import {
   type PreviewMiniPlayerSize,
@@ -69,6 +64,8 @@ import {
   useHeldSourceSize,
   useStreamedSourceSize,
 } from "./threadPreviewMiniPlayerState";
+import { PreviewPopoutButton } from "./PreviewPopoutButton";
+import { setPreviewPoppedOut } from "./previewPopout";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 interface Props {
@@ -123,7 +120,7 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
     findActiveBrowserRecordingRuntimeTabId(threadRef, tabId) !== null;
   const serverSurfaceRef = useRef<ServerBrowserHandle | null>(null);
   const serverPictureInPicture =
-    useServerPictureInPictureKey() === serverPictureInPictureKey(threadRef.threadId, tabId);
+    useServerPictureInPictureKey() === serverPictureInPictureKey(threadRef, tabId);
   const viewportKey = streamedSourceKey(
     threadRef,
     previewMiniPlayerSourceKey(browserMiniPlayerSource(tabId)),
@@ -132,31 +129,6 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
   const openInPanel = () => {
     usePreviewMiniPlayerStore.getState().close(threadRef);
     useRightPanelStore.getState().openBrowser(threadRef, tabId);
-  };
-
-  const toggleNativePictureInPicture = async () => {
-    try {
-      if (serverTab) {
-        if (serverPictureInPicture) closeServerPictureInPicture();
-        else
-          await openServerPictureInPicture({
-            ...threadRef,
-            tabId,
-            seed: serverSurfaceRef.current?.canvas() ?? null,
-          });
-      } else if (previewBridge) {
-        const operation = desktopOverlay?.pictureInPicture
-          ? previewBridge.pictureInPicture.close
-          : previewBridge.pictureInPicture.open;
-        await operation(runtimeTabId);
-      }
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: serverTab ? gt`Unable to pop out preview` : gt`Unable to update popped-out preview`,
-        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-      });
-    }
   };
 
   if (!snapshot) return null;
@@ -169,8 +141,8 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
   // The separate window takes over; closing it clears poppedOut and brings this back.
   if (poppedOut) return null;
   const canPopOut = serverTab
-    ? poppedOut || (pdfUrl === null && supportsServerPictureInPicture())
-    : true;
+    ? pdfUrl === null && supportsServerPictureInPicture()
+    : Boolean(previewBridge);
 
   return (
     <MiniPlayerShell
@@ -182,23 +154,19 @@ function BrowserMiniPlayer({ threadRef, tabId, miniPlayer }: Props & { readonly 
       onOpenInPanel={openInPanel}
       pinnedAction={
         canPopOut ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                variant={poppedOut ? "secondary" : "ghost"}
-                size="icon-xs"
-                aria-label={
-                  poppedOut ? gt`Close popped-out preview` : gt`Pop preview into separate window`
-                }
-                disabled={!serverTab && !desktopOverlay?.hasWebContents}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={toggleNativePictureInPicture}
-              />
+          <PreviewPopoutButton
+            disabled={Boolean(loadFailed) || (!serverTab && !desktopOverlay?.hasWebContents)}
+            onClick={() =>
+              void setPreviewPoppedOut({
+                threadRef,
+                tabId,
+                runtimeTabId,
+                streamed: Boolean(serverTab),
+                open: true,
+                seed: serverSurfaceRef.current?.canvas() ?? null,
+              })
             }
-            label={poppedOut ? gt`Close separate window` : gt`Pop into separate window`}
-          >
-            <PictureInPicture2 />
-          </SharedTooltipTrigger>
+          />
         ) : null
       }
     >
