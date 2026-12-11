@@ -11,7 +11,13 @@ import "~/index.css";
 
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import {
+  getLocalStorageItem,
+  removeLocalStorageItem,
+  setLocalStorageItem,
+} from "../../hooks/useLocalStorage";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema } from "./modelPickerTiles";
 import { cn } from "~/lib/utils";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -59,6 +65,7 @@ function Picker({
               [
                 { slug: "original", name: "Original model" },
                 { slug: "target", name: "Target model" },
+                { slug: "older", name: "Older model", isLegacy: true },
               ],
             ],
             [claudeId, [{ slug: "sonnet", name: "Claude Sonnet" }]],
@@ -136,3 +143,25 @@ it.each([390, 1280])(
     await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
   },
 );
+
+it("shows older models directly in the docked provider list", async () => {
+  const previousView = getLocalStorageItem(MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema);
+  using _preference = {
+    [Symbol.dispose]() {
+      if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
+      else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);
+    },
+  };
+  await using screen = await render(<Picker docked />);
+  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "List view" }).click();
+  await page.getByRole("button", { name: "Codex fixture" }).click();
+  await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
+  await expect
+    .element(page.getByRole("option", { name: /Show more|Show less/ }))
+    .not.toBeInTheDocument();
+  await page.getByRole("option", { name: /Older model/ }).click();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("older");
+});

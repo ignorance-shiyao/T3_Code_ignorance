@@ -781,10 +781,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const [pickerView] = useLocalStorage(MODEL_PICKER_VIEW_KEY, "grid", ModelPickerViewSchema);
   const tiled = props.docked && pickerView === "grid";
-  // Cards have room for every model, so the grid never folds older ones behind "Show more".
   const legacySection = (() => {
     if (
-      tiled ||
+      props.docked ||
       isSearching ||
       selectedInstanceId === "favorites" ||
       selectedInstanceId === "all"
