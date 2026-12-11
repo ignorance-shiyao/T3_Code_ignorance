@@ -1,7 +1,7 @@
 From 96a854d4ade7c074ede8866cb8c37f655a22a066 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:54:51 +0800
-Subject: [PATCH 14/30] feat(web): sidebar footer brings back the update button
+Subject: [PATCH 14/32] feat(web): sidebar footer brings back the update button
 
 The custom bundle removed it to make room; with utility links folded into settings the footer has space again. Settings, quota and update spread evenly across the row.
 ---

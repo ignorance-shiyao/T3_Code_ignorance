@@ -1,0 +1,83 @@
+From 6d4bb6a012fa6d9775a2fa3ccbaae4ac7fbdadc7 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Fri, 11 Dec 2026 10:19:17 +0800
+Subject: [PATCH 31/32] fix(web): show older models directly in docked model
+ picker list
+
+The docked model picker has a fixed scrollable height, so folding legacy models behind Show more adds an unnecessary click in list view.
+---
+ .../components/chat/ModelPickerContent.tsx    |  3 +-
+ ...erModelPicker.composition.browser.test.tsx | 29 +++++++++++++++++++
+ 2 files changed, 30 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ModelPickerContent.tsx b/apps/web/src/components/chat/ModelPickerContent.tsx
+index c5715972da..ced03f2e3a 100644
+--- a/apps/web/src/components/chat/ModelPickerContent.tsx
++++ b/apps/web/src/components/chat/ModelPickerContent.tsx
+@@ -781,10 +781,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
+ 
+   const [pickerView] = useLocalStorage(MODEL_PICKER_VIEW_KEY, "grid", ModelPickerViewSchema);
+   const tiled = props.docked && pickerView === "grid";
+-  // Cards have room for every model, so the grid never folds older ones behind "Show more".
+   const legacySection = (() => {
+     if (
+-      tiled ||
++      props.docked ||
+       isSearching ||
+       selectedInstanceId === "favorites" ||
+       selectedInstanceId === "all"
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+index e74af0cc4a..2253a4e1a4 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+@@ -11,7 +11,13 @@ import "~/index.css";
+ 
+ import { act, render } from "../../../test/render";
+ import { deriveProviderInstanceEntries } from "../../providerInstances";
++import {
++  getLocalStorageItem,
++  removeLocalStorageItem,
++  setLocalStorageItem,
++} from "../../hooks/useLocalStorage";
+ import { ProviderModelPicker } from "./ProviderModelPicker";
++import { MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema } from "./modelPickerTiles";
+ import { cn } from "~/lib/utils";
+ 
+ const instanceId = ProviderInstanceId.make("codex");
+@@ -59,6 +65,7 @@ function Picker({
+               [
+                 { slug: "original", name: "Original model" },
+                 { slug: "target", name: "Target model" },
++                { slug: "older", name: "Older model", isLegacy: true },
+               ],
+             ],
+             [claudeId, [{ slug: "sonnet", name: "Claude Sonnet" }]],
+@@ -136,3 +143,25 @@ it.each([390, 1280])(
+     await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+   },
+ );
++
++it("shows older models directly in the docked provider list", async () => {
++  const previousView = getLocalStorageItem(MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema);
++  using _preference = {
++    [Symbol.dispose]() {
++      if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
++      else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);
++    },
++  };
++  await using screen = await render(<Picker docked />);
++  await page.getByRole("button", { name: "Choose model" }).click();
++  await page.getByRole("button", { name: "List view" }).click();
++  await page.getByRole("button", { name: "Codex fixture" }).click();
++  await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
++  await expect
++    .element(page.getByRole("option", { name: /Show more|Show less/ }))
++    .not.toBeInTheDocument();
++  await page.getByRole("option", { name: /Older model/ }).click();
++  await expect
++    .element(screen.getByRole("status", { name: "Selected model" }))
++    .toHaveTextContent("older");
++});
+-- 
+2.56.1
+

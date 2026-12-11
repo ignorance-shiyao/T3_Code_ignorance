@@ -1,7 +1,7 @@
 From f860e79ea7640f9ed6557427d78415256e775609 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:09 +0800
-Subject: [PATCH 29/30] chore(web): keep private frontend helpers unexported
+Subject: [PATCH 29/32] chore(web): keep private frontend helpers unexported
 
 Satisfy the unused-export check for helpers used only inside their own modules.
 ---

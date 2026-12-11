@@ -1,7 +1,7 @@
 From a65273a109ff18b09f99d999efb42be3b3b6a9ca Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:48:17 +0800
-Subject: [PATCH 12/30] feat(web): sidebar filter for threads waiting on the
+Subject: [PATCH 12/32] feat(web): sidebar filter for threads waiting on the
  user
 
 Threads needing approval or input were mixed into the full list. A count button next to search shows how many wait on you and toggles a list of only those; it hides and the filter drops once none remain.

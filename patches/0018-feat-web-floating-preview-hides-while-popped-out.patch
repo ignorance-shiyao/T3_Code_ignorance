@@ -1,7 +1,7 @@
 From e83b1bc19959d9449ac7a03e89e2ab9f2a055d3a Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 21:06:32 +0800
-Subject: [PATCH 18/30] feat(web): floating preview hides while popped out
+Subject: [PATCH 18/32] feat(web): floating preview hides while popped out
 
 Popping the preview into a separate window left the in-app floating
 copy on screen. The floating preview now steps aside while the separate

@@ -1,7 +1,7 @@
 From f6906ff507fef3dd8c86772cec42e91fe755f15b Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:05 +0800
-Subject: [PATCH 22/30] fix(web): close image previews before their thread
+Subject: [PATCH 22/32] fix(web): close image previews before their thread
 
 Handle the close shortcut inside the image dialog and protect in-progress annotations.
 ---

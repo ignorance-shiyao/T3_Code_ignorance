@@ -1,7 +1,7 @@
 From 4cddb6b88a0aec7a6047df23902e7e217dde3855 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:59:18 +0800
-Subject: [PATCH 15/30] fix(web): quota pill stays centred in the sidebar
+Subject: [PATCH 15/32] fix(web): quota pill stays centred in the sidebar
  footer
 
 The update control grows to fill free space in some states, which pushed the quota pill off centre. Settings and the update control now sit in equal-width side cells. Also drops Button restyle classes and an unused import that lint flagged.

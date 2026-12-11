@@ -1,7 +1,7 @@
 From dc21a05447cd5a92913440e6a9d3e1a3c78da375 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:43:33 +0800
-Subject: [PATCH 11/30] feat(web): approval and input status icons nudge to
+Subject: [PATCH 11/32] feat(web): approval and input status icons nudge to
  draw attention
 
 Threads waiting on the user looked as static as finished ones. Their icon now pops and dims on a 2.4s loop, and stays still under reduced motion.
