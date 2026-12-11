@@ -310,8 +310,8 @@ export function buildThreadContextInsights(
 
   const outputForSpeed = hasTurnBilling ? sumOutput : latestOutput;
   const averageOutputTokensPerSecond =
-    outputForSpeed > 0 && totalActiveMs >= 500
-      ? Math.round(outputForSpeed / (totalActiveMs / 1000))
+    outputForSpeed > 0 && accountedPhaseMs >= 500
+      ? Math.round(outputForSpeed / (accountedPhaseMs / 1000))
       : null;
 
   const timingKeys: TimingPhaseKey[] = ["tools", "reasoning", "assistant", "wait"];

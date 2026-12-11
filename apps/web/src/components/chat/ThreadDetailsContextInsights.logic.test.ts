@@ -56,7 +56,7 @@ describe("buildThreadContextInsights", () => {
     expect(model.averageOutputTokensPerSecond).toBeNull();
   });
 
-  it("averages output over total turn time and excludes over-window billing totals from the context trend", () => {
+  it("excludes waiting from average output speed and over-window billing totals from the context trend", () => {
     const model = buildThreadContextInsights(
       {
         usedTokens: 120_000,
@@ -123,6 +123,14 @@ describe("buildThreadContextInsights", () => {
             completedAt: "2026-12-04T00:00:06.000Z",
           } as never,
           {
+            id: "reasoning",
+            providerTurnId: "turn-1",
+            type: "reasoning",
+            text: "Thinking.",
+            startedAt: "2026-12-04T00:00:06.000Z",
+            completedAt: "2026-12-04T00:00:07.000Z",
+          } as never,
+          {
             id: "reply",
             providerTurnId: "turn-1",
             type: "assistant_message",
@@ -137,7 +145,7 @@ describe("buildThreadContextInsights", () => {
     expect(model.hasVisibleContent).toBe(true);
     expect(model.trendPoints.every((point) => point.usedTokens <= 1_000_000)).toBe(true);
     expect(model.totalActiveMs).toBe(25_000);
-    expect(model.averageOutputTokensPerSecond).toBe(400);
+    expect(model.averageOutputTokensPerSecond).toBe(1_250);
   });
 
   it("counts file diffs and search results toward tool tokens", () => {
