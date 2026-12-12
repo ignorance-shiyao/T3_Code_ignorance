@@ -141,6 +141,17 @@ function DualAreaChart({
 
         <div
           className={`relative min-w-0 flex-1 ${heightClass}`}
+          onMouseMove={(event) => {
+            if (points.length === 0) return;
+            if (points.length === 1) {
+              setHoveredIndex(0);
+              return;
+            }
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+            setHoveredIndex(Math.round(ratio * (points.length - 1)));
+          }}
           onMouseLeave={() => setHoveredIndex(null)}
         >
           <svg
@@ -203,19 +214,6 @@ function DualAreaChart({
               style={{ left: `${hoverXPercent}%` }}
             />
           ) : null}
-
-          {/* Invisible interactive columns for smooth hover */}
-          {points.length > 0 ? (
-            <div className="absolute inset-0 flex">
-              {points.map((pt, index) => (
-                <div
-                  key={pt.key}
-                  className="h-full flex-1"
-                  onMouseEnter={() => setHoveredIndex(index)}
-                />
-              ))}
-            </div>
-          ) : null}
         </div>
       </div>
 
@@ -226,8 +224,10 @@ function DualAreaChart({
           className="flex justify-between pl-16 text-3xs text-muted-foreground tabular-nums"
         >
           <span>{points[0]?.label ?? ""}</span>
-          <span>{points[Math.floor(points.length / 2)]?.label ?? ""}</span>
-          <span>{points[points.length - 1]?.label ?? ""}</span>
+          {points.length >= 3 ? (
+            <span>{points[Math.floor(points.length / 2)]?.label ?? ""}</span>
+          ) : null}
+          {points.length >= 2 ? <span>{points[points.length - 1]?.label ?? ""}</span> : null}
         </div>
       ) : null}
     </div>
@@ -395,6 +395,18 @@ function heatmapLevelColor(value: number, maxVal: number, dimmed = false): strin
   return "color-mix(in oklab, #1e3a8a 94%, var(--background))";
 }
 
+export function computeTrailingStreak(values: readonly number[]): number {
+  let streak = 0;
+  for (let i = values.length - 1; i >= 0; i -= 1) {
+    if ((values[i] ?? 0) > 0) {
+      streak += 1;
+    } else if (i < values.length - 1) {
+      break;
+    }
+  }
+  return streak;
+}
+
 function computeActivityStats(cells: readonly HeatmapCell[]) {
   let peakCell: HeatmapCell | null = null;
   let activeCount = 0;
@@ -410,11 +422,7 @@ function computeActivityStats(cells: readonly HeatmapCell[]) {
       currentRun = 0;
     }
   }
-  let trailingStreak = 0;
-  for (let i = cells.length - 1; i >= 0; i -= 1) {
-    if ((cells[i]?.value ?? 0) > 0) trailingStreak += 1;
-    else break;
-  }
+  const trailingStreak = computeTrailingStreak(cells.map((cell) => cell.value));
   return { peakCell, activeCount, longestStreak, trailingStreak };
 }
 
@@ -461,21 +469,6 @@ function buildCalendarWeeks(cells: readonly HeatmapCell[]): readonly CalendarWee
   return weeks;
 }
 
-const USAGE_ZH = {
-  activityHeatmap: "调用活跃热力图",
-  less: "少",
-  more: "多",
-  peakDay: "单日峰值",
-  longestStreak: "最长连续天数",
-  currentStreak: "当前连续天数",
-  mon: "周一",
-  wed: "周三",
-  fri: "周五",
-  sun: "周日",
-  modelEfficiency: "模型效率",
-  cacheHitAndCost: "缓存命中率 · 百万 Token 成本",
-} as const;
-
 export function UsageActivityHeatmap({
   days,
   daily,
@@ -491,7 +484,6 @@ export function UsageActivityHeatmap({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const isZh = locale.toLowerCase().startsWith("zh");
 
   const byPeriod = new Map<string, DailyTotals>(daily.map((entry) => [entry.day, entry]));
 
@@ -517,23 +509,25 @@ export function UsageActivityHeatmap({
   const weeks = buildCalendarWeeks(cells);
   const stats = computeActivityStats(activeCells.length > 0 ? activeCells : cells);
   const weekdayLabels = [
-    { id: "mon", label: isZh ? USAGE_ZH.mon : gt`Mon` },
+    { id: "mon", label: gt`Mon` },
     { id: "tue", label: "" },
-    { id: "wed", label: isZh ? USAGE_ZH.wed : gt`Wed` },
+    { id: "wed", label: gt`Wed` },
     { id: "thu", label: "" },
-    { id: "fri", label: isZh ? USAGE_ZH.fri : gt`Fri` },
+    { id: "fri", label: gt`Fri` },
     { id: "sat", label: "" },
-    { id: "sun", label: isZh ? USAGE_ZH.sun : gt`Sun` },
+    { id: "sun", label: gt`Sun` },
   ];
 
   return (
     <div className="flex min-w-0 flex-col justify-between gap-3">
       <div className="flex min-h-4 flex-wrap items-center justify-between gap-2">
         <h2 className="text-xs font-medium text-muted-foreground">
-          {isZh ? USAGE_ZH.activityHeatmap : <T>Activity heatmap</T>}
+          <T>Activity heatmap</T>
         </h2>
         <span className="flex items-center gap-1 text-3xs text-muted-foreground">
-          <span>{isZh ? USAGE_ZH.less : <T>Less</T>}</span>
+          <span>
+            <T>Less</T>
+          </span>
           {[0, 0.15, 0.35, 0.65, 1].map((level) => (
             <span
               key={level}
@@ -542,7 +536,9 @@ export function UsageActivityHeatmap({
               style={{ backgroundColor: heatmapLevelColor(level, 1) }}
             />
           ))}
-          <span>{isZh ? USAGE_ZH.more : <T>More</T>}</span>
+          <span>
+            <T>More</T>
+          </span>
         </span>
       </div>
 
@@ -556,25 +552,19 @@ export function UsageActivityHeatmap({
                 : formatTokens(stats.peakCell.totalTokens)
               : "-"}
           </span>
-          <span className="text-3xs text-muted-foreground">
-            {isZh ? USAGE_ZH.peakDay : gt`Peak day`}
-          </span>
+          <span className="text-3xs text-muted-foreground">{gt`Peak day`}</span>
         </div>
         <div className="flex flex-col gap-0.5 px-2">
           <span className="text-xs font-semibold text-foreground tabular-nums">
             {formatCount(stats.longestStreak, locale)}
           </span>
-          <span className="text-3xs text-muted-foreground">
-            {isZh ? USAGE_ZH.longestStreak : gt`Longest streak`}
-          </span>
+          <span className="text-3xs text-muted-foreground">{gt`Longest streak`}</span>
         </div>
         <div className="flex flex-col gap-0.5 px-2">
           <span className="text-xs font-semibold text-foreground tabular-nums">
             {formatCount(stats.trailingStreak, locale)}
           </span>
-          <span className="text-3xs text-muted-foreground">
-            {isZh ? USAGE_ZH.currentStreak : gt`Current streak`}
-          </span>
+          <span className="text-3xs text-muted-foreground">{gt`Current streak`}</span>
         </div>
       </div>
 
@@ -651,8 +641,10 @@ export function UsageActivityHeatmap({
               className="flex justify-between pl-8 text-3xs text-muted-foreground tabular-nums"
             >
               <span>{cells[0]?.label ?? ""}</span>
-              <span>{cells[Math.floor(cells.length / 2)]?.label ?? ""}</span>
-              <span>{cells[cells.length - 1]?.label ?? ""}</span>
+              {cells.length >= 3 ? (
+                <span>{cells[Math.floor(cells.length / 2)]?.label ?? ""}</span>
+              ) : null}
+              {cells.length >= 2 ? <span>{cells[cells.length - 1]?.label ?? ""}</span> : null}
             </div>
           ) : null}
         </div>
@@ -669,7 +661,6 @@ export function UsageModelEfficiencyCard({
   readonly compact?: boolean;
 }) {
   const locale = useLocale();
-  const isZh = locale.toLowerCase().startsWith("zh");
   const rows = models
     .map((model) => ({
       key: `${model.provider}:${model.model}`,
@@ -686,10 +677,10 @@ export function UsageModelEfficiencyCard({
     <section className="flex h-full flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-medium text-muted-foreground">
-          {isZh ? USAGE_ZH.modelEfficiency : <T>Model efficiency</T>}
+          <T>Model efficiency</T>
         </h2>
         <span className="text-3xs text-muted-foreground">
-          {isZh ? USAGE_ZH.cacheHitAndCost : <T>Cache hit rate · Cost / 1M</T>}
+          <T>Cache hit rate · Cost / 1M</T>
         </span>
       </div>
       <div className={compact ? "flex flex-col gap-2" : "grid gap-3 md:grid-cols-2"}>

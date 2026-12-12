@@ -40,8 +40,42 @@ export function formatLocalIsoDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function makeCustomUsageWindow(sinceDay: string, untilDay: string): UsageSummaryInput {
-  const [start, end] = sinceDay <= untilDay ? [sinceDay, untilDay] : [untilDay, sinceDay];
+const HOUR_MS = 60 * 60 * 1000;
+
+export function makeTodayHourlyUsageWindow(now = new Date()): UsageSummaryInput {
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const sinceTimeMs = dayStart.getTime();
+  const untilTimeMs = sinceTimeMs + 24 * HOUR_MS;
+  const today = UsageDay.make(formatLocalIsoDate(dayStart));
+  return {
+    sinceDay: today,
+    untilDay: today,
+    timeZone: getLocalTimeZone(),
+    resolution: "hour",
+    sinceTime: new Date(sinceTimeMs).toISOString(),
+    untilTime: new Date(untilTimeMs).toISOString(),
+  };
+}
+
+const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDay(value: string | undefined): value is string {
+  if (!value || !ISO_DAY_PATTERN.test(value)) return false;
+  const [y, m, d] = value.split("-").map((v) => Number.parseInt(v, 10));
+  if (y === undefined || m === undefined || d === undefined) return false;
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+export function makeCustomUsageWindow(
+  sinceDay: string,
+  untilDay: string,
+  now = new Date(),
+): UsageSummaryInput {
+  const fallbackDay = formatLocalIsoDate(now);
+  const safeSince = isValidIsoDay(sinceDay) ? sinceDay : fallbackDay;
+  const safeUntil = isValidIsoDay(untilDay) ? untilDay : fallbackDay;
+  const [start, end] = safeSince <= safeUntil ? [safeSince, safeUntil] : [safeUntil, safeSince];
   return {
     sinceDay: UsageDay.make(start),
     untilDay: UsageDay.make(end),

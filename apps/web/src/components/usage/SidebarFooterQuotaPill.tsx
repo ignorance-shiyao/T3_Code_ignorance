@@ -13,7 +13,7 @@ import {
   makeWindow,
 } from "@t3tools/shared/usageFormat";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-import { useLocale } from "gt-react";
+import { part, plural, useGT, useLocale } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -26,6 +26,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { limitHealthColor } from "./UsageLimits";
 import { AntigravityIcon, ClaudeAI, OpenAI } from "../Icons";
 import { QuotaResetCelebration, type QuotaResetEvent } from "./QuotaResetCelebration";
+import { computeTrailingStreak } from "./UsageAnalyticsCharts";
+import { makeTodayHourlyUsageWindow } from "./UsageCustomDateRangePopover";
 import {
   formatCompactLimitLabel,
   groupCompactLimitWindows,
@@ -41,30 +43,6 @@ import {
   providersWithUsage,
   rankProvidersByMetric,
 } from "./usageProviders";
-
-const QUOTA_ZH = {
-  panelCaption: "用量与额度",
-  updatedPrefix: "更新于",
-  refreshBtn: "刷新",
-  openUsageBtn: "详细面板",
-  usage24h: "24h 用量",
-  cacheSavings: "缓存节省",
-  agentQuota: "Agent 余量",
-  daily7d: "近 7 天费用趋势",
-  totalPrefix: "合计",
-  heatmap: "调用活跃热力图（近半年）",
-  peakPrefix: "峰值",
-  streakPrefix: "连续",
-  daysUnit: "天",
-  cacheRead: "缓存读",
-  cacheWrite: "缓存写",
-  input: "输入",
-  output: "输出",
-  today: "今",
-  weekdays: ["日", "一", "二", "三", "四", "五", "六"] as const,
-  triggerAria: "查看 Agent 额度与用量摘要",
-  noData: "暂无数据",
-} as const;
 
 const USAGE_PROVIDER_COLOR: Record<string, string> = {
   claude: "#D97757",
@@ -122,6 +100,7 @@ interface QuotaRowItem {
   readonly color: string;
   readonly remainingPercent: number;
   readonly windows: readonly {
+    readonly key: string;
     readonly label: string;
     readonly remainingPercent: number;
     readonly resetsAt: number | null;
@@ -154,14 +133,16 @@ function useAgentQuotas(now: number): readonly QuotaRowItem[] {
         ? groups.find((g) => (g.groupName ?? "").toLowerCase().includes("gemini"))
         : undefined;
     const flatWindows = geminiGroup
-      ? geminiGroup.items.map(({ item, badge, name }) => ({
+      ? geminiGroup.items.map(({ item, badge, name }, idx) => ({
+          key: `${item.label}:${idx}`,
           label: badge ?? name,
           remainingPercent: item.remainingPercent,
           resetsAt: item.resets[0]?.at ?? null,
         }))
-      : windows.slice(0, 2).map((w) => {
+      : windows.slice(0, 2).map((w, idx) => {
           const parsed = formatCompactLimitLabel(w.label);
           return {
+            key: `${w.label}:${idx}`,
             label: parsed.badge ?? parsed.name,
             remainingPercent: w.remainingPercent,
             resetsAt: w.resets[0]?.at ?? null,
@@ -193,16 +174,17 @@ function SidebarQuotaPopoverBody({
   readonly now: number;
   readonly onOpenUsage: () => void;
 }) {
+  const gt = useGT();
   const locale = useLocale();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
-  const [window24h, setWindow24h] = useState(() => makeWindow(1));
-  const [window182d] = useState(() => makeWindow(182, undefined, "day"));
+  const [todayWindow, setTodayWindow] = useState(() => makeTodayHourlyUsageWindow());
+  const [window182d, setWindow182d] = useState(() => makeWindow(182, undefined, "day"));
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hoveredTip, setHoveredTip] = useState<string | null>(null);
 
-  const { merged, refresh } = useUsage(window24h);
-  const { merged: heatmapMerged } = useUsage(window182d);
+  const { merged, refresh } = useUsage(todayWindow);
+  const { merged: heatmapMerged, refresh: refreshHeatmap } = useUsage(window182d);
 
   const updatedAt = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
@@ -232,23 +214,43 @@ function SidebarQuotaPopoverBody({
     };
   });
 
-  const totalTokens24h =
+  const totalTokensToday =
     merged.uncachedInputTokens +
     merged.cachedInputTokens +
     merged.cacheCreationTokens +
     merged.outputTokens;
   const tokenSegments =
-    totalTokens24h > 0
+    totalTokensToday > 0
       ? [
-          { kind: QUOTA_ZH.cacheRead, color: "#34d399", tokens: merged.cachedInputTokens },
-          { kind: QUOTA_ZH.cacheWrite, color: "#a78bfa", tokens: merged.cacheCreationTokens },
-          { kind: QUOTA_ZH.input, color: "#60a5fa", tokens: merged.uncachedInputTokens },
-          { kind: QUOTA_ZH.output, color: "#fbbf24", tokens: merged.outputTokens },
+          {
+            id: "cacheRead",
+            kind: gt`Cache read`,
+            color: "#34d399",
+            tokens: merged.cachedInputTokens,
+          },
+          {
+            id: "cacheWrite",
+            kind: gt`Cache write`,
+            color: "#a78bfa",
+            tokens: merged.cacheCreationTokens,
+          },
+          {
+            id: "input",
+            kind: gt({ context: "token breakdown input" })`Input`,
+            color: "#60a5fa",
+            tokens: merged.uncachedInputTokens,
+          },
+          {
+            id: "output",
+            kind: gt({ context: "token breakdown output" })`Output`,
+            color: "#fbbf24",
+            tokens: merged.outputTokens,
+          },
         ]
           .filter((seg) => seg.tokens > 0)
           .map((seg) => ({
             ...seg,
-            share: Math.round((seg.tokens / totalTokens24h) * 1000) / 10,
+            share: Math.round((seg.tokens / totalTokensToday) * 1000) / 10,
             value: formatTokens(seg.tokens),
           }))
       : [];
@@ -259,15 +261,9 @@ function SidebarQuotaPopoverBody({
     (max, day) => Math.max(max, dailyByKey.get(day)?.totalTokens ?? 0),
     0,
   );
-  let heatmapStreak = 0;
-  for (let i = heatmapDays.length - 1; i >= 0; i -= 1) {
-    const day = heatmapDays[i]!;
-    if ((dailyByKey.get(day)?.totalTokens ?? 0) > 0) {
-      heatmapStreak += 1;
-    } else if (i < heatmapDays.length - 1) {
-      break;
-    }
-  }
+  const heatmapStreak = computeTrailingStreak(
+    heatmapDays.map((day) => dailyByKey.get(day)?.totalTokens ?? 0),
+  );
   const heatmapPeak = maxDayTokens > 0 ? formatTokens(maxDayTokens) : null;
   const heatmapCells = heatmapDays.map((day) => {
     const entry = dailyByKey.get(day);
@@ -281,13 +277,18 @@ function SidebarQuotaPopoverBody({
     };
   });
 
+  const weekdayFormatter = new Intl.DateTimeFormat(locale, {
+    weekday: "narrow",
+    timeZone: "UTC",
+  });
+  const todayShortLabel = gt({ context: "short label for today in 7-day chart" })`Today`;
   const last7Days = heatmapDays.slice(-7);
   const daily7d = last7Days.map((day, idx) => {
     const entry = dailyByKey.get(day);
     const costUsd = entry?.costUsd ?? 0;
     const isToday = idx === last7Days.length - 1;
     const dt = new Date(`${day}T00:00:00Z`);
-    const wdLabel = isToday ? QUOTA_ZH.today : (QUOTA_ZH.weekdays[dt.getUTCDay()] ?? day.slice(8));
+    const wdLabel = isToday ? todayShortLabel : weekdayFormatter.format(dt);
     return {
       day,
       wdLabel,
@@ -303,8 +304,10 @@ function SidebarQuotaPopoverBody({
   const handleRefresh = () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
-    const nextWindow = makeWindow(1);
-    setWindow24h(nextWindow);
+    const nextToday = makeTodayHourlyUsageWindow();
+    const next182d = makeWindow(182, undefined, "day");
+    setTodayWindow(nextToday);
+    setWindow182d(next182d);
     const limitJobs: Promise<unknown>[] = [];
     for (const [environmentId, presentation] of presentations) {
       if (presentation.connection.phase === "connected" && presentation.serverConfig !== null) {
@@ -317,33 +320,47 @@ function SidebarQuotaPopoverBody({
         );
       }
     }
-    void Promise.allSettled([refresh(nextWindow), ...limitJobs]).finally(() => {
-      setIsRefreshing(false);
-    });
+    void Promise.allSettled([refresh(nextToday), refreshHeatmap(next182d), ...limitJobs]).finally(
+      () => {
+        setIsRefreshing(false);
+      },
+    );
   };
 
   const heatmapColor = (level: number): string | undefined => {
     if (level === 0) return undefined;
-    if (level === 1) return "rgba(59, 130, 246, 0.25)";
-    if (level === 2) return "rgba(59, 130, 246, 0.5)";
-    if (level === 3) return "rgba(37, 99, 235, 0.8)";
-    return "#1d4ed8";
+    if (level === 1) return "color-mix(in oklab, var(--primary) 26%, transparent)";
+    if (level === 2) return "color-mix(in oklab, var(--primary) 48%, transparent)";
+    if (level === 3) return "color-mix(in oklab, var(--primary) 72%, transparent)";
+    return "var(--primary)";
   };
+
+  const peakAndStreakSummary = [
+    heatmapPeak ? gt`Peak ${{ value: heatmapPeak }}` : null,
+    heatmapStreak > 0
+      ? gt`Streak ${plural(
+          { count: heatmapStreak },
+          { one: part`${{ count: heatmapStreak }}d`, other: part`${{ count: heatmapStreak }}d` },
+        )}`
+      : null,
+  ]
+    .filter((entry): entry is string => entry !== null)
+    .join(" · ");
 
   return (
     <div className="w-80 space-y-2.5 p-1 text-foreground">
       <div className="flex items-center justify-between border-b border-border/60 pb-2">
-        <span className="text-xs font-semibold">{QUOTA_ZH.panelCaption}</span>
+        <span className="text-xs font-semibold">{gt`Usage & Quotas`}</span>
         <div className="flex items-center gap-1.5">
           <span className="text-3xs tabular-nums text-muted-foreground">
-            {QUOTA_ZH.updatedPrefix} {updatedAt}
+            {gt`Updated ${{ time: updatedAt }}`}
           </span>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
             onClick={handleRefresh}
-            aria-label={QUOTA_ZH.refreshBtn}
+            aria-label={gt`Refresh`}
           >
             <RefreshIcon size="xs" refreshing={isRefreshing} />
           </Button>
@@ -352,7 +369,7 @@ function SidebarQuotaPopoverBody({
             variant="ghost"
             size="icon-xs"
             onClick={onOpenUsage}
-            aria-label={QUOTA_ZH.openUsageBtn}
+            aria-label={gt`Open usage details`}
           >
             <ExternalLinkIcon className="size-3" />
           </Button>
@@ -362,13 +379,13 @@ function SidebarQuotaPopoverBody({
       <div className="space-y-2 border-b border-border/60 pb-2.5">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <div className="text-3xs text-muted-foreground">{QUOTA_ZH.usage24h}</div>
+            <div className="text-3xs text-muted-foreground">{gt`Today's usage`}</div>
             <div className="text-xs font-semibold tabular-nums">
               {todayTokens} · {todayCost}
             </div>
           </div>
           <div className="text-right">
-            <div className="text-3xs text-muted-foreground">{QUOTA_ZH.cacheSavings}</div>
+            <div className="text-3xs text-muted-foreground">{gt`Cache savings`}</div>
             <div className="flex items-center justify-end gap-1 text-xs font-semibold tabular-nums">
               <span>{cacheSavings}</span>
               {cacheHitRate ? (
@@ -409,7 +426,7 @@ function SidebarQuotaPopoverBody({
             <div className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
               {tokenSegments.map((seg) => (
                 <span
-                  key={seg.kind}
+                  key={seg.id}
                   aria-label={`${seg.kind} ${seg.value} (${seg.share}%)`}
                   style={{ width: `${Math.max(2, seg.share)}%`, backgroundColor: seg.color }}
                 />
@@ -417,7 +434,7 @@ function SidebarQuotaPopoverBody({
             </div>
             <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-3xs text-muted-foreground">
               {tokenSegments.map((seg) => (
-                <span key={seg.kind} className="inline-flex items-center gap-1">
+                <span key={seg.id} className="inline-flex items-center gap-1">
                   <span
                     className="inline-block size-1.5 rounded-full"
                     style={{ backgroundColor: seg.color }}
@@ -431,7 +448,7 @@ function SidebarQuotaPopoverBody({
       </div>
 
       <div className="space-y-1.5 border-b border-border/60 pb-2.5">
-        <div className="text-2xs font-semibold text-muted-foreground">{QUOTA_ZH.agentQuota}</div>
+        <div className="text-2xs font-semibold text-muted-foreground">{gt`Agent quotas`}</div>
         <div className="space-y-1.5">
           {/* Tightest first here; the footer pill keeps its order so it never jumps. */}
           {quotas
@@ -465,7 +482,7 @@ function SidebarQuotaPopoverBody({
                         : null;
                     return (
                       <div
-                        key={w.label}
+                        key={w.key}
                         className={cn(
                           "grid items-center gap-1.5 text-3xs",
                           resetLabel
@@ -509,15 +526,17 @@ function SidebarQuotaPopoverBody({
 
       <div className="space-y-1.5 border-b border-border/60 pb-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-2xs font-semibold text-muted-foreground">{QUOTA_ZH.daily7d}</span>
+          <span className="text-2xs font-semibold text-muted-foreground">
+            {gt`7-day cost trend`}
+          </span>
           {daily7dTotal ? (
             <span className="text-3xs tabular-nums text-muted-foreground">
-              {QUOTA_ZH.totalPrefix} {daily7dTotal}
+              {gt`Total ${{ total: daily7dTotal }}`}
             </span>
           ) : null}
         </div>
         {daily7dMax === 0 ? (
-          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
+          <p className="py-2 text-center text-3xs text-muted-foreground">{gt`No data`}</p>
         ) : (
           <div className="grid grid-cols-7 items-end gap-1.5">
             {daily7d.map((item) => {
@@ -562,18 +581,15 @@ function SidebarQuotaPopoverBody({
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-2xs font-semibold text-muted-foreground">{QUOTA_ZH.heatmap}</span>
+          <span className="text-2xs font-semibold text-muted-foreground">
+            {gt`Activity heatmap (6m)`}
+          </span>
           <span className="truncate text-3xs tabular-nums text-muted-foreground">
-            {hoveredTip ??
-              `${heatmapPeak ? `${QUOTA_ZH.peakPrefix} ${heatmapPeak}` : ""}${
-                heatmapStreak > 0
-                  ? ` · ${QUOTA_ZH.streakPrefix} ${heatmapStreak} ${QUOTA_ZH.daysUnit}`
-                  : ""
-              }`}
+            {hoveredTip ?? peakAndStreakSummary}
           </span>
         </div>
         {maxDayTokens === 0 ? (
-          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
+          <p className="py-2 text-center text-3xs text-muted-foreground">{gt`No data`}</p>
         ) : (
           <div className="grid grid-flow-col grid-rows-7 gap-0.5">
             {heatmapCells.map((cell) => (
@@ -598,9 +614,7 @@ function SidebarQuotaPopoverBody({
  */
 function quotaPercents(quotas: readonly QuotaRowItem[]): ReadonlyMap<string, number> {
   return new Map(
-    quotas.flatMap((q) =>
-      q.windows.map((w) => [`${q.id}:${w.label}`, w.remainingPercent] as const),
-    ),
+    quotas.flatMap((q) => q.windows.map((w) => [`${q.id}:${w.key}`, w.remainingPercent] as const)),
   );
 }
 
@@ -611,7 +625,7 @@ function findQuotaReset(
 ): QuotaResetEvent | null {
   for (const q of quotas) {
     for (const w of q.windows) {
-      const key = `${q.id}:${w.label}`;
+      const key = `${q.id}:${w.key}`;
       const before = previous.get(key);
       if (before !== undefined && w.remainingPercent - before >= 30) {
         return {
@@ -629,6 +643,7 @@ function findQuotaReset(
 }
 
 export function SidebarFooterQuotaPill() {
+  const gt = useGT();
   const navigate = useNavigate();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
@@ -636,7 +651,7 @@ export function SidebarFooterQuotaPill() {
   const [open, setOpen] = useState(false);
   const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
   const quotaSignature = quotas
-    .flatMap((q) => q.windows.map((w) => `${q.id}:${w.label}:${w.remainingPercent}`))
+    .flatMap((q) => q.windows.map((w) => `${q.id}:${w.key}:${w.remainingPercent}`))
     .join("|");
   const [seenSignature, setSeenSignature] = useState(quotaSignature);
   const [seenPercents, setSeenPercents] = useState(() => quotaPercents(quotas));
@@ -659,7 +674,7 @@ export function SidebarFooterQuotaPill() {
           render={
             <button
               type="button"
-              aria-label={QUOTA_ZH.triggerAria}
+              aria-label={gt`View agent quotas and usage summary`}
               className={cn(
                 "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
                 "hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",

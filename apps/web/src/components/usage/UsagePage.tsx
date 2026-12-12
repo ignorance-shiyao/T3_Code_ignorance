@@ -138,14 +138,11 @@ import {
 import {
   UsageCustomDateRangePopover,
   formatLocalIsoDate,
+  isValidIsoDay,
   makeAllTimeUsageWindow,
   makeCustomUsageWindow,
+  makeTodayHourlyUsageWindow,
 } from "./UsageCustomDateRangePopover";
-
-const USAGE_RANGE_ZH = {
-  all: "全部",
-  custom: "自定义",
-} as const;
 
 function isUsageMetric(value: string | null | undefined): value is UsageMetric {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -220,7 +217,6 @@ export function UsagePage() {
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
   const gt = useGT();
   const locale = useLocale();
-  const isZh = locale.toLowerCase().startsWith("zh");
   const m = useMessages();
   const shortcutTitle = (
     option: (typeof METRIC_OPTIONS)[number] | (typeof WINDOW_OPTIONS)[number],
@@ -230,13 +226,26 @@ export function UsagePage() {
     });
     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
   };
-  const [customPopoverOpen, setCustomPopoverOpen] = useState(false);
+  const [customPopoverTarget, setCustomPopoverTarget] = useState<"desktop" | "mobile" | null>(null);
   const [windowSelection, setWindowSelection] = useState(() => {
     const todayIso = formatLocalIsoDate(new Date());
     const defaultCustomSince = makeWindow(30, undefined, "day").sinceDay;
-    const customSinceDay = preferences.customSinceDay ?? defaultCustomSince;
-    const customUntilDay = preferences.customUntilDay ?? todayIso;
+    const customSinceDay = isValidIsoDay(preferences.customSinceDay)
+      ? preferences.customSinceDay
+      : defaultCustomSince;
+    const customUntilDay = isValidIsoDay(preferences.customUntilDay)
+      ? preferences.customUntilDay
+      : todayIso;
     const mode = preferences.windowMode ?? "preset";
+    if (mode === "today") {
+      return {
+        mode: "today" as const,
+        days: preferences.windowDays,
+        customSinceDay,
+        customUntilDay,
+        window: makeTodayHourlyUsageWindow(),
+      };
+    }
     if (mode === "all") {
       return {
         mode: "all" as const,
@@ -294,18 +303,21 @@ export function UsagePage() {
     refresh,
   } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
   const [heatmap180dWindow] = useState(() => makeWindow(180, undefined, "day"));
-  const heatmapQueryWindow = windowDays >= 180 ? window : heatmap180dWindow;
+  const useMainWindowForHeatmap =
+    windowMode === "all" ||
+    (windowMode === "custom" && window.sinceDay < heatmap180dWindow.sinceDay);
+  const heatmapQueryWindow = useMainWindowForHeatmap ? window : heatmap180dWindow;
   const {
     merged: heatmapAnsweredUsage,
     shown: heatmapShown,
     selectedEnvironments: heatmapSelectedEnvironments,
   } = useUsage(heatmapQueryWindow, selectedEnvironmentIds, hiddenProviders);
-  const heatmapMerged =
-    windowDays >= 180
-      ? (shown?.merged ?? answeredUsage)
-      : (heatmapShown?.merged ?? heatmapAnsweredUsage);
-  const heatmapWindow =
-    windowDays >= 180 ? (shown?.window ?? window) : (heatmapShown?.window ?? heatmap180dWindow);
+  const heatmapMerged = useMainWindowForHeatmap
+    ? (shown?.merged ?? answeredUsage)
+    : (heatmapShown?.merged ?? heatmapAnsweredUsage);
+  const heatmapWindow = useMainWindowForHeatmap
+    ? (shown?.window ?? window)
+    : (heatmapShown?.window ?? heatmap180dWindow);
   const heatmapDays = enumerateDays(heatmapWindow.sinceDay, heatmapWindow.untilDay);
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
@@ -314,21 +326,20 @@ export function UsagePage() {
     withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
     shownHourly ? "hour" : "day",
   );
-  const heatmapExtras =
-    windowDays >= 180
-      ? shownHourly
-        ? collectPeriodExtras(
-            withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
-            "day",
-          )
-        : periodExtras
-      : collectPeriodExtras(
-          withoutProviders(
-            heatmapShown?.environments ?? heatmapSelectedEnvironments,
-            hiddenProviders,
-          ),
+  const heatmapExtras = useMainWindowForHeatmap
+    ? shownHourly
+      ? collectPeriodExtras(
+          withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
           "day",
-        );
+        )
+      : periodExtras
+    : collectPeriodExtras(
+        withoutProviders(
+          heatmapShown?.environments ?? heatmapSelectedEnvironments,
+          hiddenProviders,
+        ),
+        "day",
+      );
   const refreshingUsage = isRefreshing && !showingLimits;
   const showingKept = shown !== null && shown.window !== window;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -365,6 +376,14 @@ export function UsagePage() {
       mode: "preset",
       days,
       window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+    }));
+  };
+  const selectTodayWindow = () => {
+    updatePreferences({ windowMode: "today" });
+    setWindowSelection((prev) => ({
+      ...prev,
+      mode: "today",
+      window: makeTodayHourlyUsageWindow(),
     }));
   };
   const selectAllWindow = () => {
@@ -462,11 +481,13 @@ export function UsagePage() {
       return;
     }
     const nextWindow =
-      windowMode === "all"
-        ? makeAllTimeUsageWindow()
-        : windowMode === "custom"
-          ? makeCustomUsageWindow(customSinceDay, customUntilDay)
-          : makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
+      windowMode === "today"
+        ? makeTodayHourlyUsageWindow()
+        : windowMode === "all"
+          ? makeAllTimeUsageWindow()
+          : windowMode === "custom"
+            ? makeCustomUsageWindow(customSinceDay, customUntilDay)
+            : makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
     if (
       nextWindow.sinceDay !== window.sinceDay ||
       nextWindow.untilDay !== window.untilDay ||
@@ -526,22 +547,35 @@ export function UsagePage() {
     );
 
   const windowLabel =
-    shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
-      ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
-  const allRangeLabel = isZh ? USAGE_RANGE_ZH.all : gt`All`;
-  const customRangeLabel = isZh ? USAGE_RANGE_ZH.custom : gt`Custom`;
+    windowMode === "today"
+      ? formatDayShort(shownWindow.sinceDay, locale)
+      : shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
+        ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
+        : shownWindow.sinceDay === shownWindow.untilDay
+          ? formatDayShort(shownWindow.sinceDay, locale)
+          : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+  const todayRangeLabel = gt`Today`;
+  const allRangeLabel = gt`All`;
+  const customRangeLabel = gt`Custom`;
   const activePeriodValue =
-    windowMode === "all" ? "all" : windowMode === "custom" ? "custom" : String(windowDays);
+    windowMode === "today"
+      ? "today"
+      : windowMode === "all"
+        ? "all"
+        : windowMode === "custom"
+          ? "custom"
+          : String(windowDays);
   const windowOptionLabel =
-    windowMode === "all"
-      ? allRangeLabel
-      : windowMode === "custom"
-        ? customRangeLabel
-        : (() => {
-            const found = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
-            return found ? m(found) : undefined;
-          })();
+    windowMode === "today"
+      ? todayRangeLabel
+      : windowMode === "all"
+        ? allRangeLabel
+        : windowMode === "custom"
+          ? customRangeLabel
+          : (() => {
+              const found = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+              return found ? m(found) : undefined;
+            })();
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
@@ -590,17 +624,24 @@ export function UsagePage() {
             onValueChange={(next) => {
               const value = next[0];
               if (!value) return;
+              if (value === "today") {
+                selectTodayWindow();
+                return;
+              }
               if (value === "all") {
                 selectAllWindow();
                 return;
               }
               if (value === "custom") {
-                setCustomPopoverOpen(true);
+                setCustomPopoverTarget("desktop");
                 return;
               }
               selectWindow(Number(value));
             }}
           >
+            <Toggle value="today" title={todayRangeLabel}>
+              {todayRangeLabel}
+            </Toggle>
             {WINDOW_OPTIONS.map((option) => (
               <Toggle key={option.days} value={String(option.days)} title={shortcutTitle(option)}>
                 {m(option.label)}
@@ -610,8 +651,8 @@ export function UsagePage() {
               {allRangeLabel}
             </Toggle>
             <UsageCustomDateRangePopover
-              open={customPopoverOpen}
-              onOpenChange={setCustomPopoverOpen}
+              open={customPopoverTarget === "desktop"}
+              onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "desktop" : null)}
               sinceDay={customSinceDay}
               untilDay={customUntilDay}
               onApply={selectCustomWindow}
@@ -623,7 +664,7 @@ export function UsagePage() {
                       ? `${customSinceDay} - ${customUntilDay}`
                       : customRangeLabel
                   }
-                  onClick={() => setCustomPopoverOpen(true)}
+                  onClick={() => setCustomPopoverTarget("desktop")}
                 >
                   {customRangeLabel}
                 </Toggle>
@@ -659,47 +700,65 @@ export function UsagePage() {
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
-          <Select
-            value={activePeriodValue}
-            onValueChange={(value) => {
-              if (!value) return;
-              if (value === "all") {
-                selectAllWindow();
-                return;
-              }
-              if (value === "custom") {
-                setCustomPopoverOpen(true);
-                return;
-              }
-              selectWindow(Number(value));
-            }}
-          >
-            <SelectTrigger
-              aria-label={gt`Usage period`}
-              size="compact"
-              variant="ghost"
-              className="w-auto min-w-0"
-            >
-              <SelectValue>{windowOptionLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {WINDOW_OPTIONS.map((option) => (
-                <SelectItem
-                  key={option.days}
-                  value={String(option.days)}
-                  title={shortcutTitle(option)}
+          <UsageCustomDateRangePopover
+            open={customPopoverTarget === "mobile"}
+            onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "mobile" : null)}
+            sinceDay={customSinceDay}
+            untilDay={customUntilDay}
+            onApply={selectCustomWindow}
+            trigger={
+              <div className="inline-flex">
+                <Select
+                  value={activePeriodValue}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    if (value === "today") {
+                      selectTodayWindow();
+                      return;
+                    }
+                    if (value === "all") {
+                      selectAllWindow();
+                      return;
+                    }
+                    if (value === "custom") {
+                      setCustomPopoverTarget("mobile");
+                      return;
+                    }
+                    selectWindow(Number(value));
+                  }}
                 >
-                  {m(option.label)}
-                </SelectItem>
-              ))}
-              <SelectItem value="all" title={allRangeLabel}>
-                {allRangeLabel}
-              </SelectItem>
-              <SelectItem value="custom" title={customRangeLabel}>
-                {customRangeLabel}
-              </SelectItem>
-            </SelectPopup>
-          </Select>
+                  <SelectTrigger
+                    aria-label={gt`Usage period`}
+                    size="compact"
+                    variant="ghost"
+                    className="w-auto min-w-0"
+                  >
+                    <SelectValue>{windowOptionLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    <SelectItem value="today" title={todayRangeLabel}>
+                      {todayRangeLabel}
+                    </SelectItem>
+                    {WINDOW_OPTIONS.map((option) => (
+                      <SelectItem
+                        key={option.days}
+                        value={String(option.days)}
+                        title={shortcutTitle(option)}
+                      >
+                        {m(option.label)}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="all" title={allRangeLabel}>
+                      {allRangeLabel}
+                    </SelectItem>
+                    <SelectItem value="custom" title={customRangeLabel}>
+                      {customRangeLabel}
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+              </div>
+            }
+          />
         )}
         <Select
           value={metric}

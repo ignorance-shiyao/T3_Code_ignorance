@@ -1,9 +1,7 @@
-import { useGT, useLocale } from "gt-react";
+import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 
-const RESET_ZH = {
-  resetDone: "额度已重置",
-} as const;
+import { useStableCallback } from "../../hooks/useStableCallback";
 
 export interface QuotaResetEvent {
   readonly id: string;
@@ -36,13 +34,13 @@ export function QuotaResetCelebration({
   readonly onDone: () => void;
 }) {
   const gt = useGT();
-  const isZh = useLocale().toLowerCase().startsWith("zh");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stableOnDone = useStableCallback(onDone);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs a finite 2.8s canvas fireworks burst and auto-dismisses when a quota reset event arrives
   useEffect(() => {
     if (!event) return;
-    const dismissTimer = window.setTimeout(onDone, 3400);
+    const dismissTimer = window.setTimeout(stableOnDone, 3400);
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     const canvas = canvasRef.current;
     if (reducedMotion || !canvas) {
@@ -119,7 +117,7 @@ export function QuotaResetCelebration({
       window.clearTimeout(burst3);
       window.cancelAnimationFrame(rafId);
     };
-  }, [event, onDone]);
+  }, [event, stableOnDone]);
 
   if (!event) return null;
 
@@ -142,7 +140,7 @@ export function QuotaResetCelebration({
         <span className="font-semibold text-foreground">
           {event.agentLabel} · {event.windowLabel}
         </span>
-        <span className="text-muted-foreground">{isZh ? RESET_ZH.resetDone : gt`quota reset`}</span>
+        <span className="text-muted-foreground">{gt`quota reset`}</span>
         <span className="rounded-full bg-success/12 px-2 py-0.5 text-xs font-semibold text-success tabular-nums">
           {event.prevPercent}% → {event.nextPercent}%
         </span>

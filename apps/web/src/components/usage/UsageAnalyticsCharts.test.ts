@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectPeriodExtras } from "./UsageAnalyticsCharts";
+import { collectPeriodExtras, computeTrailingStreak } from "./UsageAnalyticsCharts";
+import { makeCustomUsageWindow } from "./UsageCustomDateRangePopover";
 
 const bucket = (day: string, hourStart: string, records: number) => ({
   day,
@@ -46,5 +47,22 @@ describe("collectPeriodExtras", () => {
     });
     expect(byDay.get("2026-12-09")?.records).toBe(4);
     expect(collectPeriodExtras(environments, "hour").get("2026-12-08T11")?.records).toBe(3);
+  });
+});
+
+describe("computeTrailingStreak", () => {
+  it("counts consecutive active days and tolerates today having no usage yet", () => {
+    expect(computeTrailingStreak([0, 10, 20, 30])).toBe(3);
+    expect(computeTrailingStreak([0, 10, 20, 0])).toBe(2);
+    expect(computeTrailingStreak([10, 20, 0, 0])).toBe(0);
+    expect(computeTrailingStreak([])).toBe(0);
+  });
+});
+
+describe("makeCustomUsageWindow", () => {
+  it("falls back safely instead of throwing when persisted dates are corrupted", () => {
+    const fallback = makeCustomUsageWindow("not-a-date", "2026-99-99");
+    expect(fallback.sinceDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(fallback.untilDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
