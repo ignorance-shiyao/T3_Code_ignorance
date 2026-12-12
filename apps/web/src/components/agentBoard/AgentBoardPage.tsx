@@ -36,6 +36,8 @@ import {
   PlayCircleIcon,
   PlusIcon,
   RotateCcwIcon,
+  SearchIcon,
+  SquareIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
@@ -62,10 +64,13 @@ import {
   type BoardStatus,
   type BoardTask,
   type BoardWorkflowStep,
+  activeWorkflowStepIndex,
   boardProgress,
   boardSnapshot,
   boardStatus,
   boardStatuses,
+  canDropBoardTask,
+  computeSevenDayCompleted,
   dispatchAction,
   makeAttempt,
   parseBoard,
@@ -79,41 +84,12 @@ import {
   withTaskLock,
 } from "./boardState";
 
-const BOARD_ZH = {
-  allTasks: "全部任务",
-  priority: "优先级",
-  priorityAll: "优先级：全部",
-  scheduled: "截止时间",
-  progress: "执行进度",
-  completion: "7日完成趋势",
-  orchestration: "智能体编排（多 Agent 协同）",
-  templateFull: "全流程三阶段",
-  templateFast: "快速实现双阶段",
-  templateReview: "实现与评审双阶段",
-  autoStart: "创建后立即启动编排",
-  template: "使用模板",
-  pickDate: "选择截止日期",
-  today: "今天",
-  tomorrow: "明天",
-  in3Days: "3 天后",
-  nextWeek: "下周",
-  clearDate: "清除",
-  high: "最高",
-  medium: "高",
-  low: "中",
-  markComplete: "确认完成",
-  sendForReview: "转交审查",
-  sendForTesting: "转交测试",
-  returnTask: "退回任务",
-  deleteTask: "删除任务",
-  confirmDelete: "确认删除",
-  cancel: "取消",
-  edit: "编辑",
-  reopen: "重新打开",
-  close: "关闭",
-  noTasks: "暂无任务",
-  defaultModel: "默认模型",
-} as const;
+const ROLE_PROMPTS: Record<BoardRole, string> = {
+  implementation: "Implement the requested change and report verification results.",
+  review:
+    "Review the implementation. Report findings and evidence. Leave the source files unchanged.",
+  test: "Run relevant checks and report commands, results, and gaps.",
+};
 
 interface BoardSelectOption {
   readonly value: string;
@@ -217,13 +193,12 @@ function addDaysIso(days: number): string {
 function BoardDatePicker({
   value,
   onChange,
-  isZh,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly isZh: boolean;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [viewYear, setViewYear] = useState(() => {
     const parsed = value ? new Date(`${value}T00:00:00`) : new Date();
@@ -234,9 +209,15 @@ function BoardDatePicker({
     return Number.isNaN(parsed.getTime()) ? new Date().getMonth() : parsed.getMonth();
   });
   const todayStr = todayIsoDate();
-  const weekdays = isZh
-    ? ["日", "一", "二", "三", "四", "五", "六"]
-    : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+  const weekdayFormatter = new Intl.DateTimeFormat(locale, { weekday: "narrow", timeZone: "UTC" });
+  const weekdays = [0, 1, 2, 3, 4, 5, 6].map((dayOffset) => ({
+    id: dayOffset,
+    label: weekdayFormatter.format(new Date(Date.UTC(2026, 0, 4 + dayOffset))),
+  }));
+  const monthLabel = new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "short",
+  }).format(new Date(viewYear, viewMonth, 1));
 
   const firstDayOfMonth = new Date(viewYear, viewMonth, 1).getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
@@ -256,139 +237,131 @@ function BoardDatePicker({
   }
 
   const presets = [
-    { label: isZh ? BOARD_ZH.today : gt`Today`, iso: addDaysIso(0) },
-    { label: isZh ? BOARD_ZH.tomorrow : gt`Tomorrow`, iso: addDaysIso(1) },
-    { label: isZh ? BOARD_ZH.in3Days : "+3d", iso: addDaysIso(3) },
-    { label: isZh ? BOARD_ZH.nextWeek : "+7d", iso: addDaysIso(7) },
+    { label: gt`Today`, iso: addDaysIso(0) },
+    { label: gt`Tomorrow`, iso: addDaysIso(1) },
+    { label: gt`In 3 days`, iso: addDaysIso(3) },
+    { label: gt`Next week`, iso: addDaysIso(7) },
   ];
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className="inline-flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 text-left text-sm shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none"
-          />
-        }
-      >
-        <span className="flex items-center gap-2 tabular-nums">
-          <CalendarIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <span className={value ? "text-foreground" : "text-muted-foreground"}>
-            {value || (isZh ? BOARD_ZH.pickDate : gt`Select date`)}
-          </span>
-        </span>
-        {value ? (
-          <span
-            role="button"
-            tabIndex={0}
-            onClick={(event) => {
-              event.stopPropagation();
-              onChange("");
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.stopPropagation();
-                onChange("");
-              }
-            }}
-            className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <XIcon aria-hidden="true" className="size-3" />
-          </span>
-        ) : (
-          <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        )}
-      </PopoverTrigger>
-      <PopoverPopup align="start" sideOffset={6} className="w-68">
-        <div className="mb-2.5 flex flex-wrap gap-1.5">
-          {presets.map((preset) => (
+    <div className="relative">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={
             <button
-              key={preset.label}
               type="button"
-              onClick={() => {
-                onChange(preset.iso);
-                setOpen(false);
-              }}
-              className={`rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors ${
-                value === preset.iso
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border/80 bg-muted/40 text-muted-foreground hover:border-border hover:text-foreground"
-              }`}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-        <div className="mb-2 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => shiftMonth(-1)}
-            className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <ChevronLeftIcon aria-hidden="true" className="size-4" />
-          </button>
-          <span className="text-xs font-semibold tabular-nums text-foreground">
-            {isZh
-              ? `${viewYear}年${viewMonth + 1}月`
-              : `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}`}
-          </span>
-          <button
-            type="button"
-            onClick={() => shiftMonth(1)}
-            className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <ChevronRightIcon aria-hidden="true" className="size-4" />
-          </button>
-        </div>
-        <div className="mb-1 grid grid-cols-7 text-center text-2xs font-medium text-muted-foreground">
-          {weekdays.map((wd) => (
-            <span key={wd} className="py-1">
-              {wd}
+              className="inline-flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 pr-8 text-left text-sm shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none"
+            />
+          }
+        >
+          <span className="flex items-center gap-2 tabular-nums">
+            <CalendarIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            <span className={value ? "text-foreground" : "text-muted-foreground"}>
+              {value || gt`Select date`}
             </span>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-0.5 text-center text-xs tabular-nums">
-          {cells.map((cell) =>
-            cell.iso ? (
+          </span>
+          {!value ? (
+            <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          ) : null}
+        </PopoverTrigger>
+        <PopoverPopup align="start" sideOffset={6} className="w-68">
+          <div className="mb-2.5 flex flex-wrap gap-1.5">
+            {presets.map((preset) => (
               <button
-                key={cell.key}
+                key={preset.iso}
                 type="button"
                 onClick={() => {
-                  onChange(cell.iso!);
+                  onChange(preset.iso);
                   setOpen(false);
                 }}
-                className={`flex h-7 items-center justify-center rounded-lg transition-colors ${
-                  value === cell.iso
-                    ? "bg-primary font-semibold text-primary-foreground"
-                    : cell.iso === todayStr
-                      ? "bg-primary/10 font-semibold text-primary hover:bg-primary/20"
-                      : "text-foreground hover:bg-accent"
+                className={`rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors ${
+                  value === preset.iso
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border/80 bg-muted/40 text-muted-foreground hover:border-border hover:text-foreground"
                 }`}
               >
-                {cell.day}
+                {preset.label}
               </button>
-            ) : (
-              <span key={cell.key} />
-            ),
-          )}
-        </div>
-        {value && (
-          <div className="mt-2 flex justify-end border-t border-border/60 pt-2">
+            ))}
+          </div>
+          <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
-              onClick={() => {
-                onChange("");
-                setOpen(false);
-              }}
-              className="text-2xs font-medium text-muted-foreground hover:text-foreground"
+              aria-label={gt`Previous month`}
+              onClick={() => shiftMonth(-1)}
+              className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
             >
-              {isZh ? BOARD_ZH.clearDate : gt`Clear`}
+              <ChevronLeftIcon aria-hidden="true" className="size-4" />
+            </button>
+            <span className="text-xs font-semibold tabular-nums text-foreground">{monthLabel}</span>
+            <button
+              type="button"
+              aria-label={gt`Next month`}
+              onClick={() => shiftMonth(1)}
+              className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              <ChevronRightIcon aria-hidden="true" className="size-4" />
             </button>
           </div>
-        )}
-      </PopoverPopup>
-    </Popover>
+          <div className="mb-1 grid grid-cols-7 text-center text-2xs font-medium text-muted-foreground">
+            {weekdays.map((wd) => (
+              <span key={wd.id} className="py-1">
+                {wd.label}
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-0.5 text-center text-xs tabular-nums">
+            {cells.map((cell) =>
+              cell.iso ? (
+                <button
+                  key={cell.key}
+                  type="button"
+                  onClick={() => {
+                    onChange(cell.iso!);
+                    setOpen(false);
+                  }}
+                  className={`flex h-7 items-center justify-center rounded-lg transition-colors ${
+                    value === cell.iso
+                      ? "bg-primary font-semibold text-primary-foreground"
+                      : cell.iso === todayStr
+                        ? "bg-primary/10 font-semibold text-primary hover:bg-primary/20"
+                        : "text-foreground hover:bg-accent"
+                  }`}
+                >
+                  {cell.day}
+                </button>
+              ) : (
+                <span key={cell.key} />
+              ),
+            )}
+          </div>
+          {value && (
+            <div className="mt-2 flex justify-end border-t border-border/60 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onChange("");
+                  setOpen(false);
+                }}
+                className="text-2xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                {gt`Clear`}
+              </button>
+            </div>
+          )}
+        </PopoverPopup>
+      </Popover>
+      {value ? (
+        <button
+          type="button"
+          aria-label={gt`Clear`}
+          onClick={() => onChange("")}
+          className="absolute top-1/2 right-2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <XIcon aria-hidden="true" className="size-3" />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -451,27 +424,6 @@ const priorityCode: Record<BoardPriority, string> = {
   medium: "P1",
   low: "P2",
 };
-
-function computeSevenDayActivity(tasks: readonly BoardTask[]) {
-  const days: Array<{ id: string; label: string; count: number }> = [];
-  for (let offset = 6; offset >= 0; offset -= 1) {
-    const date = new Date();
-    date.setDate(date.getDate() - offset);
-    const iso = formatIsoDate(date);
-    days.push({ id: iso, label: iso.slice(5), count: 0 });
-  }
-  const byDay = new Map(days.map((d) => [d.id, d]));
-  for (const task of tasks) {
-    const dayKey = (task.attempts.at(-1)?.createdAt ?? task.createdAt ?? "").slice(0, 10);
-    const bucket = byDay.get(dayKey);
-    if (bucket) bucket.count += 1;
-  }
-  const max = Math.max(1, ...days.map((d) => d.count));
-  return days.map((d) => ({
-    ...d,
-    height: d.count > 0 ? Math.max(24, Math.round((d.count / max) * 100)) : 12,
-  }));
-}
 
 type WorkflowTemplateKey = "full" | "fast" | "review";
 
@@ -571,37 +523,54 @@ function readTasks(snapshot: string) {
   }
 }
 
+// Single live snapshot atom avoids leaking an Atom.family entry on every board mutation.
+const boardSnapshotAtom = Atom.make((get) => {
+  if (typeof window !== "undefined") {
+    const unsubscribe = subscribeBoard(() => {
+      get.setSelf(boardSnapshot());
+    });
+    get.addFinalizer(unsubscribe);
+  }
+  return boardSnapshot();
+});
+
 // Read thread details only when the shell cannot identify the original run.
-const boardRunStatuses = Atom.family((snapshot: string) =>
-  Atom.make((get) => {
-    const states = new Map<string, OrchestrationV2ShellThreadStatus>();
-    const shells = new Map(
-      [
-        ...get(environmentThreadShells.quietThreadShellsAtom),
-        ...get(environmentThreadShells.threadShellsAtom),
-      ].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
-    );
-    for (const task of readTasks(snapshot) ?? []) {
-      const attempt = task.attempts.at(-1);
-      if (!attempt || task.decision !== "open" || attempt.launch === "rejected") continue;
-      const current = shells.get(scopedKey(task.environmentId, attempt.threadId));
-      if (current?.latestRun && attempt.runId === current.latestRun.runId) {
-        states.set(task.id, current.latestRun.status);
-        continue;
-      }
-      const detail = get(environmentThreadStateAtom(task.environmentId, attempt.threadId));
-      if (!AsyncResult.isSuccess(detail)) continue;
-      const projection = Option.getOrUndefined(detail.value.data);
-      const run = projection?.runs.find((item) => item.userMessageId === attempt.messageId);
-      if (run) states.set(task.id, run.status);
+const boardRunStatusesAtom = Atom.make((get) => {
+  const snapshot = get(boardSnapshotAtom);
+  const states = new Map<string, OrchestrationV2ShellThreadStatus>();
+  const shells = new Map(
+    [
+      ...get(environmentThreadShells.quietThreadShellsAtom),
+      ...get(environmentThreadShells.threadShellsAtom),
+    ].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
+  );
+  for (const task of readTasks(snapshot) ?? []) {
+    const attempt = task.attempts.at(-1);
+    if (!attempt || task.decision !== "open" || attempt.launch === "rejected") continue;
+    const current = shells.get(scopedKey(task.environmentId, attempt.threadId));
+    if (current?.latestRun && attempt.runId === current.latestRun.runId) {
+      states.set(task.id, current.latestRun.status);
+      continue;
     }
-    return states;
-  }),
-);
+    const detail = get(environmentThreadStateAtom(task.environmentId, attempt.threadId));
+    if (!AsyncResult.isSuccess(detail)) continue;
+    const projection = Option.getOrUndefined(detail.value.data);
+    const run = projection?.runs.find((item) => item.userMessageId === attempt.messageId);
+    if (run) states.set(task.id, run.status);
+  }
+  return states;
+});
+
+type BoardSortMode = "manual" | "priority" | "scheduled";
+
+const PRIORITY_RANK: Record<BoardPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
 
 export function AgentBoardPage() {
   const gt = useGT();
-  const isZh = useLocale().toLowerCase().startsWith("zh");
   const snapshot = useSyncExternalStore(subscribeBoard, boardSnapshot, () => "[]");
   const tasks = readTasks(snapshot);
   const projects = useProjects().filter((project) => !project.archivedAt && !project.isScratch);
@@ -613,6 +582,8 @@ export function AgentBoardPage() {
   );
   const [filter, setFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortMode, setSortMode] = useState<BoardSortMode>("manual");
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
   const [selected, setSelected] = useState<string | null>(null);
@@ -630,35 +601,51 @@ export function AgentBoardPage() {
     done: gt`Done`,
   };
   const priorityLabels: Record<BoardPriority, string> = {
-    high: isZh ? BOARD_ZH.high : gt`High`,
-    medium: isZh ? BOARD_ZH.medium : gt`Medium`,
-    low: isZh ? BOARD_ZH.low : gt`Low`,
+    high: gt`High`,
+    medium: gt`Medium`,
+    low: gt`Low`,
   };
   const roleShortLabels: Record<BoardRole, string> = {
     implementation: gt`Implementation`,
     review: gt`Review`,
     test: gt`Testing`,
   };
-  const rolePrompts: Record<BoardRole, string> = {
-    implementation: gt`Implement the requested change and report verification results.`,
-    review: gt`Review the implementation. Report findings and evidence. Leave the source files unchanged.`,
-    test: gt`Run relevant checks and report commands, results, and gaps.`,
-  };
   const projectKey = (item: EnvironmentProject) => scopedKey(item.environmentId, item.id);
   function shell(task: BoardTask) {
     const run = task.attempts.at(-1);
     return run ? threads.get(scopedKey(task.environmentId, run.threadId)) : undefined;
   }
-  const statuses = useAtomValue(boardRunStatuses(snapshot));
+  const statuses = useAtomValue(boardRunStatusesAtom);
   const projectByKey = new Map(projects.map((project) => [projectKey(project), project]));
   const active = tasks?.find((task) => task.id === selected);
   const activeProject =
     active && projectByKey.get(scopedKey(active.environmentId, active.projectId));
-  const filtered = (tasks ?? []).filter(
-    (task) =>
-      (filter === "" || scopedKey(task.environmentId, task.projectId) === filter) &&
-      (priorityFilter === "" || (task.priority ?? "medium") === priorityFilter),
-  );
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredRaw = (tasks ?? []).filter((task) => {
+    if (filter !== "" && scopedKey(task.environmentId, task.projectId) !== filter) return false;
+    if (priorityFilter !== "" && (task.priority ?? "medium") !== priorityFilter) return false;
+    if (normalizedQuery.length > 0) {
+      const haystack = [task.title, task.goal, task.acceptance, ...(task.tags ?? [])]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(normalizedQuery)) return false;
+    }
+    return true;
+  });
+  const filtered =
+    sortMode === "manual"
+      ? filteredRaw
+      : filteredRaw.toSorted((left, right) => {
+          if (sortMode === "priority") {
+            return (
+              PRIORITY_RANK[left.priority ?? "medium"] - PRIORITY_RANK[right.priority ?? "medium"]
+            );
+          }
+          const leftDate = left.scheduledAt ?? "9999-99-99";
+          const rightDate = right.scheduledAt ?? "9999-99-99";
+          return leftDate.localeCompare(rightDate);
+        });
+  const hasActiveFilters = filter !== "" || priorityFilter !== "" || normalizedQuery.length > 0;
 
   const countsByStatus = {
     todo: 0,
@@ -707,7 +694,9 @@ export function AgentBoardPage() {
     try {
       await updateBoard((current) => ({ tasks: [...current, task], result: undefined }));
       setCreating(false);
-      setFilter(projectKey(project));
+      if (filter !== "" && filter !== projectKey(project)) {
+        setFilter(projectKey(project));
+      }
       setNarrowStatus("todo");
       setSelected(task.id);
       setError("");
@@ -738,16 +727,18 @@ export function AgentBoardPage() {
           : preferred && chosenKey === preferredKey
             ? preferred
             : fallbackChoice;
-        if (resolvedModel) {
+        if (!resolvedModel) {
+          setError(gt`No available models in this environment.`);
+        } else {
           void withTaskLock(task.id, async () => {
             const attempt = makeAttempt({
               model: resolvedModel,
               role,
               worktree: role === "implementation",
               text: [
-                firstStep?.instruction || rolePrompts[role],
+                firstStep?.instruction || ROLE_PROMPTS[role],
                 task.goal,
-                `${gt`Acceptance criteria`}\n${task.acceptance}`,
+                `Acceptance criteria\n${task.acceptance}`,
               ]
                 .filter(Boolean)
                 .join("\n\n"),
@@ -813,6 +804,13 @@ export function AgentBoardPage() {
               ),
               result: undefined,
             }));
+            if (failure !== null) {
+              setError(
+                failure instanceof Error
+                  ? failure.message
+                  : gt`Dispatch was not confirmed. Retry uses the same request.`,
+              );
+            }
           });
         }
       }
@@ -848,13 +846,14 @@ export function AgentBoardPage() {
       return;
     }
 
-    if (sourceStatus === targetStatus) return;
+    if (!canDropBoardTask(sourceStatus, targetStatus)) return;
 
     // Drop into Done
     if (targetStatus === "done" && (sourceStatus === "review" || sourceStatus === "todo")) {
+      const completedAt = new Date().toISOString();
       await updateBoard((current) => ({
         tasks: current.map((item) =>
-          item.id === task.id ? { ...item, decision: "done" as const } : item,
+          item.id === task.id ? { ...item, decision: "done" as const, completedAt } : item,
         ),
         result: undefined,
       }));
@@ -866,7 +865,9 @@ export function AgentBoardPage() {
     if (targetStatus === "todo" && (sourceStatus === "done" || sourceStatus === "review")) {
       await updateBoard((current) => ({
         tasks: current.map((item) =>
-          item.id === task.id ? { ...item, decision: "returned" as const, nextRole: null } : item,
+          item.id === task.id
+            ? { ...item, decision: "returned" as const, nextRole: null, completedAt: undefined }
+            : item,
         ),
         result: undefined,
       }));
@@ -921,17 +922,17 @@ export function AgentBoardPage() {
         return;
       }
       setError("");
-      await withTaskLock(task.id, async () => {
+      const locked = await withTaskLock(task.id, async () => {
         const worktree = role === "implementation";
         const attempt = makeAttempt({
           model: selection,
           role,
           worktree,
           text: [
-            rolePrompts[role],
+            ROLE_PROMPTS[role],
             task.goal,
-            `${gt`Acceptance criteria`}\n${task.acceptance}`,
-            task.returnReason ? `${gt`Return reason`}\n${task.returnReason}` : "",
+            `Acceptance criteria\n${task.acceptance}`,
+            task.returnReason ? `Return reason\n${task.returnReason}` : "",
           ]
             .filter(Boolean)
             .join("\n\n"),
@@ -1000,15 +1001,22 @@ export function AgentBoardPage() {
           );
         }
       });
+      if (!locked) {
+        setError(gt`This task is being updated in another window.`);
+      }
     }
   }
 
   const totalCount = filtered.length;
-  const inProgressCount = countsByStatus.running + countsByStatus.review;
-  const pendingCount = countsByStatus.todo + countsByStatus.blocked;
+  const inProgressCount = countsByStatus.running;
+  const pendingCount = countsByStatus.todo;
   const doneCount = countsByStatus.done;
   const completionRate = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
-  const trendBars = computeSevenDayActivity(filtered);
+  const trendBars = computeSevenDayCompleted(filtered);
+  const draggingTask = draggingId ? (tasks ?? []).find((item) => item.id === draggingId) : null;
+  const draggingSourceStatus = draggingTask
+    ? boardStatus(draggingTask, statuses.get(draggingTask.id))
+    : null;
 
   return (
     <main className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
@@ -1046,9 +1054,7 @@ export function AgentBoardPage() {
           <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5">
             <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {isZh ? BOARD_ZH.allTasks : gt`Total`}
-                </span>
+                <span className="text-xs font-medium text-muted-foreground">{gt`Total`}</span>
                 <span className="inline-flex size-6 items-center justify-center rounded-lg bg-primary/10 text-primary">
                   <PanelsTopLeftIcon aria-hidden="true" className="size-3.5" />
                 </span>
@@ -1064,8 +1070,15 @@ export function AgentBoardPage() {
                   <PlayCircleIcon aria-hidden="true" className="size-3.5" />
                 </span>
               </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {inProgressCount}
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                  {inProgressCount}
+                </span>
+                {countsByStatus.review > 0 ? (
+                  <span className="text-2xs font-medium text-warning tabular-nums">
+                    +{countsByStatus.review} {labels.review}
+                  </span>
+                ) : null}
               </div>
             </div>
             <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
@@ -1075,8 +1088,15 @@ export function AgentBoardPage() {
                   <ClockIcon aria-hidden="true" className="size-3.5" />
                 </span>
               </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {pendingCount}
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                  {pendingCount}
+                </span>
+                {countsByStatus.blocked > 0 ? (
+                  <span className="text-2xs font-medium text-destructive tabular-nums">
+                    +{countsByStatus.blocked} {labels.blocked}
+                  </span>
+                ) : null}
               </div>
             </div>
             <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
@@ -1092,7 +1112,7 @@ export function AgentBoardPage() {
             </div>
             <div className="col-span-2 flex flex-col justify-between rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border xl:col-span-1">
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>{isZh ? BOARD_ZH.completion : gt`Completion`}</span>
+                <span>{gt`7-day completions`}</span>
                 <span className="font-semibold text-success tabular-nums">{completionRate}%</span>
               </div>
               <div className="mt-2 flex h-7 items-end gap-1">
@@ -1113,6 +1133,20 @@ export function AgentBoardPage() {
           {/* Filter & View Toolbar */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative min-w-44 max-w-64 flex-1">
+                <SearchIcon
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={gt`Search tasks...`}
+                  aria-label={gt`Search tasks`}
+                  className="h-8 w-full rounded-lg border border-input bg-card pr-3 pl-8 text-xs text-foreground shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none"
+                />
+              </div>
               <BoardSelect
                 compact
                 className="min-w-36 max-w-56"
@@ -1134,7 +1168,7 @@ export function AgentBoardPage() {
                 options={[
                   {
                     value: "",
-                    label: isZh ? BOARD_ZH.priorityAll : `${gt`Priority`}: ${gt`All`}`,
+                    label: gt`All priorities`,
                   },
                   {
                     value: "high",
@@ -1149,6 +1183,30 @@ export function AgentBoardPage() {
                   { value: "low", label: `P2 · ${priorityLabels.low}`, dotClass: "bg-primary" },
                 ]}
               />
+              <BoardSelect
+                compact
+                className="min-w-32"
+                value={sortMode}
+                onChange={(next) => setSortMode(next as BoardSortMode)}
+                options={[
+                  { value: "manual", label: gt`Manual order` },
+                  { value: "priority", label: gt`Sort by priority` },
+                  { value: "scheduled", label: gt`Sort by schedule` },
+                ]}
+              />
+              {hasActiveFilters ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setFilter("");
+                    setPriorityFilter("");
+                    setSearchQuery("");
+                  }}
+                >
+                  {gt`Clear filters`}
+                </Button>
+              ) : null}
             </div>
             <div className="inline-flex items-center rounded-lg border border-border/80 bg-card p-0.5 shadow-xs">
               <button
@@ -1256,12 +1314,16 @@ export function AgentBoardPage() {
                   const column = filtered.filter(
                     (task) => boardStatus(task, statuses.get(task.id)) === status,
                   );
+                  const canDropHere =
+                    draggingSourceStatus !== null &&
+                    (draggingSourceStatus === status ||
+                      canDropBoardTask(draggingSourceStatus, status));
                   return (
                     <section
                       key={status}
                       aria-label={labels[status]}
                       onDragOver={(event) => {
-                        if (!draggingId) return;
+                        if (!draggingId || !canDropHere) return;
                         event.preventDefault();
                         if (dragOverStatus !== status) setDragOverStatus(status);
                       }}
@@ -1269,11 +1331,12 @@ export function AgentBoardPage() {
                         if (dragOverStatus === status) setDragOverStatus(null);
                       }}
                       onDrop={(event) => {
+                        if (!canDropHere) return;
                         event.preventDefault();
                         void handleDrop(status);
                       }}
                       className={`group/col flex min-h-80 min-w-0 flex-col rounded-2xl border p-2.5 transition-colors ${
-                        dragOverStatus === status
+                        dragOverStatus === status && canDropHere
                           ? "border-primary bg-primary/5"
                           : "border-border/60 bg-background/60"
                       } ${narrowStatus === status ? "" : "hidden lg:flex"}`}
@@ -1299,7 +1362,7 @@ export function AgentBoardPage() {
                       </h2>
                       {column.length === 0 && (
                         <div className="flex flex-1 items-center justify-center rounded-xl px-3 py-12 text-center text-xs text-muted-foreground/70">
-                          {isZh ? BOARD_ZH.noTasks : gt`No tasks`}
+                          {gt`No tasks`}
                         </div>
                       )}
                       <ul className="space-y-2.5">
@@ -1526,8 +1589,8 @@ function TaskDetails({
   onDeleted: () => void;
 }) {
   const gt = useGT();
-  const isZh = useLocale().toLowerCase().startsWith("zh");
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
+  const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn);
   const choices = modelChoices(providers);
   const latest = task.attempts.at(-1);
   const roleLabels: Record<BoardRole, string> = {
@@ -1535,14 +1598,16 @@ function TaskDetails({
     review: gt`Review`,
     test: gt`Testing`,
   };
-  const rolePrompts: Record<BoardRole, string> = {
-    implementation: gt`Implement the requested change and report verification results.`,
-    review: gt`Review the implementation. Report findings and evidence. Leave the source files unchanged.`,
-    test: gt`Run relevant checks and report commands, results, and gaps.`,
-  };
-  const initialRole: BoardRole = task.nextRole ?? latest?.role ?? "implementation";
+  const firstStep = task.workflowSteps?.[0];
+  const initialRole: BoardRole =
+    task.nextRole ?? latest?.role ?? firstStep?.role ?? "implementation";
+  const initialStepInstruction = task.workflowSteps?.find(
+    (step) => step.role === initialRole,
+  )?.instruction;
   const [role, setRole] = useState<BoardRole>(initialRole);
-  const [instructions, setInstructions] = useState(rolePrompts[initialRole]);
+  const [instructions, setInstructions] = useState(
+    initialStepInstruction || ROLE_PROMPTS[initialRole],
+  );
   const preferredModel = project?.defaultModelSelection ?? null;
   const [pickedModelSelection, setPickedModelSelection] = useState<ModelSelection | null>(() => {
     const savedSelection = readRoleModelSelectionDefaults()[initialRole];
@@ -1590,7 +1655,9 @@ function TaskDetails({
         choice.selection.instanceId === candidate.instanceId &&
         choice.selection.model === candidate.model,
     );
-  const unavailable = retrySame ? !isSelectionAvailable(latest.model) : !isSelectionAvailable(selection);
+  const unavailable = retrySame
+    ? !isSelectionAvailable(latest.model)
+    : !isSelectionAvailable(selection);
 
   const sourceMissing = role !== "implementation" && sourceId !== "" && !source;
   const blockedReason = !project
@@ -1605,7 +1672,8 @@ function TaskDetails({
 
   function selectRole(next: BoardRole) {
     setRole(next);
-    setInstructions(rolePrompts[next]);
+    const stepForRole = task.workflowSteps?.find((step) => step.role === next);
+    setInstructions(stepForRole?.instruction || ROLE_PROMPTS[next]);
     setWorktree(next === "implementation");
     if (next === "implementation") setSourceId("");
     const rememberedSelection = readRoleModelSelectionDefaults()[next];
@@ -1613,13 +1681,14 @@ function TaskDetails({
       setPickedModelSelection(rememberedSelection);
       return;
     }
-    const stepForRole = task.workflowSteps?.find((step) => step.role === next);
     if (stepForRole?.modelSelection && isSelectionAvailable(stepForRole.modelSelection)) {
       setPickedModelSelection(stepForRole.modelSelection);
       return;
     }
     const remembered = readRoleModelDefaults()[next];
-    const matched = remembered ? choices.find((choice) => choice.key === remembered)?.selection : undefined;
+    const matched = remembered
+      ? choices.find((choice) => choice.key === remembered)?.selection
+      : undefined;
     if (matched) {
       setPickedModelSelection(matched);
     }
@@ -1654,7 +1723,7 @@ function TaskDetails({
     const nextGoal = editGoal.trim();
     const nextAcceptance = editAcceptance.trim();
     if (!nextTitle || !nextGoal || !nextAcceptance) {
-      setError(gt`Choose a project and fill in all task fields.`);
+      setError(gt`Fill in all required task fields.`);
       return;
     }
     await runAction(async () => {
@@ -1678,6 +1747,7 @@ function TaskDetails({
         decision: "returned",
         returnReason: current.returnReason ?? "",
         nextRole: null,
+        completedAt: undefined,
       }));
     });
   }
@@ -1791,6 +1861,21 @@ function TaskDetails({
     });
   }
 
+  async function interruptRunningAttempt() {
+    if (status !== "running" || !latest || busy) return;
+    setError("");
+    setBusy(true);
+    const result = await interruptTurn({
+      environmentId: task.environmentId,
+      input: { threadId: latest.threadId },
+    });
+    if (result._tag === "Failure") {
+      const failure = Cause.squash(result.cause);
+      setError(failure instanceof Error ? failure.message : gt`Failed to stop the running task.`);
+    }
+    setBusy(false);
+  }
+
   function decide(decision: "done" | "returned", nextRole?: "review" | "test") {
     const reason =
       nextRole === "review"
@@ -1800,13 +1885,20 @@ function TaskDetails({
           : returnReason.trim();
     if (status !== "review" || busy || (decision === "returned" && !reason)) return;
     void runAction(async () => {
+      const completedAt = new Date().toISOString();
       await changeTask((current) => {
         if (current.decision !== "open" || current.attempts.at(-1)?.threadId !== latest?.threadId) {
           throw new Error("Task changed in another window");
         }
         return decision === "returned"
-          ? { ...current, decision, returnReason: reason, nextRole: nextRole ?? null }
-          : { ...current, decision };
+          ? {
+              ...current,
+              decision,
+              returnReason: reason,
+              nextRole: nextRole ?? null,
+              completedAt: undefined,
+            }
+          : { ...current, decision, completedAt };
       });
       if (nextRole) {
         selectRole(nextRole);
@@ -1823,14 +1915,7 @@ function TaskDetails({
     task.workflowSteps && task.workflowSteps.length > 0
       ? task.workflowSteps
       : buildWorkflowTemplate("full", roleLabels);
-  const activeStepIndex =
-    status === "done"
-      ? steps.length
-      : status === "review"
-        ? Math.max(0, steps.length - 1)
-        : status === "running"
-          ? Math.min(steps.length - 1, Math.max(0, task.attempts.length - 1))
-          : 0;
+  const activeStepIndex = activeWorkflowStepIndex(task, steps, status);
 
   return (
     <div className="space-y-4 text-sm">
@@ -1856,29 +1941,40 @@ function TaskDetails({
             </h2>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            {status === "running" && latest ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void interruptRunningAttempt()}
+              >
+                <SquareIcon aria-hidden="true" className="size-3 fill-current" />
+                {gt`Stop`}
+              </Button>
+            ) : null}
             {(status === "todo" || status === "blocked") && !editing && (
               <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
                 <PencilIcon aria-hidden="true" className="size-3.5" />
-                {isZh ? BOARD_ZH.edit : gt`Edit`}
+                {gt`Edit`}
               </Button>
             )}
             {status === "done" && (
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void reopenTask()}>
                 <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-                {isZh ? BOARD_ZH.reopen : gt`Reopen`}
+                {gt`Reopen`}
               </Button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label={isZh ? BOARD_ZH.close : gt`Close`}
+              aria-label={gt`Close`}
               className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <XIcon aria-hidden="true" className="size-4" />
             </button>
           </div>
         </div>
-        {pendingInput && shell && (
+        {pendingInput && shell ? (
           <Link
             className="inline-flex w-full items-center justify-between rounded-lg bg-warning/12 px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-warning/20"
             to="/$environmentId/$threadId"
@@ -1887,7 +1983,16 @@ function TaskDetails({
             <span>{gt`Respond in thread`}</span>
             <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
           </Link>
-        )}
+        ) : status === "running" && latest && latest.launch === "accepted" ? (
+          <Link
+            className="inline-flex w-full items-center justify-between rounded-lg bg-info/10 px-2.5 py-1.5 text-xs font-medium text-info transition-colors hover:bg-info/18"
+            to="/$environmentId/$threadId"
+            params={{ environmentId: task.environmentId, threadId: latest.threadId }}
+          >
+            <span>{gt`Open running thread`}</span>
+            <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+          </Link>
+        ) : null}
       </div>
 
       {/* Structured Task Info 2-Column Grid */}
@@ -1899,7 +2004,7 @@ function TaskDetails({
           </span>
         </div>
         <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
-          <span className="text-muted-foreground">{isZh ? BOARD_ZH.priority : gt`Priority`}</span>
+          <span className="text-muted-foreground">{gt`Priority`}</span>
           <span
             className={`rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
           >
@@ -1907,13 +2012,13 @@ function TaskDetails({
           </span>
         </div>
         <div className="flex items-center justify-between gap-2 border-r border-border/50 px-3 py-2.5">
-          <span className="text-muted-foreground">{isZh ? BOARD_ZH.scheduled : gt`Scheduled`}</span>
+          <span className="text-muted-foreground">{gt`Scheduled`}</span>
           <span className="font-medium tabular-nums text-foreground">
             {task.scheduledAt ?? "-"}
           </span>
         </div>
         <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-          <span className="text-muted-foreground">{isZh ? BOARD_ZH.progress : gt`Progress`}</span>
+          <span className="text-muted-foreground">{gt`Progress`}</span>
           <span
             className={`font-semibold tabular-nums ${pct === 100 ? "text-success" : "text-primary"}`}
           >
@@ -1925,9 +2030,7 @@ function TaskDetails({
       {/* Execution Progress Stepper */}
       <section className="rounded-xl border border-border/75 bg-card p-3.5">
         <div className="mb-3 flex items-center justify-between text-xs">
-          <span className="font-semibold text-foreground">
-            {isZh ? BOARD_ZH.orchestration : gt`Agent orchestration`}
-          </span>
+          <span className="font-semibold text-foreground">{gt`Agent orchestration`}</span>
           <span className="tabular-nums text-muted-foreground">{pct}%</span>
         </div>
         <div
@@ -2038,6 +2141,8 @@ function TaskDetails({
                 setEditTitle(task.title);
                 setEditGoal(task.goal);
                 setEditAcceptance(task.acceptance);
+                setEditPriority(task.priority ?? "medium");
+                setEditScheduledAt(task.scheduledAt ?? "");
                 setEditing(false);
               }}
             >{gt`Cancel`}</Button>
@@ -2118,7 +2223,10 @@ function TaskDetails({
                   onChange={(nextSelection) => {
                     setPickedModelSelection(nextSelection);
                     saveRoleModelSelectionDefault(role, nextSelection);
-                    saveRoleModelDefault(role, scopedKey(nextSelection.instanceId, nextSelection.model));
+                    saveRoleModelDefault(
+                      role,
+                      scopedKey(nextSelection.instanceId, nextSelection.model),
+                    );
                   }}
                 />
               </div>
@@ -2197,7 +2305,7 @@ function TaskDetails({
         <section className="space-y-3 rounded-xl border border-border/75 bg-card p-3.5 shadow-2xs">
           <div className="grid grid-cols-3 gap-2">
             <Button size="sm" disabled={busy} onClick={() => decide("done")}>
-              {isZh ? BOARD_ZH.markComplete : gt`Mark complete`}
+              {gt`Mark complete`}
             </Button>
             <Button
               size="sm"
@@ -2205,7 +2313,7 @@ function TaskDetails({
               disabled={busy || !shell}
               onClick={() => decide("returned", "review")}
             >
-              {isZh ? BOARD_ZH.sendForReview : gt`Send for review`}
+              {gt`Send for review`}
             </Button>
             <Button
               size="sm"
@@ -2213,7 +2321,7 @@ function TaskDetails({
               disabled={busy || !shell}
               onClick={() => decide("returned", "test")}
             >
-              {isZh ? BOARD_ZH.sendForTesting : gt`Send for testing`}
+              {gt`Send for testing`}
             </Button>
           </div>
           {showReturnForm ? (
@@ -2237,7 +2345,7 @@ function TaskDetails({
                     setReturnReason("");
                   }}
                 >
-                  {isZh ? BOARD_ZH.cancel : gt`Cancel`}
+                  {gt`Cancel`}
                 </Button>
                 <Button
                   size="sm"
@@ -2245,7 +2353,7 @@ function TaskDetails({
                   disabled={busy || !returnReason.trim()}
                   onClick={() => decide("returned")}
                 >
-                  {isZh ? BOARD_ZH.returnTask : gt`Return task`}
+                  {gt`Return task`}
                 </Button>
               </div>
             </div>
@@ -2256,7 +2364,7 @@ function TaskDetails({
               className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/75 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground"
             >
               <RotateCcwIcon aria-hidden="true" className="size-3" />
-              {isZh ? BOARD_ZH.returnTask : gt`Return task`}
+              {gt`Return task`}
             </button>
           )}
         </section>
@@ -2270,7 +2378,6 @@ function TaskDetails({
         shell={shell}
         roleLabels={roleLabels}
         roleBadgeClass={roleBadgeClass}
-        isZh={isZh}
       />
 
       {/* Danger zone: delete */}
@@ -2283,16 +2390,16 @@ function TaskDetails({
               disabled={busy}
               onClick={() => void deleteTask()}
             >
-              {isZh ? BOARD_ZH.confirmDelete : gt`Delete`}
+              {gt`Confirm delete`}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-              {isZh ? BOARD_ZH.cancel : gt`Cancel`}
+              {gt`Cancel`}
             </Button>
           </div>
         ) : (
           <Button size="sm" variant="ghost-destructive" onClick={() => setConfirmDelete(true)}>
             <Trash2Icon aria-hidden="true" className="size-3.5" />
-            {isZh ? BOARD_ZH.deleteTask : gt`Delete`}
+            {gt`Delete task`}
           </Button>
         )}
       </div>
@@ -2325,7 +2432,6 @@ function CreateTaskModal({
   }) => Promise<boolean>;
 }) {
   const gt = useGT();
-  const isZh = useLocale().toLowerCase().startsWith("zh");
   const [projectKeyValue, setProjectKeyValue] = useState(defaultProjectKey);
   const [title, setTitle] = useState("");
   const [goal, setGoal] = useState("");
@@ -2459,8 +2565,7 @@ function CreateTaskModal({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5 text-xs font-semibold text-foreground">
                 <span>
-                  {isZh ? BOARD_ZH.priority : gt`Priority`}{" "}
-                  <span className="text-destructive">*</span>
+                  {gt`Priority`} <span className="text-destructive">*</span>
                 </span>
                 <BoardSelect
                   value={priority}
@@ -2497,8 +2602,8 @@ function CreateTaskModal({
               </div>
 
               <div className="space-y-1.5 text-xs font-semibold text-foreground sm:col-span-2">
-                <span>{isZh ? BOARD_ZH.scheduled : gt`Scheduled`}</span>
-                <BoardDatePicker value={scheduledAt} onChange={setScheduledAt} isZh={isZh} />
+                <span>{gt`Scheduled`}</span>
+                <BoardDatePicker value={scheduledAt} onChange={setScheduledAt} />
               </div>
             </div>
 
@@ -2506,7 +2611,7 @@ function CreateTaskModal({
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">
-                  {isZh ? BOARD_ZH.orchestration : gt`Agent orchestration`}
+                  {gt`Agent orchestration`}
                 </span>
                 <BoardSelect
                   compact
@@ -2519,15 +2624,15 @@ function CreateTaskModal({
                   options={[
                     {
                       value: "full",
-                      label: isZh ? BOARD_ZH.templateFull : gt`Full 3-stage workflow`,
+                      label: gt`Full 3-stage workflow`,
                     },
                     {
                       value: "fast",
-                      label: isZh ? BOARD_ZH.templateFast : gt`Fast 2-stage workflow`,
+                      label: gt`Fast 2-stage workflow`,
                     },
                     {
                       value: "review",
-                      label: isZh ? BOARD_ZH.templateReview : gt`Implementation + Review`,
+                      label: gt`Implementation + Review`,
                     },
                   ]}
                 />
@@ -2611,7 +2716,7 @@ function CreateTaskModal({
                 onChange={(event) => setAutoStart(event.target.checked)}
                 className="size-4 accent-primary"
               />
-              <span>{isZh ? BOARD_ZH.autoStart : gt`Start orchestration immediately`}</span>
+              <span>{gt`Start orchestration immediately`}</span>
             </label>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" onClick={onClose}>

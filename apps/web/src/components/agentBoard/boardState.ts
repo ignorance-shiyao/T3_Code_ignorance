@@ -41,6 +41,7 @@ export interface BoardTask {
   readonly goal: string;
   readonly acceptance: string;
   readonly decision: "open" | "done" | "returned";
+  readonly completedAt?: string | undefined;
   readonly returnReason?: string;
   readonly nextRole?: "review" | "test" | null;
   readonly priority?: BoardPriority;
@@ -66,10 +67,80 @@ export function makeAttempt(
 
 export function boardProgress(task: BoardTask, status: BoardStatus): number {
   if (status === "done") return 100;
+  const steps = task.workflowSteps;
+  if (steps && steps.length > 0) {
+    const activeIdx = activeWorkflowStepIndex(task, steps, status);
+    if (status === "review") {
+      return Math.min(95, Math.round(((activeIdx + 0.85) / steps.length) * 100));
+    }
+    if (status === "running") {
+      return Math.min(90, Math.round(((activeIdx + 0.45) / steps.length) * 100));
+    }
+    if (status === "blocked") {
+      return Math.min(85, Math.round(((activeIdx + 0.2) / steps.length) * 100));
+    }
+    return Math.round((activeIdx / steps.length) * 100);
+  }
   if (status === "review") return 80;
   if (status === "running") return task.attempts.length > 1 ? 65 : 45;
   if (status === "blocked") return task.attempts.length > 0 ? 35 : 10;
   return task.attempts.length > 0 ? 20 : 0;
+}
+
+export function activeWorkflowStepIndex(
+  task: BoardTask,
+  steps: readonly BoardWorkflowStep[],
+  status: BoardStatus,
+): number {
+  if (steps.length === 0) return 0;
+  if (status === "done") return steps.length;
+  if (task.nextRole) {
+    const nextIdx = steps.findIndex((step) => step.role === task.nextRole);
+    if (nextIdx >= 0) return nextIdx;
+  }
+  const latest = task.attempts.at(-1);
+  if (!latest) return 0;
+  const latestIdx = steps.findIndex((step) => step.role === latest.role);
+  return latestIdx >= 0 ? latestIdx : 0;
+}
+
+export function canDropBoardTask(sourceStatus: BoardStatus, targetStatus: BoardStatus): boolean {
+  if (sourceStatus === targetStatus) return false;
+  if (targetStatus === "done") return sourceStatus === "review" || sourceStatus === "todo";
+  if (targetStatus === "todo") return sourceStatus === "done" || sourceStatus === "review";
+  if (targetStatus === "running") return sourceStatus === "todo" || sourceStatus === "blocked";
+  return false;
+}
+
+function formatLocalDay(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function computeSevenDayCompleted(tasks: readonly BoardTask[], now = new Date()) {
+  const days: Array<{ id: string; label: string; count: number }> = [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+    const iso = formatLocalDay(date);
+    days.push({ id: iso, label: iso.slice(5), count: 0 });
+  }
+  const byDay = new Map(days.map((d) => [d.id, d]));
+  for (const task of tasks) {
+    if (task.decision !== "done") continue;
+    const rawTs = task.completedAt ?? task.attempts.at(-1)?.createdAt ?? task.createdAt;
+    if (!rawTs) continue;
+    const parsed = new Date(rawTs);
+    if (Number.isNaN(parsed.getTime())) continue;
+    const bucket = byDay.get(formatLocalDay(parsed));
+    if (bucket) bucket.count += 1;
+  }
+  const max = Math.max(1, ...days.map((d) => d.count));
+  return days.map((d) => ({
+    ...d,
+    height: d.count > 0 ? Math.max(24, Math.round((d.count / max) * 100)) : 12,
+  }));
 }
 
 export function boardStatus(
@@ -223,6 +294,7 @@ export function parseBoard(snapshot: string): readonly BoardTask[] {
         typeof task?.goal !== "string" ||
         typeof task?.acceptance !== "string" ||
         !["open", "done", "returned"].includes(task.decision) ||
+        (task.completedAt != null && typeof task.completedAt !== "string") ||
         (task.nextRole != null && task.nextRole !== "review" && task.nextRole !== "test") ||
         (task.priority != null && !["high", "medium", "low"].includes(task.priority)) ||
         (task.scheduledAt != null && typeof task.scheduledAt !== "string") ||

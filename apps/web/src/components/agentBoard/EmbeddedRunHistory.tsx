@@ -8,6 +8,7 @@ import type {
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import {
+  AlertCircleIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
   LoaderCircleIcon,
@@ -20,25 +21,6 @@ import { environmentThreadStateAtom } from "../../state/threads";
 import ChatMarkdown from "../ChatMarkdown";
 import { BoardModelChip } from "./BoardModelPicker";
 import type { BoardAttempt, BoardRole, BoardTask } from "./boardState";
-
-const HISTORY_ZH = {
-  prompt: "指令",
-  showLess: "收起",
-  showMore: "展开全文",
-  loading: "正在加载会话记录...",
-  unavailable: "暂无法加载会话记录。",
-  deleted: "该会话已被删除。",
-  syncing: "正在同步会话内容...",
-  running: "智能体正在执行，等待输出...",
-  empty: "暂无会话记录",
-  assistant: "回复",
-  streaming: "生成中",
-  working: "智能体执行中...",
-  runHistory: "执行记录",
-  collapseAll: "全部折叠",
-  expandAll: "全部展开",
-  openThread: "打开会话",
-} as const;
 
 function formatShortTime(iso: string): string {
   const date = new Date(iso);
@@ -59,11 +41,9 @@ function formatShortTime(iso: string): string {
 function CollapsibleUserMessage({
   text,
   createdAt,
-  isZh,
 }: {
   readonly text: string;
   readonly createdAt: string;
-  readonly isZh: boolean;
 }) {
   const gt = useGT();
   const isLong = text.length > 220 || text.split("\n").length > 4;
@@ -72,9 +52,7 @@ function CollapsibleUserMessage({
   return (
     <div className="rounded-lg border border-border/60 bg-muted/45 px-3 py-2 text-xs">
       <div className="mb-1 flex items-center justify-between gap-2 text-2xs text-muted-foreground">
-        <span className="font-medium text-foreground/80">
-          {isZh ? HISTORY_ZH.prompt : gt`Prompt`}
-        </span>
+        <span className="font-medium text-foreground/80">{gt`Prompt`}</span>
         <span className="tabular-nums">{formatShortTime(createdAt)}</span>
       </div>
       <p
@@ -90,13 +68,7 @@ function CollapsibleUserMessage({
           onClick={() => setShowFull((prev) => !prev)}
           className="mt-1 text-2xs font-medium text-primary hover:underline"
         >
-          {showFull
-            ? isZh
-              ? HISTORY_ZH.showLess
-              : gt`Show less`
-            : isZh
-              ? HISTORY_ZH.showMore
-              : gt`Show more`}
+          {showFull ? gt`Show less` : gt`Show more`}
         </button>
       ) : null}
     </div>
@@ -107,12 +79,10 @@ function EmbeddedSessionMessages({
   environmentId,
   threadId,
   workspaceRoot,
-  isZh,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly workspaceRoot: string | undefined;
-  readonly isZh: boolean;
 }) {
   const gt = useGT();
   const result = useAtomValue(environmentThreadStateAtom(environmentId, threadId));
@@ -120,8 +90,11 @@ function EmbeddedSessionMessages({
   if (AsyncResult.isInitial(result) || AsyncResult.isWaiting(result)) {
     return (
       <div className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground">
-        <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin text-primary" />
-        <span>{isZh ? HISTORY_ZH.loading : gt`Loading conversation...`}</span>
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="size-3.5 text-primary motion-safe:animate-status-spin"
+        />
+        <span>{gt`Loading conversation...`}</span>
       </div>
     );
   }
@@ -129,7 +102,7 @@ function EmbeddedSessionMessages({
   if (AsyncResult.isFailure(result)) {
     return (
       <div className="px-3 py-3 text-xs text-muted-foreground">
-        {isZh ? HISTORY_ZH.unavailable : gt`Unable to load conversation.`}
+        {gt`Unable to load conversation.`}
       </div>
     );
   }
@@ -137,9 +110,7 @@ function EmbeddedSessionMessages({
   const state = result.value;
   if (state.status === "deleted") {
     return (
-      <div className="px-3 py-3 text-xs text-muted-foreground">
-        {isZh ? HISTORY_ZH.deleted : gt`This thread was deleted.`}
-      </div>
+      <div className="px-3 py-3 text-xs text-muted-foreground">{gt`This thread was deleted.`}</div>
     );
   }
 
@@ -147,8 +118,11 @@ function EmbeddedSessionMessages({
   if (!projection) {
     return (
       <div className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground">
-        <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin text-primary" />
-        <span>{isZh ? HISTORY_ZH.syncing : gt`Syncing conversation...`}</span>
+        <LoaderCircleIcon
+          aria-hidden="true"
+          className="size-3.5 text-primary motion-safe:animate-status-spin"
+        />
+        <span>{gt`Syncing conversation...`}</span>
       </div>
     );
   }
@@ -166,11 +140,14 @@ function EmbeddedSessionMessages({
       <div className="flex items-center gap-2 px-3 py-4 text-xs text-muted-foreground">
         {isRunning ? (
           <>
-            <LoaderCircleIcon aria-hidden="true" className="size-3.5 animate-spin text-primary" />
-            <span>{isZh ? HISTORY_ZH.running : gt`Agent running...`}</span>
+            <LoaderCircleIcon
+              aria-hidden="true"
+              className="size-3.5 text-primary motion-safe:animate-status-spin"
+            />
+            <span>{gt`Agent running...`}</span>
           </>
         ) : (
-          <span>{isZh ? HISTORY_ZH.empty : gt`No messages yet`}</span>
+          <span>{gt`No messages yet`}</span>
         )}
       </div>
     );
@@ -184,7 +161,6 @@ function EmbeddedSessionMessages({
             key={message.id}
             text={message.text}
             createdAt={String(message.createdAt)}
-            isZh={isZh}
           />
         ) : (
           <div
@@ -193,11 +169,14 @@ function EmbeddedSessionMessages({
           >
             <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5 font-medium text-foreground/85">
-                <span>{isZh ? HISTORY_ZH.assistant : gt`Assistant`}</span>
+                <span>{gt`Assistant`}</span>
                 {message.streaming ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-3xs font-medium text-primary">
-                    <LoaderCircleIcon aria-hidden="true" className="size-2.5 animate-spin" />
-                    {isZh ? HISTORY_ZH.streaming : gt`Streaming`}
+                    <LoaderCircleIcon
+                      aria-hidden="true"
+                      className="size-2.5 motion-safe:animate-status-spin"
+                    />
+                    {gt`Streaming`}
                   </span>
                 ) : null}
               </span>
@@ -216,8 +195,11 @@ function EmbeddedSessionMessages({
       )}
       {isRunning && !messages.some((message) => message.streaming) ? (
         <div className="flex items-center gap-1.5 px-1 py-1 text-2xs text-muted-foreground">
-          <LoaderCircleIcon aria-hidden="true" className="size-3 animate-spin text-primary" />
-          <span>{isZh ? HISTORY_ZH.working : gt`Agent working...`}</span>
+          <LoaderCircleIcon
+            aria-hidden="true"
+            className="size-3 text-primary motion-safe:animate-status-spin"
+          />
+          <span>{gt`Agent working...`}</span>
         </div>
       ) : null}
     </div>
@@ -231,7 +213,6 @@ export function EmbeddedRunHistory({
   shell,
   roleLabels,
   roleBadgeClass,
-  isZh,
 }: {
   readonly task: BoardTask;
   readonly project: EnvironmentProject | undefined;
@@ -239,18 +220,30 @@ export function EmbeddedRunHistory({
   readonly shell: EnvironmentThreadShell | undefined;
   readonly roleLabels: Record<BoardRole, string>;
   readonly roleBadgeClass: Record<BoardRole, string>;
-  readonly isZh: boolean;
 }) {
   const gt = useGT();
   const attempts = [...task.attempts].reverse();
-  // Single session expands by default; multiple sessions start collapsed to keep the drawer tidy.
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() =>
-    task.attempts.length === 1 && task.attempts[0]
+    task.attempts.length === 1 && task.attempts[0] && task.attempts[0].launch !== "rejected"
       ? new Set([task.attempts[0].threadId])
       : new Set(),
   );
+  const [seenCount, setSeenCount] = useState(task.attempts.length);
+  if (seenCount !== task.attempts.length) {
+    setSeenCount(task.attempts.length);
+    if (
+      seenCount === 0 &&
+      task.attempts.length === 1 &&
+      task.attempts[0] &&
+      task.attempts[0].launch !== "rejected"
+    ) {
+      setExpandedIds(new Set([task.attempts[0].threadId]));
+    }
+  }
 
   if (attempts.length === 0) return null;
+
+  const expandableAttempts = attempts.filter((a) => a.launch !== "rejected");
 
   function toggleAttempt(threadId: string) {
     setExpandedIds((prev) => {
@@ -266,39 +259,44 @@ export function EmbeddedRunHistory({
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <MessageSquareTextIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          <span>{isZh ? HISTORY_ZH.runHistory : gt`Run history`}</span>
+          <span>{gt`Run history`}</span>
           <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs font-semibold text-muted-foreground tabular-nums">
             {attempts.length}
           </span>
         </h3>
-        {attempts.length > 1 ? (
+        {expandableAttempts.length > 1 ? (
           <button
             type="button"
             onClick={() => {
-              if (expandedIds.size === attempts.length) {
+              if (expandedIds.size === expandableAttempts.length) {
                 setExpandedIds(new Set());
               } else {
-                setExpandedIds(new Set(attempts.map((a) => a.threadId)));
+                setExpandedIds(new Set(expandableAttempts.map((a) => a.threadId)));
               }
             }}
             className="text-2xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            {expandedIds.size === attempts.length
-              ? isZh
-                ? HISTORY_ZH.collapseAll
-                : gt`Collapse all`
-              : isZh
-                ? HISTORY_ZH.expandAll
-                : gt`Expand all`}
+            {expandedIds.size === expandableAttempts.length ? gt`Collapse all` : gt`Expand all`}
           </button>
         ) : null}
       </div>
 
       <ul className="space-y-2">
         {attempts.map((run: BoardAttempt, idx: number) => {
-          const isExpanded = expandedIds.has(run.threadId);
-          const canOpenThread = run.launch === "accepted" || shell?.id === run.threadId;
+          const isRejected = run.launch === "rejected";
+          const isExpanded = !isRejected && expandedIds.has(run.threadId);
+          const canOpenThread =
+            run.launch === "accepted" ||
+            (run.launch === "uncertain" && (run.runId !== undefined || shell?.id === run.threadId));
           const attemptNumber = task.attempts.length - idx;
+          const launchLabel =
+            run.launch === "rejected"
+              ? gt`Rejected`
+              : run.launch === "uncertain"
+                ? gt`Unconfirmed`
+                : run.launch === "pending"
+                  ? gt`Pending`
+                  : null;
           return (
             <li
               key={run.threadId}
@@ -307,16 +305,24 @@ export function EmbeddedRunHistory({
               <div className="flex items-center gap-2 px-2.5 py-2 text-xs">
                 <button
                   type="button"
+                  disabled={isRejected}
                   aria-expanded={isExpanded}
                   onClick={() => toggleAttempt(run.threadId)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left transition-colors hover:text-foreground"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left transition-colors hover:text-foreground disabled:cursor-default"
                 >
-                  <ChevronRightIcon
-                    aria-hidden="true"
-                    className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ${
-                      isExpanded ? "rotate-90 text-foreground" : ""
-                    }`}
-                  />
+                  {isRejected ? (
+                    <AlertCircleIcon
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-destructive"
+                    />
+                  ) : (
+                    <ChevronRightIcon
+                      aria-hidden="true"
+                      className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ${
+                        isExpanded ? "rotate-90 text-foreground" : ""
+                      }`}
+                    />
+                  )}
                   <span
                     className={`shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-semibold ${roleBadgeClass[run.role]}`}
                   >
@@ -328,6 +334,17 @@ export function EmbeddedRunHistory({
                     environmentId={task.environmentId}
                     className="min-w-0 flex-1"
                   />
+                  {launchLabel ? (
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-3xs font-medium ${
+                        isRejected
+                          ? "bg-destructive/12 text-destructive"
+                          : "bg-warning/12 text-warning"
+                      }`}
+                    >
+                      {launchLabel}
+                    </span>
+                  ) : null}
                   <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
                     #{attemptNumber}
                   </span>
@@ -338,18 +355,23 @@ export function EmbeddedRunHistory({
                     to="/$environmentId/$threadId"
                     params={{ environmentId: task.environmentId, threadId: run.threadId }}
                   >
-                    <span>{isZh ? HISTORY_ZH.openThread : gt`Open thread`}</span>
+                    <span>{gt`Open thread`}</span>
                     <ExternalLinkIcon aria-hidden="true" className="size-3" />
                   </Link>
                 ) : null}
               </div>
+
+              {run.error ? (
+                <div className="border-t border-destructive/20 bg-destructive/5 px-3 py-2 text-2xs text-destructive">
+                  {run.error}
+                </div>
+              ) : null}
 
               {isExpanded ? (
                 <EmbeddedSessionMessages
                   environmentId={task.environmentId}
                   threadId={run.threadId}
                   workspaceRoot={project?.workspaceRoot}
-                  isZh={isZh}
                 />
               ) : null}
             </li>

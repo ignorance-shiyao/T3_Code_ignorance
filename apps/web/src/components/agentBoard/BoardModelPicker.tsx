@@ -11,11 +11,7 @@ import { ChevronDownIcon } from "lucide-react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
-import {
-  providerInstanceEntriesFor,
-  shouldShowInstanceBadge,
-  type ProviderInstanceEntry,
-} from "../../providerInstances";
+import { providerInstanceEntriesFor, shouldShowInstanceBadge } from "../../providerInstances";
 import { cn } from "../../lib/utils";
 import { ComposerEffortColumn, describeComposerEffort } from "../chat/ComposerModelEffort";
 import { resolveModelPickerSelectedModel } from "../chat/ModelPickerContent";
@@ -152,7 +148,7 @@ function BoardModelPickerInner({
       instanceEntries={instanceEntries}
       modelOptionsByInstance={modelOptionsByInstance}
       isComposerOwned={false}
-      compact={false}
+      compact={compact}
       disabled={disabled || instanceEntries.length === 0}
       popupAlign={popupAlign}
       size="sm"
@@ -192,7 +188,8 @@ export function BoardModelPicker(props: {
     return (
       <div
         className={cn(
-          "flex h-9 w-full items-center rounded-lg border border-input bg-muted/40 px-3 text-xs text-muted-foreground",
+          "flex w-full items-center rounded-lg border border-input bg-muted/40 px-3 text-xs text-muted-foreground",
+          props.compact ? "h-8" : "h-9",
           props.className,
         )}
       >
@@ -201,47 +198,6 @@ export function BoardModelPicker(props: {
     );
   }
   return <BoardModelPickerInner {...props} environmentId={props.environmentId} />;
-}
-
-function resolveBoardModelDisplay(
-  selection: ModelSelection | undefined,
-  providers: readonly ServerProvider[] | undefined,
-  instanceEntries?: readonly ProviderInstanceEntry[],
-): {
-  readonly name: string;
-  readonly source: string | null;
-  readonly effort: string | null;
-  readonly entry: ProviderInstanceEntry | null;
-  readonly showBadge: boolean;
-} {
-  if (!selection) {
-    return { name: "", source: null, effort: null, entry: null, showBadge: false };
-  }
-  const provider = providers?.find((item) => item.instanceId === selection.instanceId);
-  const model = provider?.models.find((item) => item.slug === selection.model);
-  const entry = instanceEntries?.find((item) => item.instanceId === selection.instanceId) ?? null;
-  const showBadge =
-    entry !== null && instanceEntries !== undefined
-      ? shouldShowInstanceBadge(entry, instanceEntries)
-      : false;
-  const name = model ? getDisplayModelName(model) : selection.model;
-  const source =
-    model?.subProvider?.trim() ||
-    (provider?.displayName && provider.displayName.toLowerCase() !== provider.driver.toLowerCase()
-      ? provider.displayName
-      : null);
-  const effortOption = selection.options?.find(
-    (opt) =>
-      opt.id === "effort" ||
-      opt.id === "reasoningEffort" ||
-      opt.id === "thinkingLevel" ||
-      opt.id === "variant",
-  );
-  const effort =
-    effortOption && typeof effortOption.value === "string" && effortOption.value.length > 0
-      ? effortOption.value
-      : null;
-  return { name, source, effort, entry, showBadge };
 }
 
 export function BoardModelChip({
@@ -255,30 +211,72 @@ export function BoardModelChip({
   readonly environmentId: EnvironmentId;
   readonly className?: string;
 }) {
+  const resolve = useMessages();
   const settings = useEnvironmentSettings(environmentId);
-  const entries = providerInstanceEntriesFor(providers ?? [], settings, null);
-  const info = resolveBoardModelDisplay(selection, providers, entries);
+  const providerList = providers ?? [];
+  const entries = providerInstanceEntriesFor(providerList, settings, null);
+  const entry = entries.find((item) => item.instanceId === selection.instanceId) ?? null;
+  const showBadge = entry !== null ? shouldShowInstanceBadge(entry, entries) : false;
+  const modelOptionsByInstance = getCustomModelOptionsByInstance(
+    settings,
+    providerList,
+    selection.instanceId,
+    selection.model,
+  );
+  const resolvedModel = entry
+    ? resolveModelPickerSelectedModel({
+        driverKind: entry.driverKind,
+        model: selection.model,
+        options: modelOptionsByInstance.get(selection.instanceId) ?? [],
+      })
+    : undefined;
+  const name = resolvedModel ? getDisplayModelName(resolvedModel) : selection.model;
+  const source =
+    resolvedModel?.subProvider?.trim() ||
+    (entry?.displayName && entry.displayName.toLowerCase() !== entry.driverKind.toLowerCase()
+      ? entry.displayName
+      : null);
+  const traitsInput: TraitsSelectionInput | null =
+    entry && selection.model
+      ? {
+          provider: entry.driverKind,
+          instanceId: selection.instanceId,
+          models: entry.models,
+          model: selection.model,
+          modelOptions: selection.options ?? [],
+          allowPromptInjectedEffort: false,
+          includePlanAgent: selectsPlanAgent(selection.options),
+          onModelOptionsChange: () => {},
+        }
+      : null;
+  const effort = describeComposerEffort(
+    traitsInput,
+    settings.effortDisplay ?? "text",
+    "sm",
+    resolve,
+  );
+
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
-      {info.entry ? (
+      {entry ? (
         <ProviderInstanceIcon
-          driverKind={info.entry.driverKind}
-          displayName={info.entry.displayName}
-          accentColor={info.entry.accentColor}
-          acpRegistryAgentId={info.entry.acpRegistryAgentId}
-          acpRegistryIconUrl={info.entry.acpRegistryIconUrl}
-          showBadge={info.showBadge}
+          driverKind={entry.driverKind}
+          displayName={entry.displayName}
+          accentColor={entry.accentColor}
+          acpRegistryAgentId={entry.acpRegistryAgentId}
+          acpRegistryIconUrl={entry.acpRegistryIconUrl}
+          showBadge={showBadge}
           className="size-4 shrink-0"
           iconClassName="size-4"
         />
       ) : null}
-      <span className="truncate font-medium text-foreground">{info.name}</span>
-      {info.source ? (
-        <span className="shrink-0 truncate text-2xs text-muted-foreground">· {info.source}</span>
+      <span className="truncate font-medium text-foreground">{name}</span>
+      {source ? (
+        <span className="shrink-0 truncate text-2xs text-muted-foreground">· {source}</span>
       ) : null}
-      {info.effort ? (
-        <span className="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-2xs font-medium capitalize text-primary">
-          {info.effort}
+      {effort.suffix ? (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/10 px-1 py-0.5 text-2xs font-medium text-primary">
+          {effort.suffix}
         </span>
       ) : null}
     </span>
