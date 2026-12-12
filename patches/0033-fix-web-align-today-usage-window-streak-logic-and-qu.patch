@@ -1,0 +1,1164 @@
+From ea4804d63d284e09061f1296bd44a982aaf8cfa3 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Sat, 12 Dec 2026 23:02:01 +0800
+Subject: [PATCH 33/35] fix(web): align today usage window, streak logic, and
+ quota pill i18n
+
+Align SidebarFooterQuotaPill with UsagePage's today hourly window, refresh 182d history alongside today and limits, stabilize QuotaResetCelebration callback, guard corrupted custom dates, fix narrow-screen custom date popover and heatmap window branching, unify trailing streak calculation, and migrate hardcoded Chinese strings to gt-react.
+---
+ .../usage/QuotaResetCelebration.tsx           |  14 +-
+ .../usage/SidebarFooterQuotaPill.tsx          | 183 +++++++------
+ .../usage/UsageAnalyticsCharts.test.ts        |  20 +-
+ .../components/usage/UsageAnalyticsCharts.tsx | 105 ++++----
+ .../usage/UsageCustomDateRangePopover.tsx     |  38 ++-
+ apps/web/src/components/usage/UsagePage.tsx   | 245 +++++++++++-------
+ .../components/usage/usagePagePreferences.ts  |   2 +-
+ 7 files changed, 361 insertions(+), 246 deletions(-)
+
+diff --git a/apps/web/src/components/usage/QuotaResetCelebration.tsx b/apps/web/src/components/usage/QuotaResetCelebration.tsx
+index b8aeda0469..fe711ddcb7 100644
+--- a/apps/web/src/components/usage/QuotaResetCelebration.tsx
++++ b/apps/web/src/components/usage/QuotaResetCelebration.tsx
+@@ -1,9 +1,7 @@
+-import { useGT, useLocale } from "gt-react";
++import { useGT } from "gt-react";
+ import { useEffect, useRef } from "react";
+ 
+-const RESET_ZH = {
+-  resetDone: "额度已重置",
+-} as const;
++import { useStableCallback } from "../../hooks/useStableCallback";
+ 
+ export interface QuotaResetEvent {
+   readonly id: string;
+@@ -36,13 +34,13 @@ export function QuotaResetCelebration({
+   readonly onDone: () => void;
+ }) {
+   const gt = useGT();
+-  const isZh = useLocale().toLowerCase().startsWith("zh");
+   const canvasRef = useRef<HTMLCanvasElement | null>(null);
++  const stableOnDone = useStableCallback(onDone);
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs a finite 2.8s canvas fireworks burst and auto-dismisses when a quota reset event arrives
+   useEffect(() => {
+     if (!event) return;
+-    const dismissTimer = window.setTimeout(onDone, 3400);
++    const dismissTimer = window.setTimeout(stableOnDone, 3400);
+     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+     const canvas = canvasRef.current;
+     if (reducedMotion || !canvas) {
+@@ -119,7 +117,7 @@ export function QuotaResetCelebration({
+       window.clearTimeout(burst3);
+       window.cancelAnimationFrame(rafId);
+     };
+-  }, [event, onDone]);
++  }, [event, stableOnDone]);
+ 
+   if (!event) return null;
+ 
+@@ -142,7 +140,7 @@ export function QuotaResetCelebration({
+         <span className="font-semibold text-foreground">
+           {event.agentLabel} · {event.windowLabel}
+         </span>
+-        <span className="text-muted-foreground">{isZh ? RESET_ZH.resetDone : gt`quota reset`}</span>
++        <span className="text-muted-foreground">{gt`quota reset`}</span>
+         <span className="rounded-full bg-success/12 px-2 py-0.5 text-xs font-semibold text-success tabular-nums">
+           {event.prevPercent}% → {event.nextPercent}%
+         </span>
+diff --git a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+index eae2438b9f..763da71df5 100644
+--- a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
++++ b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+@@ -13,7 +13,7 @@ import {
+   makeWindow,
+ } from "@t3tools/shared/usageFormat";
+ import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+-import { useLocale } from "gt-react";
++import { part, plural, useGT, useLocale } from "gt-react";
+ import { ExternalLinkIcon } from "lucide-react";
+ import { useState } from "react";
+ 
+@@ -26,6 +26,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
+ import { limitHealthColor } from "./UsageLimits";
+ import { AntigravityIcon, ClaudeAI, OpenAI } from "../Icons";
+ import { QuotaResetCelebration, type QuotaResetEvent } from "./QuotaResetCelebration";
++import { computeTrailingStreak } from "./UsageAnalyticsCharts";
++import { makeTodayHourlyUsageWindow } from "./UsageCustomDateRangePopover";
+ import {
+   formatCompactLimitLabel,
+   groupCompactLimitWindows,
+@@ -42,30 +44,6 @@ import {
+   rankProvidersByMetric,
+ } from "./usageProviders";
+ 
+-const QUOTA_ZH = {
+-  panelCaption: "用量与额度",
+-  updatedPrefix: "更新于",
+-  refreshBtn: "刷新",
+-  openUsageBtn: "详细面板",
+-  usage24h: "24h 用量",
+-  cacheSavings: "缓存节省",
+-  agentQuota: "Agent 余量",
+-  daily7d: "近 7 天费用趋势",
+-  totalPrefix: "合计",
+-  heatmap: "调用活跃热力图（近半年）",
+-  peakPrefix: "峰值",
+-  streakPrefix: "连续",
+-  daysUnit: "天",
+-  cacheRead: "缓存读",
+-  cacheWrite: "缓存写",
+-  input: "输入",
+-  output: "输出",
+-  today: "今",
+-  weekdays: ["日", "一", "二", "三", "四", "五", "六"] as const,
+-  triggerAria: "查看 Agent 额度与用量摘要",
+-  noData: "暂无数据",
+-} as const;
+-
+ const USAGE_PROVIDER_COLOR: Record<string, string> = {
+   claude: "#D97757",
+   antigravity: "#4285F4",
+@@ -122,6 +100,7 @@ interface QuotaRowItem {
+   readonly color: string;
+   readonly remainingPercent: number;
+   readonly windows: readonly {
++    readonly key: string;
+     readonly label: string;
+     readonly remainingPercent: number;
+     readonly resetsAt: number | null;
+@@ -154,14 +133,16 @@ function useAgentQuotas(now: number): readonly QuotaRowItem[] {
+         ? groups.find((g) => (g.groupName ?? "").toLowerCase().includes("gemini"))
+         : undefined;
+     const flatWindows = geminiGroup
+-      ? geminiGroup.items.map(({ item, badge, name }) => ({
++      ? geminiGroup.items.map(({ item, badge, name }, idx) => ({
++          key: `${item.label}:${idx}`,
+           label: badge ?? name,
+           remainingPercent: item.remainingPercent,
+           resetsAt: item.resets[0]?.at ?? null,
+         }))
+-      : windows.slice(0, 2).map((w) => {
++      : windows.slice(0, 2).map((w, idx) => {
+           const parsed = formatCompactLimitLabel(w.label);
+           return {
++            key: `${w.label}:${idx}`,
+             label: parsed.badge ?? parsed.name,
+             remainingPercent: w.remainingPercent,
+             resetsAt: w.resets[0]?.at ?? null,
+@@ -193,16 +174,17 @@ function SidebarQuotaPopoverBody({
+   readonly now: number;
+   readonly onOpenUsage: () => void;
+ }) {
++  const gt = useGT();
+   const locale = useLocale();
+   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
+-  const [window24h, setWindow24h] = useState(() => makeWindow(1));
+-  const [window182d] = useState(() => makeWindow(182, undefined, "day"));
++  const [todayWindow, setTodayWindow] = useState(() => makeTodayHourlyUsageWindow());
++  const [window182d, setWindow182d] = useState(() => makeWindow(182, undefined, "day"));
+   const [isRefreshing, setIsRefreshing] = useState(false);
+   const [hoveredTip, setHoveredTip] = useState<string | null>(null);
+ 
+-  const { merged, refresh } = useUsage(window24h);
+-  const { merged: heatmapMerged } = useUsage(window182d);
++  const { merged, refresh } = useUsage(todayWindow);
++  const { merged: heatmapMerged, refresh: refreshHeatmap } = useUsage(window182d);
+ 
+   const updatedAt = new Intl.DateTimeFormat(locale, {
+     hour: "2-digit",
+@@ -232,23 +214,43 @@ function SidebarQuotaPopoverBody({
+     };
+   });
+ 
+-  const totalTokens24h =
++  const totalTokensToday =
+     merged.uncachedInputTokens +
+     merged.cachedInputTokens +
+     merged.cacheCreationTokens +
+     merged.outputTokens;
+   const tokenSegments =
+-    totalTokens24h > 0
++    totalTokensToday > 0
+       ? [
+-          { kind: QUOTA_ZH.cacheRead, color: "#34d399", tokens: merged.cachedInputTokens },
+-          { kind: QUOTA_ZH.cacheWrite, color: "#a78bfa", tokens: merged.cacheCreationTokens },
+-          { kind: QUOTA_ZH.input, color: "#60a5fa", tokens: merged.uncachedInputTokens },
+-          { kind: QUOTA_ZH.output, color: "#fbbf24", tokens: merged.outputTokens },
++          {
++            id: "cacheRead",
++            kind: gt`Cache read`,
++            color: "#34d399",
++            tokens: merged.cachedInputTokens,
++          },
++          {
++            id: "cacheWrite",
++            kind: gt`Cache write`,
++            color: "#a78bfa",
++            tokens: merged.cacheCreationTokens,
++          },
++          {
++            id: "input",
++            kind: gt({ context: "token breakdown input" })`Input`,
++            color: "#60a5fa",
++            tokens: merged.uncachedInputTokens,
++          },
++          {
++            id: "output",
++            kind: gt({ context: "token breakdown output" })`Output`,
++            color: "#fbbf24",
++            tokens: merged.outputTokens,
++          },
+         ]
+           .filter((seg) => seg.tokens > 0)
+           .map((seg) => ({
+             ...seg,
+-            share: Math.round((seg.tokens / totalTokens24h) * 1000) / 10,
++            share: Math.round((seg.tokens / totalTokensToday) * 1000) / 10,
+             value: formatTokens(seg.tokens),
+           }))
+       : [];
+@@ -259,15 +261,9 @@ function SidebarQuotaPopoverBody({
+     (max, day) => Math.max(max, dailyByKey.get(day)?.totalTokens ?? 0),
+     0,
+   );
+-  let heatmapStreak = 0;
+-  for (let i = heatmapDays.length - 1; i >= 0; i -= 1) {
+-    const day = heatmapDays[i]!;
+-    if ((dailyByKey.get(day)?.totalTokens ?? 0) > 0) {
+-      heatmapStreak += 1;
+-    } else if (i < heatmapDays.length - 1) {
+-      break;
+-    }
+-  }
++  const heatmapStreak = computeTrailingStreak(
++    heatmapDays.map((day) => dailyByKey.get(day)?.totalTokens ?? 0),
++  );
+   const heatmapPeak = maxDayTokens > 0 ? formatTokens(maxDayTokens) : null;
+   const heatmapCells = heatmapDays.map((day) => {
+     const entry = dailyByKey.get(day);
+@@ -281,13 +277,18 @@ function SidebarQuotaPopoverBody({
+     };
+   });
+ 
++  const weekdayFormatter = new Intl.DateTimeFormat(locale, {
++    weekday: "narrow",
++    timeZone: "UTC",
++  });
++  const todayShortLabel = gt({ context: "short label for today in 7-day chart" })`Today`;
+   const last7Days = heatmapDays.slice(-7);
+   const daily7d = last7Days.map((day, idx) => {
+     const entry = dailyByKey.get(day);
+     const costUsd = entry?.costUsd ?? 0;
+     const isToday = idx === last7Days.length - 1;
+     const dt = new Date(`${day}T00:00:00Z`);
+-    const wdLabel = isToday ? QUOTA_ZH.today : (QUOTA_ZH.weekdays[dt.getUTCDay()] ?? day.slice(8));
++    const wdLabel = isToday ? todayShortLabel : weekdayFormatter.format(dt);
+     return {
+       day,
+       wdLabel,
+@@ -303,8 +304,10 @@ function SidebarQuotaPopoverBody({
+   const handleRefresh = () => {
+     if (isRefreshing) return;
+     setIsRefreshing(true);
+-    const nextWindow = makeWindow(1);
+-    setWindow24h(nextWindow);
++    const nextToday = makeTodayHourlyUsageWindow();
++    const next182d = makeWindow(182, undefined, "day");
++    setTodayWindow(nextToday);
++    setWindow182d(next182d);
+     const limitJobs: Promise<unknown>[] = [];
+     for (const [environmentId, presentation] of presentations) {
+       if (presentation.connection.phase === "connected" && presentation.serverConfig !== null) {
+@@ -317,33 +320,47 @@ function SidebarQuotaPopoverBody({
+         );
+       }
+     }
+-    void Promise.allSettled([refresh(nextWindow), ...limitJobs]).finally(() => {
+-      setIsRefreshing(false);
+-    });
++    void Promise.allSettled([refresh(nextToday), refreshHeatmap(next182d), ...limitJobs]).finally(
++      () => {
++        setIsRefreshing(false);
++      },
++    );
+   };
+ 
+   const heatmapColor = (level: number): string | undefined => {
+     if (level === 0) return undefined;
+-    if (level === 1) return "rgba(59, 130, 246, 0.25)";
+-    if (level === 2) return "rgba(59, 130, 246, 0.5)";
+-    if (level === 3) return "rgba(37, 99, 235, 0.8)";
+-    return "#1d4ed8";
++    if (level === 1) return "color-mix(in oklab, var(--primary) 26%, transparent)";
++    if (level === 2) return "color-mix(in oklab, var(--primary) 48%, transparent)";
++    if (level === 3) return "color-mix(in oklab, var(--primary) 72%, transparent)";
++    return "var(--primary)";
+   };
+ 
++  const peakAndStreakSummary = [
++    heatmapPeak ? gt`Peak ${{ value: heatmapPeak }}` : null,
++    heatmapStreak > 0
++      ? gt`Streak ${plural(
++          { count: heatmapStreak },
++          { one: part`${{ count: heatmapStreak }}d`, other: part`${{ count: heatmapStreak }}d` },
++        )}`
++      : null,
++  ]
++    .filter((entry): entry is string => entry !== null)
++    .join(" · ");
++
+   return (
+     <div className="w-80 space-y-2.5 p-1 text-foreground">
+       <div className="flex items-center justify-between border-b border-border/60 pb-2">
+-        <span className="text-xs font-semibold">{QUOTA_ZH.panelCaption}</span>
++        <span className="text-xs font-semibold">{gt`Usage & Quotas`}</span>
+         <div className="flex items-center gap-1.5">
+           <span className="text-3xs tabular-nums text-muted-foreground">
+-            {QUOTA_ZH.updatedPrefix} {updatedAt}
++            {gt`Updated ${{ time: updatedAt }}`}
+           </span>
+           <Button
+             type="button"
+             variant="ghost"
+             size="icon-xs"
+             onClick={handleRefresh}
+-            aria-label={QUOTA_ZH.refreshBtn}
++            aria-label={gt`Refresh`}
+           >
+             <RefreshIcon size="xs" refreshing={isRefreshing} />
+           </Button>
+@@ -352,7 +369,7 @@ function SidebarQuotaPopoverBody({
+             variant="ghost"
+             size="icon-xs"
+             onClick={onOpenUsage}
+-            aria-label={QUOTA_ZH.openUsageBtn}
++            aria-label={gt`Open usage details`}
+           >
+             <ExternalLinkIcon className="size-3" />
+           </Button>
+@@ -362,13 +379,13 @@ function SidebarQuotaPopoverBody({
+       <div className="space-y-2 border-b border-border/60 pb-2.5">
+         <div className="flex items-start justify-between gap-2">
+           <div>
+-            <div className="text-3xs text-muted-foreground">{QUOTA_ZH.usage24h}</div>
++            <div className="text-3xs text-muted-foreground">{gt`Today's usage`}</div>
+             <div className="text-xs font-semibold tabular-nums">
+               {todayTokens} · {todayCost}
+             </div>
+           </div>
+           <div className="text-right">
+-            <div className="text-3xs text-muted-foreground">{QUOTA_ZH.cacheSavings}</div>
++            <div className="text-3xs text-muted-foreground">{gt`Cache savings`}</div>
+             <div className="flex items-center justify-end gap-1 text-xs font-semibold tabular-nums">
+               <span>{cacheSavings}</span>
+               {cacheHitRate ? (
+@@ -409,7 +426,7 @@ function SidebarQuotaPopoverBody({
+             <div className="flex h-1 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
+               {tokenSegments.map((seg) => (
+                 <span
+-                  key={seg.kind}
++                  key={seg.id}
+                   aria-label={`${seg.kind} ${seg.value} (${seg.share}%)`}
+                   style={{ width: `${Math.max(2, seg.share)}%`, backgroundColor: seg.color }}
+                 />
+@@ -417,7 +434,7 @@ function SidebarQuotaPopoverBody({
+             </div>
+             <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-3xs text-muted-foreground">
+               {tokenSegments.map((seg) => (
+-                <span key={seg.kind} className="inline-flex items-center gap-1">
++                <span key={seg.id} className="inline-flex items-center gap-1">
+                   <span
+                     className="inline-block size-1.5 rounded-full"
+                     style={{ backgroundColor: seg.color }}
+@@ -431,7 +448,7 @@ function SidebarQuotaPopoverBody({
+       </div>
+ 
+       <div className="space-y-1.5 border-b border-border/60 pb-2.5">
+-        <div className="text-2xs font-semibold text-muted-foreground">{QUOTA_ZH.agentQuota}</div>
++        <div className="text-2xs font-semibold text-muted-foreground">{gt`Agent quotas`}</div>
+         <div className="space-y-1.5">
+           {/* Tightest first here; the footer pill keeps its order so it never jumps. */}
+           {quotas
+@@ -465,7 +482,7 @@ function SidebarQuotaPopoverBody({
+                         : null;
+                     return (
+                       <div
+-                        key={w.label}
++                        key={w.key}
+                         className={cn(
+                           "grid items-center gap-1.5 text-3xs",
+                           resetLabel
+@@ -509,15 +526,17 @@ function SidebarQuotaPopoverBody({
+ 
+       <div className="space-y-1.5 border-b border-border/60 pb-2.5">
+         <div className="flex items-center justify-between">
+-          <span className="text-2xs font-semibold text-muted-foreground">{QUOTA_ZH.daily7d}</span>
++          <span className="text-2xs font-semibold text-muted-foreground">
++            {gt`7-day cost trend`}
++          </span>
+           {daily7dTotal ? (
+             <span className="text-3xs tabular-nums text-muted-foreground">
+-              {QUOTA_ZH.totalPrefix} {daily7dTotal}
++              {gt`Total ${{ total: daily7dTotal }}`}
+             </span>
+           ) : null}
+         </div>
+         {daily7dMax === 0 ? (
+-          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
++          <p className="py-2 text-center text-3xs text-muted-foreground">{gt`No data`}</p>
+         ) : (
+           <div className="grid grid-cols-7 items-end gap-1.5">
+             {daily7d.map((item) => {
+@@ -562,18 +581,15 @@ function SidebarQuotaPopoverBody({
+ 
+       <div className="space-y-1.5">
+         <div className="flex items-center justify-between gap-2">
+-          <span className="text-2xs font-semibold text-muted-foreground">{QUOTA_ZH.heatmap}</span>
++          <span className="text-2xs font-semibold text-muted-foreground">
++            {gt`Activity heatmap (6m)`}
++          </span>
+           <span className="truncate text-3xs tabular-nums text-muted-foreground">
+-            {hoveredTip ??
+-              `${heatmapPeak ? `${QUOTA_ZH.peakPrefix} ${heatmapPeak}` : ""}${
+-                heatmapStreak > 0
+-                  ? ` · ${QUOTA_ZH.streakPrefix} ${heatmapStreak} ${QUOTA_ZH.daysUnit}`
+-                  : ""
+-              }`}
++            {hoveredTip ?? peakAndStreakSummary}
+           </span>
+         </div>
+         {maxDayTokens === 0 ? (
+-          <p className="py-2 text-center text-3xs text-muted-foreground">{QUOTA_ZH.noData}</p>
++          <p className="py-2 text-center text-3xs text-muted-foreground">{gt`No data`}</p>
+         ) : (
+           <div className="grid grid-flow-col grid-rows-7 gap-0.5">
+             {heatmapCells.map((cell) => (
+@@ -598,9 +614,7 @@ function SidebarQuotaPopoverBody({
+  */
+ function quotaPercents(quotas: readonly QuotaRowItem[]): ReadonlyMap<string, number> {
+   return new Map(
+-    quotas.flatMap((q) =>
+-      q.windows.map((w) => [`${q.id}:${w.label}`, w.remainingPercent] as const),
+-    ),
++    quotas.flatMap((q) => q.windows.map((w) => [`${q.id}:${w.key}`, w.remainingPercent] as const)),
+   );
+ }
+ 
+@@ -611,7 +625,7 @@ function findQuotaReset(
+ ): QuotaResetEvent | null {
+   for (const q of quotas) {
+     for (const w of q.windows) {
+-      const key = `${q.id}:${w.label}`;
++      const key = `${q.id}:${w.key}`;
+       const before = previous.get(key);
+       if (before !== undefined && w.remainingPercent - before >= 30) {
+         return {
+@@ -629,6 +643,7 @@ function findQuotaReset(
+ }
+ 
+ export function SidebarFooterQuotaPill() {
++  const gt = useGT();
+   const navigate = useNavigate();
+   const nowMinute = useNowMinute();
+   const now = Date.parse(`${nowMinute}:00Z`);
+@@ -636,7 +651,7 @@ export function SidebarFooterQuotaPill() {
+   const [open, setOpen] = useState(false);
+   const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
+   const quotaSignature = quotas
+-    .flatMap((q) => q.windows.map((w) => `${q.id}:${w.label}:${w.remainingPercent}`))
++    .flatMap((q) => q.windows.map((w) => `${q.id}:${w.key}:${w.remainingPercent}`))
+     .join("|");
+   const [seenSignature, setSeenSignature] = useState(quotaSignature);
+   const [seenPercents, setSeenPercents] = useState(() => quotaPercents(quotas));
+@@ -659,7 +674,7 @@ export function SidebarFooterQuotaPill() {
+           render={
+             <button
+               type="button"
+-              aria-label={QUOTA_ZH.triggerAria}
++              aria-label={gt`View agent quotas and usage summary`}
+               className={cn(
+                 "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
+                 "hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+diff --git a/apps/web/src/components/usage/UsageAnalyticsCharts.test.ts b/apps/web/src/components/usage/UsageAnalyticsCharts.test.ts
+index 70c57b80b1..137a1c8000 100644
+--- a/apps/web/src/components/usage/UsageAnalyticsCharts.test.ts
++++ b/apps/web/src/components/usage/UsageAnalyticsCharts.test.ts
+@@ -1,6 +1,7 @@
+ import { describe, expect, it } from "vite-plus/test";
+ 
+-import { collectPeriodExtras } from "./UsageAnalyticsCharts";
++import { collectPeriodExtras, computeTrailingStreak } from "./UsageAnalyticsCharts";
++import { makeCustomUsageWindow } from "./UsageCustomDateRangePopover";
+ 
+ const bucket = (day: string, hourStart: string, records: number) => ({
+   day,
+@@ -48,3 +49,20 @@ describe("collectPeriodExtras", () => {
+     expect(collectPeriodExtras(environments, "hour").get("2026-12-08T11")?.records).toBe(3);
+   });
+ });
++
++describe("computeTrailingStreak", () => {
++  it("counts consecutive active days and tolerates today having no usage yet", () => {
++    expect(computeTrailingStreak([0, 10, 20, 30])).toBe(3);
++    expect(computeTrailingStreak([0, 10, 20, 0])).toBe(2);
++    expect(computeTrailingStreak([10, 20, 0, 0])).toBe(0);
++    expect(computeTrailingStreak([])).toBe(0);
++  });
++});
++
++describe("makeCustomUsageWindow", () => {
++  it("falls back safely instead of throwing when persisted dates are corrupted", () => {
++    const fallback = makeCustomUsageWindow("not-a-date", "2026-99-99");
++    expect(fallback.sinceDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
++    expect(fallback.untilDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
++  });
++});
+diff --git a/apps/web/src/components/usage/UsageAnalyticsCharts.tsx b/apps/web/src/components/usage/UsageAnalyticsCharts.tsx
+index 77ab60af76..5f3e96a208 100644
+--- a/apps/web/src/components/usage/UsageAnalyticsCharts.tsx
++++ b/apps/web/src/components/usage/UsageAnalyticsCharts.tsx
+@@ -141,6 +141,17 @@ function DualAreaChart({
+ 
+         <div
+           className={`relative min-w-0 flex-1 ${heightClass}`}
++          onMouseMove={(event) => {
++            if (points.length === 0) return;
++            if (points.length === 1) {
++              setHoveredIndex(0);
++              return;
++            }
++            const rect = event.currentTarget.getBoundingClientRect();
++            if (rect.width <= 0) return;
++            const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
++            setHoveredIndex(Math.round(ratio * (points.length - 1)));
++          }}
+           onMouseLeave={() => setHoveredIndex(null)}
+         >
+           <svg
+@@ -203,19 +214,6 @@ function DualAreaChart({
+               style={{ left: `${hoverXPercent}%` }}
+             />
+           ) : null}
+-
+-          {/* Invisible interactive columns for smooth hover */}
+-          {points.length > 0 ? (
+-            <div className="absolute inset-0 flex">
+-              {points.map((pt, index) => (
+-                <div
+-                  key={pt.key}
+-                  className="h-full flex-1"
+-                  onMouseEnter={() => setHoveredIndex(index)}
+-                />
+-              ))}
+-            </div>
+-          ) : null}
+         </div>
+       </div>
+ 
+@@ -226,8 +224,10 @@ function DualAreaChart({
+           className="flex justify-between pl-16 text-3xs text-muted-foreground tabular-nums"
+         >
+           <span>{points[0]?.label ?? ""}</span>
+-          <span>{points[Math.floor(points.length / 2)]?.label ?? ""}</span>
+-          <span>{points[points.length - 1]?.label ?? ""}</span>
++          {points.length >= 3 ? (
++            <span>{points[Math.floor(points.length / 2)]?.label ?? ""}</span>
++          ) : null}
++          {points.length >= 2 ? <span>{points[points.length - 1]?.label ?? ""}</span> : null}
+         </div>
+       ) : null}
+     </div>
+@@ -395,6 +395,18 @@ function heatmapLevelColor(value: number, maxVal: number, dimmed = false): strin
+   return "color-mix(in oklab, #1e3a8a 94%, var(--background))";
+ }
+ 
++export function computeTrailingStreak(values: readonly number[]): number {
++  let streak = 0;
++  for (let i = values.length - 1; i >= 0; i -= 1) {
++    if ((values[i] ?? 0) > 0) {
++      streak += 1;
++    } else if (i < values.length - 1) {
++      break;
++    }
++  }
++  return streak;
++}
++
+ function computeActivityStats(cells: readonly HeatmapCell[]) {
+   let peakCell: HeatmapCell | null = null;
+   let activeCount = 0;
+@@ -410,11 +422,7 @@ function computeActivityStats(cells: readonly HeatmapCell[]) {
+       currentRun = 0;
+     }
+   }
+-  let trailingStreak = 0;
+-  for (let i = cells.length - 1; i >= 0; i -= 1) {
+-    if ((cells[i]?.value ?? 0) > 0) trailingStreak += 1;
+-    else break;
+-  }
++  const trailingStreak = computeTrailingStreak(cells.map((cell) => cell.value));
+   return { peakCell, activeCount, longestStreak, trailingStreak };
+ }
+ 
+@@ -461,21 +469,6 @@ function buildCalendarWeeks(cells: readonly HeatmapCell[]): readonly CalendarWee
+   return weeks;
+ }
+ 
+-const USAGE_ZH = {
+-  activityHeatmap: "调用活跃热力图",
+-  less: "少",
+-  more: "多",
+-  peakDay: "单日峰值",
+-  longestStreak: "最长连续天数",
+-  currentStreak: "当前连续天数",
+-  mon: "周一",
+-  wed: "周三",
+-  fri: "周五",
+-  sun: "周日",
+-  modelEfficiency: "模型效率",
+-  cacheHitAndCost: "缓存命中率 · 百万 Token 成本",
+-} as const;
+-
+ export function UsageActivityHeatmap({
+   days,
+   daily,
+@@ -491,7 +484,6 @@ export function UsageActivityHeatmap({
+ }) {
+   const gt = useGT();
+   const locale = useLocale();
+-  const isZh = locale.toLowerCase().startsWith("zh");
+ 
+   const byPeriod = new Map<string, DailyTotals>(daily.map((entry) => [entry.day, entry]));
+ 
+@@ -517,23 +509,25 @@ export function UsageActivityHeatmap({
+   const weeks = buildCalendarWeeks(cells);
+   const stats = computeActivityStats(activeCells.length > 0 ? activeCells : cells);
+   const weekdayLabels = [
+-    { id: "mon", label: isZh ? USAGE_ZH.mon : gt`Mon` },
++    { id: "mon", label: gt`Mon` },
+     { id: "tue", label: "" },
+-    { id: "wed", label: isZh ? USAGE_ZH.wed : gt`Wed` },
++    { id: "wed", label: gt`Wed` },
+     { id: "thu", label: "" },
+-    { id: "fri", label: isZh ? USAGE_ZH.fri : gt`Fri` },
++    { id: "fri", label: gt`Fri` },
+     { id: "sat", label: "" },
+-    { id: "sun", label: isZh ? USAGE_ZH.sun : gt`Sun` },
++    { id: "sun", label: gt`Sun` },
+   ];
+ 
+   return (
+     <div className="flex min-w-0 flex-col justify-between gap-3">
+       <div className="flex min-h-4 flex-wrap items-center justify-between gap-2">
+         <h2 className="text-xs font-medium text-muted-foreground">
+-          {isZh ? USAGE_ZH.activityHeatmap : <T>Activity heatmap</T>}
++          <T>Activity heatmap</T>
+         </h2>
+         <span className="flex items-center gap-1 text-3xs text-muted-foreground">
+-          <span>{isZh ? USAGE_ZH.less : <T>Less</T>}</span>
++          <span>
++            <T>Less</T>
++          </span>
+           {[0, 0.15, 0.35, 0.65, 1].map((level) => (
+             <span
+               key={level}
+@@ -542,7 +536,9 @@ export function UsageActivityHeatmap({
+               style={{ backgroundColor: heatmapLevelColor(level, 1) }}
+             />
+           ))}
+-          <span>{isZh ? USAGE_ZH.more : <T>More</T>}</span>
++          <span>
++            <T>More</T>
++          </span>
+         </span>
+       </div>
+ 
+@@ -556,25 +552,19 @@ export function UsageActivityHeatmap({
+                 : formatTokens(stats.peakCell.totalTokens)
+               : "-"}
+           </span>
+-          <span className="text-3xs text-muted-foreground">
+-            {isZh ? USAGE_ZH.peakDay : gt`Peak day`}
+-          </span>
++          <span className="text-3xs text-muted-foreground">{gt`Peak day`}</span>
+         </div>
+         <div className="flex flex-col gap-0.5 px-2">
+           <span className="text-xs font-semibold text-foreground tabular-nums">
+             {formatCount(stats.longestStreak, locale)}
+           </span>
+-          <span className="text-3xs text-muted-foreground">
+-            {isZh ? USAGE_ZH.longestStreak : gt`Longest streak`}
+-          </span>
++          <span className="text-3xs text-muted-foreground">{gt`Longest streak`}</span>
+         </div>
+         <div className="flex flex-col gap-0.5 px-2">
+           <span className="text-xs font-semibold text-foreground tabular-nums">
+             {formatCount(stats.trailingStreak, locale)}
+           </span>
+-          <span className="text-3xs text-muted-foreground">
+-            {isZh ? USAGE_ZH.currentStreak : gt`Current streak`}
+-          </span>
++          <span className="text-3xs text-muted-foreground">{gt`Current streak`}</span>
+         </div>
+       </div>
+ 
+@@ -651,8 +641,10 @@ export function UsageActivityHeatmap({
+               className="flex justify-between pl-8 text-3xs text-muted-foreground tabular-nums"
+             >
+               <span>{cells[0]?.label ?? ""}</span>
+-              <span>{cells[Math.floor(cells.length / 2)]?.label ?? ""}</span>
+-              <span>{cells[cells.length - 1]?.label ?? ""}</span>
++              {cells.length >= 3 ? (
++                <span>{cells[Math.floor(cells.length / 2)]?.label ?? ""}</span>
++              ) : null}
++              {cells.length >= 2 ? <span>{cells[cells.length - 1]?.label ?? ""}</span> : null}
+             </div>
+           ) : null}
+         </div>
+@@ -669,7 +661,6 @@ export function UsageModelEfficiencyCard({
+   readonly compact?: boolean;
+ }) {
+   const locale = useLocale();
+-  const isZh = locale.toLowerCase().startsWith("zh");
+   const rows = models
+     .map((model) => ({
+       key: `${model.provider}:${model.model}`,
+@@ -686,10 +677,10 @@ export function UsageModelEfficiencyCard({
+     <section className="flex h-full flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+       <div className="flex items-center justify-between gap-2">
+         <h2 className="text-xs font-medium text-muted-foreground">
+-          {isZh ? USAGE_ZH.modelEfficiency : <T>Model efficiency</T>}
++          <T>Model efficiency</T>
+         </h2>
+         <span className="text-3xs text-muted-foreground">
+-          {isZh ? USAGE_ZH.cacheHitAndCost : <T>Cache hit rate · Cost / 1M</T>}
++          <T>Cache hit rate · Cost / 1M</T>
+         </span>
+       </div>
+       <div className={compact ? "flex flex-col gap-2" : "grid gap-3 md:grid-cols-2"}>
+diff --git a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+index 968ed19304..543ccd9143 100644
+--- a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
++++ b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+@@ -40,8 +40,42 @@ export function formatLocalIsoDate(date: Date): string {
+   return `${year}-${month}-${day}`;
+ }
+ 
+-export function makeCustomUsageWindow(sinceDay: string, untilDay: string): UsageSummaryInput {
+-  const [start, end] = sinceDay <= untilDay ? [sinceDay, untilDay] : [untilDay, sinceDay];
++const HOUR_MS = 60 * 60 * 1000;
++
++export function makeTodayHourlyUsageWindow(now = new Date()): UsageSummaryInput {
++  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
++  const sinceTimeMs = dayStart.getTime();
++  const untilTimeMs = sinceTimeMs + 24 * HOUR_MS;
++  const today = UsageDay.make(formatLocalIsoDate(dayStart));
++  return {
++    sinceDay: today,
++    untilDay: today,
++    timeZone: getLocalTimeZone(),
++    resolution: "hour",
++    sinceTime: new Date(sinceTimeMs).toISOString(),
++    untilTime: new Date(untilTimeMs).toISOString(),
++  };
++}
++
++const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
++
++export function isValidIsoDay(value: string | undefined): value is string {
++  if (!value || !ISO_DAY_PATTERN.test(value)) return false;
++  const [y, m, d] = value.split("-").map((v) => Number.parseInt(v, 10));
++  if (y === undefined || m === undefined || d === undefined) return false;
++  const date = new Date(Date.UTC(y, m - 1, d));
++  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
++}
++
++export function makeCustomUsageWindow(
++  sinceDay: string,
++  untilDay: string,
++  now = new Date(),
++): UsageSummaryInput {
++  const fallbackDay = formatLocalIsoDate(now);
++  const safeSince = isValidIsoDay(sinceDay) ? sinceDay : fallbackDay;
++  const safeUntil = isValidIsoDay(untilDay) ? untilDay : fallbackDay;
++  const [start, end] = safeSince <= safeUntil ? [safeSince, safeUntil] : [safeUntil, safeSince];
+   return {
+     sinceDay: UsageDay.make(start),
+     untilDay: UsageDay.make(end),
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
+index c47b6c25c2..24187ce58d 100644
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -138,15 +138,12 @@ import {
+ import {
+   UsageCustomDateRangePopover,
+   formatLocalIsoDate,
++  isValidIsoDay,
+   makeAllTimeUsageWindow,
+   makeCustomUsageWindow,
++  makeTodayHourlyUsageWindow,
+ } from "./UsageCustomDateRangePopover";
+ 
+-const USAGE_RANGE_ZH = {
+-  all: "全部",
+-  custom: "自定义",
+-} as const;
+-
+ function isUsageMetric(value: string | null | undefined): value is UsageMetric {
+   return METRIC_OPTIONS.some((option) => option.value === value);
+ }
+@@ -220,7 +217,6 @@ export function UsagePage() {
+   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
+   const gt = useGT();
+   const locale = useLocale();
+-  const isZh = locale.toLowerCase().startsWith("zh");
+   const m = useMessages();
+   const shortcutTitle = (
+     option: (typeof METRIC_OPTIONS)[number] | (typeof WINDOW_OPTIONS)[number],
+@@ -230,13 +226,26 @@ export function UsagePage() {
+     });
+     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
+   };
+-  const [customPopoverOpen, setCustomPopoverOpen] = useState(false);
++  const [customPopoverTarget, setCustomPopoverTarget] = useState<"desktop" | "mobile" | null>(null);
+   const [windowSelection, setWindowSelection] = useState(() => {
+     const todayIso = formatLocalIsoDate(new Date());
+     const defaultCustomSince = makeWindow(30, undefined, "day").sinceDay;
+-    const customSinceDay = preferences.customSinceDay ?? defaultCustomSince;
+-    const customUntilDay = preferences.customUntilDay ?? todayIso;
++    const customSinceDay = isValidIsoDay(preferences.customSinceDay)
++      ? preferences.customSinceDay
++      : defaultCustomSince;
++    const customUntilDay = isValidIsoDay(preferences.customUntilDay)
++      ? preferences.customUntilDay
++      : todayIso;
+     const mode = preferences.windowMode ?? "preset";
++    if (mode === "today") {
++      return {
++        mode: "today" as const,
++        days: preferences.windowDays,
++        customSinceDay,
++        customUntilDay,
++        window: makeTodayHourlyUsageWindow(),
++      };
++    }
+     if (mode === "all") {
+       return {
+         mode: "all" as const,
+@@ -294,18 +303,21 @@ export function UsagePage() {
+     refresh,
+   } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
+   const [heatmap180dWindow] = useState(() => makeWindow(180, undefined, "day"));
+-  const heatmapQueryWindow = windowDays >= 180 ? window : heatmap180dWindow;
++  const useMainWindowForHeatmap =
++    windowMode === "all" ||
++    (windowMode === "custom" && window.sinceDay < heatmap180dWindow.sinceDay);
++  const heatmapQueryWindow = useMainWindowForHeatmap ? window : heatmap180dWindow;
+   const {
+     merged: heatmapAnsweredUsage,
+     shown: heatmapShown,
+     selectedEnvironments: heatmapSelectedEnvironments,
+   } = useUsage(heatmapQueryWindow, selectedEnvironmentIds, hiddenProviders);
+-  const heatmapMerged =
+-    windowDays >= 180
+-      ? (shown?.merged ?? answeredUsage)
+-      : (heatmapShown?.merged ?? heatmapAnsweredUsage);
+-  const heatmapWindow =
+-    windowDays >= 180 ? (shown?.window ?? window) : (heatmapShown?.window ?? heatmap180dWindow);
++  const heatmapMerged = useMainWindowForHeatmap
++    ? (shown?.merged ?? answeredUsage)
++    : (heatmapShown?.merged ?? heatmapAnsweredUsage);
++  const heatmapWindow = useMainWindowForHeatmap
++    ? (shown?.window ?? window)
++    : (heatmapShown?.window ?? heatmap180dWindow);
+   const heatmapDays = enumerateDays(heatmapWindow.sinceDay, heatmapWindow.untilDay);
+   const merged = shown?.merged ?? answeredUsage;
+   const shownWindow = shown?.window ?? window;
+@@ -314,21 +326,20 @@ export function UsagePage() {
+     withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+     shownHourly ? "hour" : "day",
+   );
+-  const heatmapExtras =
+-    windowDays >= 180
+-      ? shownHourly
+-        ? collectPeriodExtras(
+-            withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+-            "day",
+-          )
+-        : periodExtras
+-      : collectPeriodExtras(
+-          withoutProviders(
+-            heatmapShown?.environments ?? heatmapSelectedEnvironments,
+-            hiddenProviders,
+-          ),
++  const heatmapExtras = useMainWindowForHeatmap
++    ? shownHourly
++      ? collectPeriodExtras(
++          withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+           "day",
+-        );
++        )
++      : periodExtras
++    : collectPeriodExtras(
++        withoutProviders(
++          heatmapShown?.environments ?? heatmapSelectedEnvironments,
++          hiddenProviders,
++        ),
++        "day",
++      );
+   const refreshingUsage = isRefreshing && !showingLimits;
+   const showingKept = shown !== null && shown.window !== window;
+   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+@@ -367,6 +378,14 @@ export function UsagePage() {
+       window: makeWindow(days, undefined, days === 1 ? "hour" : "day"),
+     }));
+   };
++  const selectTodayWindow = () => {
++    updatePreferences({ windowMode: "today" });
++    setWindowSelection((prev) => ({
++      ...prev,
++      mode: "today",
++      window: makeTodayHourlyUsageWindow(),
++    }));
++  };
+   const selectAllWindow = () => {
+     updatePreferences({ windowMode: "all" });
+     setWindowSelection((prev) => ({
+@@ -462,11 +481,13 @@ export function UsagePage() {
+       return;
+     }
+     const nextWindow =
+-      windowMode === "all"
+-        ? makeAllTimeUsageWindow()
+-        : windowMode === "custom"
+-          ? makeCustomUsageWindow(customSinceDay, customUntilDay)
+-          : makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
++      windowMode === "today"
++        ? makeTodayHourlyUsageWindow()
++        : windowMode === "all"
++          ? makeAllTimeUsageWindow()
++          : windowMode === "custom"
++            ? makeCustomUsageWindow(customSinceDay, customUntilDay)
++            : makeWindow(windowDays, undefined, isPast24Hours ? "hour" : "day");
+     if (
+       nextWindow.sinceDay !== window.sinceDay ||
+       nextWindow.untilDay !== window.untilDay ||
+@@ -526,22 +547,35 @@ export function UsagePage() {
+     );
+ 
+   const windowLabel =
+-    shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
+-      ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
+-      : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+-  const allRangeLabel = isZh ? USAGE_RANGE_ZH.all : gt`All`;
+-  const customRangeLabel = isZh ? USAGE_RANGE_ZH.custom : gt`Custom`;
++    windowMode === "today"
++      ? formatDayShort(shownWindow.sinceDay, locale)
++      : shownHourly && shownWindow.sinceTime !== undefined && shownWindow.untilTime !== undefined
++        ? gt`${{ start: formatDateTimeShort(shownWindow.sinceTime, shownWindow.timeZone, hour12, locale) }} to ${{ end: formatDateTimeShort(shownWindow.untilTime, shownWindow.timeZone, hour12, locale) }}`
++        : shownWindow.sinceDay === shownWindow.untilDay
++          ? formatDayShort(shownWindow.sinceDay, locale)
++          : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
++  const todayRangeLabel = gt`Today`;
++  const allRangeLabel = gt`All`;
++  const customRangeLabel = gt`Custom`;
+   const activePeriodValue =
+-    windowMode === "all" ? "all" : windowMode === "custom" ? "custom" : String(windowDays);
++    windowMode === "today"
++      ? "today"
++      : windowMode === "all"
++        ? "all"
++        : windowMode === "custom"
++          ? "custom"
++          : String(windowDays);
+   const windowOptionLabel =
+-    windowMode === "all"
+-      ? allRangeLabel
+-      : windowMode === "custom"
+-        ? customRangeLabel
+-        : (() => {
+-            const found = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
+-            return found ? m(found) : undefined;
+-          })();
++    windowMode === "today"
++      ? todayRangeLabel
++      : windowMode === "all"
++        ? allRangeLabel
++        : windowMode === "custom"
++          ? customRangeLabel
++          : (() => {
++              const found = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
++              return found ? m(found) : undefined;
++            })();
+   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+   const topbarContent = (
+     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
+@@ -590,17 +624,24 @@ export function UsagePage() {
+             onValueChange={(next) => {
+               const value = next[0];
+               if (!value) return;
++              if (value === "today") {
++                selectTodayWindow();
++                return;
++              }
+               if (value === "all") {
+                 selectAllWindow();
+                 return;
+               }
+               if (value === "custom") {
+-                setCustomPopoverOpen(true);
++                setCustomPopoverTarget("desktop");
+                 return;
+               }
+               selectWindow(Number(value));
+             }}
+           >
++            <Toggle value="today" title={todayRangeLabel}>
++              {todayRangeLabel}
++            </Toggle>
+             {WINDOW_OPTIONS.map((option) => (
+               <Toggle key={option.days} value={String(option.days)} title={shortcutTitle(option)}>
+                 {m(option.label)}
+@@ -610,8 +651,8 @@ export function UsagePage() {
+               {allRangeLabel}
+             </Toggle>
+             <UsageCustomDateRangePopover
+-              open={customPopoverOpen}
+-              onOpenChange={setCustomPopoverOpen}
++              open={customPopoverTarget === "desktop"}
++              onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "desktop" : null)}
+               sinceDay={customSinceDay}
+               untilDay={customUntilDay}
+               onApply={selectCustomWindow}
+@@ -623,7 +664,7 @@ export function UsagePage() {
+                       ? `${customSinceDay} - ${customUntilDay}`
+                       : customRangeLabel
+                   }
+-                  onClick={() => setCustomPopoverOpen(true)}
++                  onClick={() => setCustomPopoverTarget("desktop")}
+                 >
+                   {customRangeLabel}
+                 </Toggle>
+@@ -659,47 +700,65 @@ export function UsagePage() {
+       </div>
+       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+         {showingLimits ? null : (
+-          <Select
+-            value={activePeriodValue}
+-            onValueChange={(value) => {
+-              if (!value) return;
+-              if (value === "all") {
+-                selectAllWindow();
+-                return;
+-              }
+-              if (value === "custom") {
+-                setCustomPopoverOpen(true);
+-                return;
+-              }
+-              selectWindow(Number(value));
+-            }}
+-          >
+-            <SelectTrigger
+-              aria-label={gt`Usage period`}
+-              size="compact"
+-              variant="ghost"
+-              className="w-auto min-w-0"
+-            >
+-              <SelectValue>{windowOptionLabel}</SelectValue>
+-            </SelectTrigger>
+-            <SelectPopup align="end" alignItemWithTrigger={false}>
+-              {WINDOW_OPTIONS.map((option) => (
+-                <SelectItem
+-                  key={option.days}
+-                  value={String(option.days)}
+-                  title={shortcutTitle(option)}
++          <UsageCustomDateRangePopover
++            open={customPopoverTarget === "mobile"}
++            onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "mobile" : null)}
++            sinceDay={customSinceDay}
++            untilDay={customUntilDay}
++            onApply={selectCustomWindow}
++            trigger={
++              <div className="inline-flex">
++                <Select
++                  value={activePeriodValue}
++                  onValueChange={(value) => {
++                    if (!value) return;
++                    if (value === "today") {
++                      selectTodayWindow();
++                      return;
++                    }
++                    if (value === "all") {
++                      selectAllWindow();
++                      return;
++                    }
++                    if (value === "custom") {
++                      setCustomPopoverTarget("mobile");
++                      return;
++                    }
++                    selectWindow(Number(value));
++                  }}
+                 >
+-                  {m(option.label)}
+-                </SelectItem>
+-              ))}
+-              <SelectItem value="all" title={allRangeLabel}>
+-                {allRangeLabel}
+-              </SelectItem>
+-              <SelectItem value="custom" title={customRangeLabel}>
+-                {customRangeLabel}
+-              </SelectItem>
+-            </SelectPopup>
+-          </Select>
++                  <SelectTrigger
++                    aria-label={gt`Usage period`}
++                    size="compact"
++                    variant="ghost"
++                    className="w-auto min-w-0"
++                  >
++                    <SelectValue>{windowOptionLabel}</SelectValue>
++                  </SelectTrigger>
++                  <SelectPopup align="end" alignItemWithTrigger={false}>
++                    <SelectItem value="today" title={todayRangeLabel}>
++                      {todayRangeLabel}
++                    </SelectItem>
++                    {WINDOW_OPTIONS.map((option) => (
++                      <SelectItem
++                        key={option.days}
++                        value={String(option.days)}
++                        title={shortcutTitle(option)}
++                      >
++                        {m(option.label)}
++                      </SelectItem>
++                    ))}
++                    <SelectItem value="all" title={allRangeLabel}>
++                      {allRangeLabel}
++                    </SelectItem>
++                    <SelectItem value="custom" title={customRangeLabel}>
++                      {customRangeLabel}
++                    </SelectItem>
++                  </SelectPopup>
++                </Select>
++              </div>
++            }
++          />
+         )}
+         <Select
+           value={metric}
+diff --git a/apps/web/src/components/usage/usagePagePreferences.ts b/apps/web/src/components/usage/usagePagePreferences.ts
+index cb3b47da9e..faaf4ac6f9 100644
+--- a/apps/web/src/components/usage/usagePagePreferences.ts
++++ b/apps/web/src/components/usage/usagePagePreferences.ts
+@@ -7,7 +7,7 @@ const STORAGE_KEY = "t3code:usage-page-preferences:v1";
+ const UsagePagePreferencesSchema = Schema.Struct({
+   metric: Schema.Literals(["cost", "tokens", "limits"]),
+   windowDays: Schema.Literals([1, 7, 30, 90]),
+-  windowMode: Schema.optional(Schema.Literals(["preset", "all", "custom"])),
++  windowMode: Schema.optional(Schema.Literals(["preset", "today", "all", "custom"])),
+   customSinceDay: Schema.optional(Schema.String),
+   customUntilDay: Schema.optional(Schema.String),
+   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
+-- 
+2.56.1
+

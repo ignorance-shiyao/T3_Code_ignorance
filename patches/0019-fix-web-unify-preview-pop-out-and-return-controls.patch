@@ -1,7 +1,7 @@
 From 17362fabe853a721d2b6bf4194f5c096266fcd92 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:03 +0800
-Subject: [PATCH 19/32] fix(web): unify preview pop-out and return controls
+Subject: [PATCH 19/35] fix(web): unify preview pop-out and return controls
 
 Keep the external preview reachable after hiding the in-window mini player.
 ---

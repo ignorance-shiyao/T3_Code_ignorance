@@ -1,7 +1,7 @@
 From 97ad37074d741622aae5345229c199afbf04bce7 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:06 +0800
-Subject: [PATCH 25/32] fix(web): separate provider icons in the thread sidebar
+Subject: [PATCH 25/35] fix(web): separate provider icons in the thread sidebar
 
 Keep previous providers legible by putting their icons alongside the current one.
 ---

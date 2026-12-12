@@ -1,7 +1,7 @@
 From c806feafb37ada701481e31d7ac22c6a35ffab0a Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:07 +0800
-Subject: [PATCH 27/32] fix(web): order quota details by remaining allowance
+Subject: [PATCH 27/35] fix(web): order quota details by remaining allowance
 
 Surface the most constrained allowance first in the popover while keeping sidebar controls in place.
 ---

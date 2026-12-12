@@ -1,7 +1,7 @@
 From 3830758128917c5c713958c501274c8387bf2dd1 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 15:15:05 +0800
-Subject: [PATCH 07/32] feat(web): quota pill sits next to settings instead of
+Subject: [PATCH 07/35] feat(web): quota pill sits next to settings instead of
  the far right
 
 Right-aligned, the pill had to hide whenever the thread undo notice took the right edge. Next to the settings button both fit, so the pill stays visible.
