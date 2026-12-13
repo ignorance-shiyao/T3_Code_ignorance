@@ -30,6 +30,13 @@ import {
   useSpacesMetadata,
 } from "./spacesStore";
 
+interface SpaceEditorDraft {
+  readonly decision?: string;
+  readonly harnessRules?: string | undefined;
+  readonly harnessModel?: string | undefined;
+  readonly harnessSaved?: boolean;
+}
+
 export function SpacesPage() {
   const gt = useGT();
   const navigate = useNavigate();
@@ -43,10 +50,9 @@ export function SpacesPage() {
 
   const [search, setSearch] = useState("");
   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
-  const [decisionInput, setDecisionInput] = useState("");
-  const [harnessDraftRules, setHarnessDraftRules] = useState<string | null>(null);
-  const [harnessDraftModel, setHarnessDraftModel] = useState<string | null>(null);
-  const [harnessSavedNote, setHarnessSavedNote] = useState(false);
+  const [draftsBySpace, setDraftsBySpace] = useState<ReadonlyMap<string, SpaceEditorDraft>>(
+    () => new Map(),
+  );
 
   const uniqueThreadMap = new Map<string, (typeof live)[number]>();
   for (const thread of [...quiet, ...live]) {
@@ -66,6 +72,16 @@ export function SpacesPage() {
   const activeSpaceKey = activeProject
     ? `${activeProject.environmentId}:${activeProject.id}`
     : null;
+  const draft = activeSpaceKey ? draftsBySpace.get(activeSpaceKey) : undefined;
+  const decisionInput = draft?.decision ?? "";
+  const updateDraft = (patch: Partial<SpaceEditorDraft>) => {
+    if (!activeSpaceKey) return;
+    setDraftsBySpace((previous) => {
+      const next = new Map(previous);
+      next.set(activeSpaceKey, { ...previous.get(activeSpaceKey), ...patch });
+      return next;
+    });
+  };
   const activeSpaceMeta = activeSpaceKey ? spacesMeta[activeSpaceKey] : undefined;
 
   const spaceThreads = activeProject
@@ -120,7 +136,7 @@ export function SpacesPage() {
     event.preventDefault();
     if (!activeSpaceKey || !decisionInput.trim()) return;
     addSpaceDecision(activeSpaceKey, decisionInput, "manual");
-    setDecisionInput("");
+    updateDraft({ decision: "" });
   };
 
   return (
@@ -189,12 +205,7 @@ export function SpacesPage() {
                       key={key}
                       aria-current={isSelected ? "true" : undefined}
                       type="button"
-                      onClick={() => {
-                        setSelectedSpaceKey(key);
-                        setHarnessDraftRules(null);
-                        setHarnessDraftModel(null);
-                        setHarnessSavedNote(false);
-                      }}
+                      onClick={() => setSelectedSpaceKey(key)}
                       className={
                         isSelected
                           ? "flex w-full flex-col rounded-lg bg-accent px-3 py-2 text-left text-accent-foreground"
@@ -388,7 +399,7 @@ export function SpacesPage() {
                   <Input
                     size="sm"
                     value={decisionInput}
-                    onChange={(event) => setDecisionInput(event.currentTarget.value)}
+                    onChange={(event) => updateDraft({ decision: event.currentTarget.value })}
                     placeholder={gt`Record an architectural decision or handoff note for this space...`}
                     className="flex-1"
                   />
@@ -479,11 +490,15 @@ export function SpacesPage() {
                     onSubmit={(event) => {
                       event.preventDefault();
                       updateProjectHarness(activeSpaceKey, {
-                        rulesMarkdown: harnessDraftRules ?? effectiveHarness.rulesMarkdown,
+                        rulesMarkdown: draft?.harnessRules ?? effectiveHarness.rulesMarkdown,
                         preferredModelHint:
-                          harnessDraftModel ?? effectiveHarness.preferredModelHint,
+                          draft?.harnessModel ?? effectiveHarness.preferredModelHint,
                       });
-                      setHarnessSavedNote(true);
+                      updateDraft({
+                        harnessSaved: true,
+                        harnessModel: undefined,
+                        harnessRules: undefined,
+                      });
                     }}
                   >
                     <div className="space-y-1">
@@ -496,10 +511,12 @@ export function SpacesPage() {
                       <Input
                         id="space-harness-model"
                         size="sm"
-                        value={harnessDraftModel ?? effectiveHarness.preferredModelHint}
+                        value={draft?.harnessModel ?? effectiveHarness.preferredModelHint}
                         onChange={(event) => {
-                          setHarnessDraftModel(event.currentTarget.value);
-                          setHarnessSavedNote(false);
+                          updateDraft({
+                            harnessModel: event.currentTarget.value,
+                            harnessSaved: false,
+                          });
                         }}
                         placeholder={gt`Advisory only (never auto-switches provider)...`}
                       />
@@ -514,10 +531,12 @@ export function SpacesPage() {
                       <textarea
                         id="space-harness-rules"
                         rows={3}
-                        value={harnessDraftRules ?? effectiveHarness.rulesMarkdown}
+                        value={draft?.harnessRules ?? effectiveHarness.rulesMarkdown}
                         onChange={(event) => {
-                          setHarnessDraftRules(event.currentTarget.value);
-                          setHarnessSavedNote(false);
+                          updateDraft({
+                            harnessRules: event.currentTarget.value,
+                            harnessSaved: false,
+                          });
                         }}
                         placeholder={gt`Specify coding conventions, test commands, or AGENTS.md constraints for this space...`}
                         className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
@@ -525,7 +544,7 @@ export function SpacesPage() {
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-2xs text-muted-foreground">
-                        {harnessSavedNote
+                        {draft?.harnessSaved
                           ? gt`Project harness saved.`
                           : gt`Inherits global defaults unless overridden here.`}
                       </span>

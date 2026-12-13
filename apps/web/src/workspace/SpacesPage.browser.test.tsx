@@ -1,0 +1,101 @@
+import { expect, it, vi } from "vite-plus/test";
+import "~/index.css";
+import { render } from "../../test/render";
+import { SpacesPage } from "./SpacesPage";
+
+vi.mock(import("../state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: (() => [
+    { environmentId: "fixture-env", id: "alpha", title: "Alpha fixture" },
+    { environmentId: "fixture-env", id: "beta", title: "Beta fixture" },
+  ]) as never,
+}));
+
+it("keeps unsaved notes and harness drafts scoped to a project when the list is filtered", async () => {
+  await using screen = await render(<SpacesPage />);
+  const filter = screen.getByPlaceholder("Filter spaces...");
+  const notes = screen.getByPlaceholder(/Record an architectural decision/);
+  const rules = screen.getByLabelText(/Project execution rules/);
+  const save = screen.getByRole("button", { name: "Save", exact: true });
+
+  await notes.fill("Alpha-only architecture decision");
+  await rules.fill("Alpha-only execution rules");
+  await filter.fill("Beta");
+  await expect
+    .element(screen.getByRole("button", { name: /Beta fixture/ }))
+    .toHaveAttribute("aria-current", "true");
+  await expect.element(notes).toHaveValue("");
+  await expect.element(rules).not.toHaveValue("Alpha-only execution rules");
+  await expect.element(save).toBeDisabled();
+
+  await notes.fill("Beta-only architecture decision");
+  await rules.fill("Beta-only execution rules");
+  await filter.clear();
+  await screen.getByRole("button", { name: /Alpha fixture/ }).click();
+  await expect.element(notes).toHaveValue("Alpha-only architecture decision");
+  await expect.element(rules).toHaveValue("Alpha-only execution rules");
+  await screen.getByRole("button", { name: /Beta fixture/ }).click();
+  await expect.element(notes).toHaveValue("Beta-only architecture decision");
+  await expect.element(rules).toHaveValue("Beta-only execution rules");
+});
+
+const saveEffects = vi.hoisted(() => ({
+  addSpaceDecision: vi.fn(),
+  updateProjectHarness: vi.fn(),
+}));
+
+vi.mock(import("./spacesStore"), async (original) => ({
+  ...(await original()),
+  addSpaceDecision: saveEffects.addSpaceDecision,
+}));
+
+vi.mock(import("./harnessStore"), async (original) => ({
+  ...(await original()),
+  updateProjectHarness: saveEffects.updateProjectHarness,
+}));
+
+it("saves only the active project's content and keeps confirmation scoped to that project", async () => {
+  await using screen = await render(<SpacesPage />);
+  const project = (name: RegExp) => screen.getByRole("button", { name });
+  const notes = screen.getByPlaceholder(/Record an architectural decision/);
+  const rules = screen.getByLabelText(/Project execution rules/);
+  const model = screen.getByLabelText(/Preferred model hint/);
+  const confirm = screen.getByText("Project harness saved.");
+
+  await notes.fill("Alpha unsaved note");
+  await rules.fill("Alpha synthetic rule");
+  await model.fill("Alpha model hint");
+
+  await project(/Beta fixture/).click();
+  await notes.fill("Beta to save");
+  await rules.fill("Beta synthetic rule");
+  await model.fill("Beta model hint");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await screen.getByRole("button", { name: "Save harness" }).click();
+
+  expect(saveEffects.addSpaceDecision).toHaveBeenCalledExactlyOnceWith(
+    "fixture-env:beta",
+    "Beta to save",
+    "manual",
+  );
+  expect(saveEffects.updateProjectHarness).toHaveBeenCalledExactlyOnceWith("fixture-env:beta", {
+    rulesMarkdown: "Beta synthetic rule",
+    preferredModelHint: "Beta model hint",
+  });
+  await expect.element(confirm).toBeVisible();
+  await expect.element(notes).toHaveValue("");
+
+  await project(/Alpha fixture/).click();
+  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(notes).toHaveValue("Alpha unsaved note");
+  await expect.element(rules).toHaveValue("Alpha synthetic rule");
+  await expect.element(model).toHaveValue("Alpha model hint");
+
+  await project(/Beta fixture/).click();
+  await expect.element(confirm).toBeVisible();
+  await notes.fill("Beta next note");
+  await rules.fill("Beta next rule");
+  await rules.fill("");
+  await expect.element(confirm).not.toBeInTheDocument();
+  await expect.element(rules).toHaveValue("");
+});
