@@ -15,6 +15,7 @@ interface PreviewFindBarProps {
 export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBarProps) {
   const gt = useGT();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeQuery = useRef("");
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ active: number; matches: number } | null>(null);
 
@@ -29,7 +30,8 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   useEffect(() => {
     if (!previewBridge) return;
     const unsubscribe = previewBridge.onFindResult((event) => {
-      if (event.tabId !== tabId) return;
+      // The bridge does not identify the search text. An empty input can never own a result.
+      if (event.tabId !== tabId || activeQuery.current.length === 0) return;
       // Chromium reports -1 for a field an update leaves unchanged.
       setResult((previous) => ({
         active: event.activeMatchOrdinal >= 0 ? event.activeMatchOrdinal : (previous?.active ?? 0),
@@ -48,9 +50,10 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   };
 
   const handleQueryChange = (next: string) => {
+    activeQuery.current = next;
     setQuery(next);
+    setResult(null);
     if (next.length === 0) {
-      setResult(null);
       void previewBridge?.stopFindInPage(tabId).catch(() => undefined);
       return;
     }
@@ -79,7 +82,7 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   const noResults = hasQuery && result !== null && result.matches === 0;
   const label =
     hasQuery && result ? `${result.matches === 0 ? 0 : result.active}/${result.matches}` : "";
-  const navigationDisabled = !result || result.matches === 0;
+  const navigationDisabled = !hasQuery || !result || result.matches === 0;
 
   return (
     <div className="pointer-events-auto absolute top-3 right-3 z-40 w-[min(22rem,calc(100%-1.5rem))]">
