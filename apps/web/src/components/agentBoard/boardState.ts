@@ -6,7 +6,8 @@ import { randomUUID } from "../../lib/utils";
 
 export const boardStatuses = ["todo", "running", "review", "blocked", "done"] as const;
 export type BoardStatus = (typeof boardStatuses)[number];
-export type BoardRole = "implementation" | "review" | "test";
+export const boardRoles = ["plan", "implementation", "review", "test", "fix"] as const;
+export type BoardRole = (typeof boardRoles)[number];
 export type BoardPriority = "high" | "medium" | "low";
 
 export interface BoardAttempt {
@@ -43,7 +44,9 @@ export interface BoardTask {
   readonly decision: "open" | "done" | "returned";
   readonly completedAt?: string | undefined;
   readonly returnReason?: string;
-  readonly nextRole?: "review" | "test" | null;
+  readonly handoffSummary?: string | undefined;
+  readonly maxAttempts?: number | undefined;
+  readonly nextRole?: BoardRole | null;
   readonly priority?: BoardPriority;
   readonly scheduledAt?: string | null;
   readonly createdAt?: string;
@@ -219,7 +222,7 @@ export function readRoleModelSelectionDefaults(): RoleModelSelectionDefaults {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
     const result: RoleModelSelectionDefaults = {};
-    for (const role of ["implementation", "review", "test"] as const) {
+    for (const role of boardRoles) {
       const value = (parsed as Record<string, unknown>)[role];
       if (isValidModelSelection(value)) {
         result[role] = value;
@@ -251,7 +254,7 @@ export function readRoleModelDefaults(): RoleModelDefaults {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
     const result: RoleModelDefaults = {};
-    for (const role of ["implementation", "review", "test"] as const) {
+    for (const role of boardRoles) {
       const value = (parsed as Record<string, unknown>)[role];
       if (typeof value === "string" && value.length > 0) {
         result[role] = value;
@@ -295,7 +298,12 @@ export function parseBoard(snapshot: string): readonly BoardTask[] {
         typeof task?.acceptance !== "string" ||
         !["open", "done", "returned"].includes(task.decision) ||
         (task.completedAt != null && typeof task.completedAt !== "string") ||
-        (task.nextRole != null && task.nextRole !== "review" && task.nextRole !== "test") ||
+        (task.nextRole != null && !boardRoles.includes(task.nextRole)) ||
+        (task.handoffSummary != null && typeof task.handoffSummary !== "string") ||
+        (task.maxAttempts != null &&
+          (typeof task.maxAttempts !== "number" ||
+            !Number.isFinite(task.maxAttempts) ||
+            task.maxAttempts < 1)) ||
         (task.priority != null && !["high", "medium", "low"].includes(task.priority)) ||
         (task.scheduledAt != null && typeof task.scheduledAt !== "string") ||
         (task.createdAt != null && typeof task.createdAt !== "string") ||
@@ -314,7 +322,7 @@ export function parseBoard(snapshot: string): readonly BoardTask[] {
             typeof run?.text !== "string" ||
             typeof run?.createdAt !== "string" ||
             typeof run?.worktree !== "boolean" ||
-            !["implementation", "review", "test"].includes(run.role) ||
+            !boardRoles.includes(run.role) ||
             !["pending", "accepted", "uncertain", "rejected"].includes(run.launch),
         ),
     )

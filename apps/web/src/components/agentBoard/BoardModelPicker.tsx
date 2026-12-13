@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
   type ModelSelection,
@@ -6,13 +7,24 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import {
+  collectLimitAccounts,
+  collectLimitPools,
+  displayLimitWindows,
+} from "@t3tools/shared/usageLimits";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronDownIcon } from "lucide-react";
 
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
-import { providerInstanceEntriesFor, shouldShowInstanceBadge } from "../../providerInstances";
+import {
+  providerInstanceEntriesFor,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { cn } from "../../lib/utils";
+import { environmentPresentations } from "../../state/presentation";
 import { ComposerEffortColumn, describeComposerEffort } from "../chat/ComposerModelEffort";
 import { resolveModelPickerSelectedModel } from "../chat/ModelPickerContent";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -48,6 +60,9 @@ function BoardModelPickerInner({
   const gt = useGT();
   const resolve = useMessages();
   const settings = useEnvironmentSettings(environmentId);
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const nowMinute = useNowMinute();
+  const now = Date.parse(`${nowMinute}:00Z`);
   const providerList = providers ?? [];
   const instanceEntries = providerInstanceEntriesFor(providerList, settings, projectId ?? null);
 
@@ -123,8 +138,31 @@ function BoardModelPickerInner({
     ? getDisplayModelName(resolvedSelectedModel)
     : activeModel || gt`Choose model`;
 
+  const lowQuotaPercent = (() => {
+    if (!activeEntry) return null;
+    const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+    const pool = pools.find((item) => String(item.driver) === String(activeEntry.driverKind));
+    if (!pool) return null;
+    const windows = displayLimitWindows(pool);
+    if (windows.length === 0) return null;
+    const minPct = windows.reduce(
+      (min, w) => Math.min(min, w.remainingPercent),
+      windows[0]!.remainingPercent,
+    );
+    return minPct <= 15 ? minPct : null;
+  })();
+
   const triggerSuffix = (
     <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1.5">
+      {lowQuotaPercent !== null ? (
+        <span
+          aria-label={gt`Provider quota is running low (${{ percent: lowQuotaPercent }}% remaining)`}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-destructive/12 px-1.5 py-0.5 text-3xs font-semibold text-destructive tabular-nums"
+        >
+          <AlertTriangleIcon aria-hidden="true" className="size-2.5" />
+          {lowQuotaPercent}%
+        </span>
+      ) : null}
       {sourceLabel ? (
         <span className="hidden max-w-28 truncate rounded-md bg-muted/70 px-1.5 py-0.5 text-2xs font-normal text-muted-foreground sm:inline-block">
           {sourceLabel}
@@ -204,17 +242,19 @@ export function BoardModelChip({
   selection,
   providers,
   environmentId,
+  preResolvedEntries,
   className,
 }: {
   readonly selection: ModelSelection;
   readonly providers: readonly ServerProvider[] | undefined;
   readonly environmentId: EnvironmentId;
+  readonly preResolvedEntries?: readonly ProviderInstanceEntry[] | undefined;
   readonly className?: string;
 }) {
   const resolve = useMessages();
   const settings = useEnvironmentSettings(environmentId);
   const providerList = providers ?? [];
-  const entries = providerInstanceEntriesFor(providerList, settings, null);
+  const entries = preResolvedEntries ?? providerInstanceEntriesFor(providerList, settings, null);
   const entry = entries.find((item) => item.instanceId === selection.instanceId) ?? null;
   const showBadge = entry !== null ? shouldShowInstanceBadge(entry, entries) : false;
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
