@@ -1,6 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../test/render";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -113,4 +114,20 @@ it("does not replace a draft that changed after its old content was shown", asyn
   } finally {
     store().setPrompt(a, "");
   }
+});
+
+it("changes the visible review category with radio-group arrow keys", async () => {
+  await using screen = await render(<ReviewCenterPage />);
+  const group = screen.getByRole("radiogroup", { name: "Review category" });
+  const all = group.getByRole("radio", { name: "All", exact: true });
+  const design = group.getByRole("radio", { name: "Design", exact: true });
+  await all.click();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(design).toHaveFocus();
+  await expect.element(design).toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByText("Check the result")).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: "Copy prompt" })).toBeDisabled();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(all).toHaveFocus();
+  await expect.element(screen.getByText("Check the result")).toBeVisible();
 });

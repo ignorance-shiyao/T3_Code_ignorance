@@ -1,3 +1,5 @@
+import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -359,8 +361,9 @@ export function ReviewCenterPage() {
             data-workspace-filters=""
             className="flex flex-wrap items-center justify-between gap-2"
           >
-            <div
-              role="radiogroup"
+            <RadioGroupPrimitive
+              value={kindFilter}
+              onValueChange={setKindFilter}
               aria-label={gt`Review category`}
               data-glass-host={webglGlassActive ? "" : undefined}
               className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
@@ -374,16 +377,15 @@ export function ReviewCenterPage() {
                   { id: "acceptance_check", label: gt`Acceptance` },
                 ] as const
               ).map((tab) => (
-                <button
+                <RadioPrimitive.Root
                   key={tab.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={kindFilter === tab.id}
-                  onClick={() => setKindFilter(tab.id)}
+                  render={<button type="button" />}
+                  nativeButton
+                  value={tab.id}
                   className={
                     kindFilter === tab.id
-                      ? "relative rounded-md px-2 py-1 font-medium text-primary"
-                      : "relative rounded-md px-2 py-1 font-medium text-muted-foreground hover:text-foreground"
+                      ? "relative rounded-md px-2 py-1 font-medium text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                      : "relative rounded-md px-2 py-1 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                   }
                 >
                   {kindFilter === tab.id ? (
@@ -394,9 +396,9 @@ export function ReviewCenterPage() {
                     />
                   ) : null}
                   <span className="relative z-20">{tab.label}</span>
-                </button>
+                </RadioPrimitive.Root>
               ))}
-            </div>
+            </RadioGroupPrimitive>
 
             <select
               aria-label={gt`Filter by status`}
