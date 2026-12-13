@@ -1,0 +1,275 @@
+From aa9543ae44c51578479d684186a3348dde555461 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:52:57 -0500
+Subject: [PATCH] fix(web): support keyboard navigation of usage chart values
+
+Reuse the chart tooltip for keyboard movement across periods while keeping pointer interaction and the accessible data table.
+---
+ .../usage/UsageProviderChart.browser.test.tsx | 42 ++++++++
+ .../components/usage/UsageProviderChart.tsx   | 96 ++++++++++++++++---
+ 2 files changed, 123 insertions(+), 15 deletions(-)
+
+diff --git a/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx b/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx
+index d1e6516c..1e5882cd 100644
+--- a/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx
++++ b/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx
+@@ -1,6 +1,7 @@
+ import type { UsageProviderKind } from "@t3tools/contracts";
+ import type { DailyTotals } from "@t3tools/shared/usageMerge";
+ import { expect, it } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { render } from "../../../test/render";
+@@ -35,3 +36,44 @@ it("plots a single reporting day once instead of drawing an empty trend", async
+   expect(visibleDateLabels).toHaveLength(1);
+   await expect.element(screen.getByText("Daily processed tokens by provider")).toBeInTheDocument();
+ });
++
++it("lets keyboard users move between usage periods without a pointer", async () => {
++  const days = ["2026-11-01", "2026-11-02"];
++  const daily: DailyTotals[] = days.map((day, index) => {
++    const total = { costUsd: 0, totalTokens: index === 0 ? 1100 : 2700 };
++    return {
++      day,
++      ...total,
++      byProvider: new Map<UsageProviderKind, typeof total>([["codex", total]]),
++    };
++  });
++  await using screen = await render(
++    <UsageProviderChart
++      providers={["codex"]}
++      days={days}
++      daily={daily}
++      hours={[]}
++      hourly={[]}
++      metric="tokens"
++      referenceTime={undefined}
++      resolution="day"
++      timeZone="America/New_York"
++      hour12={false}
++    />,
++  );
++  const plot = screen.getByRole("group", { name: "Daily processed tokens by provider" });
++  (plot.element() as HTMLElement).focus();
++  await expect.element(plot).toHaveFocus();
++  await userEvent.keyboard("{Home}");
++  const tooltip = screen.getByRole("tooltip");
++  await expect.poll(() => tooltip.element().textContent).toContain("1.10K");
++  await userEvent.keyboard("{ArrowRight}");
++  await expect.poll(() => tooltip.element().textContent).toContain("2.70K");
++  await userEvent.keyboard("{ArrowLeft}");
++  await expect.poll(() => tooltip.element().textContent).toContain("1.10K");
++  await userEvent.keyboard("{End}");
++  await expect.poll(() => tooltip.element().textContent).toContain("2.70K");
++  await userEvent.keyboard("{Escape}");
++  await expect.element(tooltip).not.toBeInTheDocument();
++  await expect.element(plot).toHaveFocus();
++});
+diff --git a/apps/web/src/components/usage/UsageProviderChart.tsx b/apps/web/src/components/usage/UsageProviderChart.tsx
+index 8ec747a0..3dac7176 100644
+--- a/apps/web/src/components/usage/UsageProviderChart.tsx
++++ b/apps/web/src/components/usage/UsageProviderChart.tsx
+@@ -1,7 +1,7 @@
+ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+ import type { UsageProviderKind } from "@t3tools/contracts";
+ import { T, useGT, useLocale, useMessages } from "gt-react";
+-import { useLayoutEffect, useRef, useState } from "react";
++import { useId, useLayoutEffect, useRef, useState } from "react";
+ 
+ import type { DailyTotals, HourlyTotals } from "@t3tools/shared/usageMerge";
+ import {
+@@ -233,6 +233,7 @@ function buildChart(
+ 
+ function UsageChartTooltip({
+   tooltipRef,
++  id,
+   label,
+   column,
+   providers,
+@@ -240,6 +241,7 @@ function UsageChartTooltip({
+   format,
+ }: {
+   readonly tooltipRef: React.Ref<HTMLDivElement>;
++  readonly id: string;
+   readonly label: string;
+   readonly column: DayColumn | undefined;
+   readonly providers: readonly UsageProviderKind[];
+@@ -250,6 +252,8 @@ function UsageChartTooltip({
+   return (
+     <div
+       ref={tooltipRef}
++      id={id}
++      role="tooltip"
+       data-usage-chart-tooltip="true"
+       className="surface-glass pointer-events-none absolute z-10 min-w-36 max-w-full rounded-xl border border-border/50 px-2.5 py-2 text-xs shadow-lg"
+       style={{
+@@ -294,6 +298,7 @@ function UsageChartTooltip({
+ }
+ 
+ function UsageChartPlot({
++  accessibilityLabel,
+   periods,
+   columns,
+   stepX,
+@@ -303,6 +308,7 @@ function UsageChartPlot({
+   formatTooltipPeriod,
+   children,
+ }: {
++  readonly accessibilityLabel: string;
+   readonly periods: readonly string[];
+   readonly columns: readonly DayColumn[];
+   readonly stepX: number;
+@@ -314,19 +320,33 @@ function UsageChartPlot({
+ }) {
+   // The pointer's x as a fraction of the plot, so a period change re-derives the hovered bucket.
+   const [hoverFraction, setHoverFraction] = useState<number | null>(null);
++  const [keyboardPeriod, setKeyboardPeriod] = useState<string | null>(null);
++  const tooltipId = useId();
+   const plotRef = useRef<HTMLDivElement | null>(null);
+   const tooltipRef = useRef<HTMLDivElement | null>(null);
+   const hoverPositionRef = useRef<{ x: number; y: number } | null>(null);
+-  const hoverIndex =
++  const keyboardIndex = keyboardPeriod === null ? -1 : periods.indexOf(keyboardPeriod);
++  const pointerIndex =
+     hoverFraction === null || periods.length === 0
+       ? null
+       : Math.min(periods.length - 1, Math.round(hoverFraction * (periods.length - 1)));
++  const hoverIndex = keyboardIndex >= 0 ? keyboardIndex : pointerIndex;
+ 
+   const positionTooltip = () => {
+     const plot = plotRef.current;
+     const tooltip = tooltipRef.current;
+-    const hoverPosition = hoverPositionRef.current;
+-    if (plot === null || tooltip === null || hoverPosition === null) return;
++    if (plot === null || tooltip === null) return;
++    const keyboardPoint =
++      keyboardIndex >= 0
++        ? {
++            x:
++              plot.clientWidth *
++              (periods.length === 1 ? 0.5 : keyboardIndex / (periods.length - 1)),
++            y: plot.clientHeight * 0.36,
++          }
++        : null;
++    const hoverPosition = keyboardPoint ?? hoverPositionRef.current;
++    if (hoverPosition === null) return;
+ 
+     const gap = 12;
+     const tooltipWidth = tooltip.offsetWidth;
+@@ -368,16 +388,59 @@ function UsageChartPlot({
+     const localY = Math.min(bounds.height, Math.max(0, event.clientY - bounds.top));
+     hoverPositionRef.current = { x: localX, y: localY };
+     positionTooltip();
++    setKeyboardPeriod(null);
+     setHoverFraction(localX / bounds.width);
+   };
+ 
++  const handleKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
++    if (!periods.length) return;
++    if (event.key === "Escape") {
++      if (hoverIndex === null) return;
++      setKeyboardPeriod(null);
++      hoverPositionRef.current = null;
++      setHoverFraction(null);
++      event.preventDefault();
++      event.stopPropagation();
++      return;
++    }
++    const last = periods.length - 1;
++    let index: number;
++    switch (event.key) {
++      case "Home":
++        index = 0;
++        break;
++      case "End":
++        index = last;
++        break;
++      case "ArrowLeft":
++        index = Math.max(0, (hoverIndex ?? 1) - 1);
++        break;
++      case "ArrowRight":
++        index = Math.min(last, (hoverIndex ?? -1) + 1);
++        break;
++      default:
++        return;
++    }
++    event.preventDefault();
++    const next = periods[index];
++    if (next === undefined) return;
++    setHoverFraction(null);
++    setKeyboardPeriod(next);
++  };
++
+   const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
+   const hoverX = periods.length === 1 ? VIEW_WIDTH / 2 : (hoverIndex ?? 0) * stepX;
+ 
+   return (
+     <div
+       ref={plotRef}
+-      className="relative h-56 flex-1"
++      className="relative h-56 flex-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++      role="group"
++      aria-label={accessibilityLabel}
++      aria-describedby={keyboardIndex >= 0 ? tooltipId : undefined}
++      tabIndex={periods.length ? 0 : undefined}
++      onKeyDown={handleKey}
++      onBlur={() => setKeyboardPeriod(null)}
+       onMouseMove={handleMove}
+       onMouseLeave={() => {
+         hoverPositionRef.current = null;
+@@ -408,6 +471,7 @@ function UsageChartPlot({
+       {hoverIndex === null || hoveredPeriod === undefined ? null : (
+         <UsageChartTooltip
+           tooltipRef={tooltipRef}
++          id={tooltipId}
+           label={formatTooltipPeriod(hoveredPeriod)}
+           column={columns[hoverIndex]}
+           providers={providers}
+@@ -465,6 +529,15 @@ export function UsageProviderChart({
+       ? formatRelativeHourShort(period, referenceTime, timeZone, hour12, m, locale)
+       : formatPeriod(period);
+ 
++  const chartLabel =
++    resolution === "hour"
++      ? metric === "tokens"
++        ? gt`Hourly processed tokens by provider`
++        : gt`Hourly cost by provider`
++      : metric === "tokens"
++        ? gt`Daily processed tokens by provider`
++        : gt`Daily cost by provider`;
++
+   return (
+     <div className="flex flex-col gap-1">
+       <div className="flex gap-2">
+@@ -483,6 +556,7 @@ export function UsageProviderChart({
+         </div>
+ 
+         <UsageChartPlot
++          accessibilityLabel={chartLabel}
+           periods={periods}
+           columns={columns}
+           stepX={stepX}
+@@ -583,19 +657,11 @@ export function UsageProviderChart({
+         ))}
+       </div>
+ 
+-      {/* The plot and its axes are hover-only; this carries the same figures for screen readers.
++      {/* Keep all values available as a tabular alternative to the interactive plot.
+           sr-only sits on a wrapper: Firefox does not clip a table's caption by the table's own box. */}
+       <div className="sr-only">
+         <table>
+-          <caption>
+-            {resolution === "hour"
+-              ? metric === "tokens"
+-                ? gt`Hourly processed tokens by provider`
+-                : gt`Hourly cost by provider`
+-              : metric === "tokens"
+-                ? gt`Daily processed tokens by provider`
+-                : gt`Daily cost by provider`}
+-          </caption>
++          <caption>{chartLabel}</caption>
+           <thead>
+             <tr>
+               <th scope="col">{resolution === "hour" ? gt`Hour` : gt`Day`}</th>
