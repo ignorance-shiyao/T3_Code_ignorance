@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useGT } from "gt-react";
 import { T3GlassLayer, useWebGL2GlassActive } from "./liquid-glass-ui/T3LiquidGlassAdapter";
 import { resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
-import { useUiStyle } from "./uiStyleStore";
+import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 const RULER_TOP = ["00 · 10 · 20", "30 · 40 · 50", "60 · 70 · 80", "90 · 100"];
 const RULER_BOTTOM = ["1.50", "2.00", "2.50", "3.00", "3.50"];
@@ -13,7 +13,8 @@ const RULER_BOTTOM = ["1.50", "2.00", "2.50", "3.00", "3.50"];
  */
 export function OpticalRefractionBench() {
   const gt = useGT();
-  const { uiStyle, reducedTransparency } = useUiStyle();
+  const { uiStyle } = useUiStyle();
+  const reducedTransparency = useReducedTransparency();
   const webglGlassActive = useWebGL2GlassActive();
   const [offsetX, setOffsetX] = useState(0);
 

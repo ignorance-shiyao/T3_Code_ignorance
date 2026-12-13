@@ -104,7 +104,7 @@ import {
   useWebGL2GlassActive,
 } from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 import { OpticalChartLens, useOpticalGlass } from "../../workspace/useOpticalGlass";
-import { useUiStyle } from "../../workspace/uiStyleStore";
+import { useReducedTransparency, useUiStyle } from "../../workspace/uiStyleStore";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import {
@@ -1001,7 +1001,8 @@ function UsageOverview({
     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
     0,
   );
-  const { uiStyle, reducedTransparency } = useUiStyle();
+  const { uiStyle } = useUiStyle();
+  const reducedTransparency = useReducedTransparency();
   const [showOpticalLens, setShowOpticalLens] = useState(false);
   const chartAreaRef = useRef<HTMLDivElement | null>(null);
   const canShowOpticalLens = uiStyle === "liquid-glass" && !reducedTransparency;

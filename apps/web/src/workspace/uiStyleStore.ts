@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { detectWebGL2Support } from "./liquid-glass-ui/T3LiquidGlassAdapter";
+import { detectWebGL2Support } from "./liquid-glass-ui/webGL2Support";
 import { resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
 
 export type UiStyle = "flat" | "liquid-glass";
@@ -14,6 +14,15 @@ export interface UiStylePreferences {
 
 const STORAGE_KEY = "t3code:ui-style:v1";
 const CHANGE_EVENT = "t3-ui-style-change";
+const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce)";
+
+function getSystemTransparencyQuery(): MediaQueryList | undefined {
+  return typeof window === "undefined" ? undefined : window.matchMedia?.(REDUCED_TRANSPARENCY);
+}
+
+function shouldReduceTransparency(prefs: UiStylePreferences): boolean {
+  return prefs.reducedTransparency || getSystemTransparencyQuery()?.matches === true;
+}
 
 const DEFAULT_PREFS: UiStylePreferences = {
   uiStyle: "flat",
@@ -46,8 +55,9 @@ export function readUiStylePreferences(): UiStylePreferences {
 export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const reducedTransparency = shouldReduceTransparency(prefs);
   root.dataset.uiStyle = prefs.uiStyle;
-  if (prefs.reducedTransparency) {
+  if (reducedTransparency) {
     root.dataset.reducedTransparency = "true";
   } else {
     delete root.dataset.reducedTransparency;
@@ -62,11 +72,11 @@ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
   } else {
     delete root.dataset.chatBubbleTheme;
   }
-  if (prefs.uiStyle === "liquid-glass" && !prefs.reducedTransparency) {
+  if (prefs.uiStyle === "liquid-glass" && !reducedTransparency) {
     if (detectWebGL2Support()) {
       root.dataset.opticalGlass = "webgl2";
     } else {
-      const opticalMode = resolveOpticalGlassEngineMode(prefs.uiStyle, prefs.reducedTransparency);
+      const opticalMode = resolveOpticalGlassEngineMode(prefs.uiStyle, reducedTransparency);
       root.dataset.opticalGlass = opticalMode === "svg-optical" ? "svg" : "fallback";
     }
   } else {
@@ -128,6 +138,41 @@ function subscribe(notify: () => void): () => void {
     window.removeEventListener("storage", onStorage);
     window.removeEventListener(CHANGE_EVENT, notify);
   };
+}
+
+// All optical surfaces share one native listener. System changes affect the active
+// renderer without writing the application's own switch back to localStorage.
+const opticalSubscribers = new Set<() => void>();
+let observedSystemTransparency: MediaQueryList | undefined;
+
+function onSystemTransparencyChange(): void {
+  applyUiStyleToDocument(getSnapshot());
+  for (const notify of opticalSubscribers) notify();
+}
+
+function subscribeToTransparency(notify: () => void): () => void {
+  if (opticalSubscribers.size === 0) {
+    observedSystemTransparency = getSystemTransparencyQuery();
+    observedSystemTransparency?.addEventListener("change", onSystemTransparencyChange);
+  }
+  opticalSubscribers.add(notify);
+  const unsubscribe = subscribe(notify);
+  return () => {
+    unsubscribe();
+    opticalSubscribers.delete(notify);
+    if (opticalSubscribers.size === 0) {
+      observedSystemTransparency?.removeEventListener("change", onSystemTransparencyChange);
+      observedSystemTransparency = undefined;
+    }
+  };
+}
+
+export function useReducedTransparency(): boolean {
+  return useSyncExternalStore(
+    subscribeToTransparency,
+    () => shouldReduceTransparency(getSnapshot()),
+    () => false,
+  );
 }
 
 // Apply persisted style immediately on module load to avoid FOUC.

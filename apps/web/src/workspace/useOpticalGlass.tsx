@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
 import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
-import { useUiStyle } from "./uiStyleStore";
+import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 export interface UseOpticalGlassOptions {
   /** Displacement intensity scale passed to SVG <feDisplacementMap>. Default 18. */
@@ -25,7 +25,8 @@ export function useOpticalGlass<T extends HTMLElement = HTMLElement>(
   options: UseOpticalGlassOptions = {},
 ): React.RefObject<T | null> {
   const ref = useRef<T | null>(null);
-  const { uiStyle, reducedTransparency } = useUiStyle();
+  const { uiStyle } = useUiStyle();
+  const reducedTransparency = useReducedTransparency();
   const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency);
   const strength = options.strength ?? 18;
   const blurPx = options.blurPx ?? 2.5;
@@ -87,7 +88,8 @@ export function OpticalChartLens({
   readonly containerRef: React.RefObject<HTMLElement | null>;
 }) {
   const gt = useGT();
-  const { uiStyle, reducedTransparency } = useUiStyle();
+  const { uiStyle } = useUiStyle();
+  const reducedTransparency = useReducedTransparency();
   const [pos, setPos] = useState<{ x: number; y: number }>({ x: 180, y: 64 });
   const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
   const lensRef = useOpticalGlass<HTMLDivElement>({

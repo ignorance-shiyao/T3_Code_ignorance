@@ -112,3 +112,29 @@ it("keeps appearance usable when accessing localStorage itself throws", () => {
     updateUiStylePreferences(previous);
   }
 });
+
+it("skips the WebGL2 probe when the system requests reduced transparency", () => {
+  const dataset: Record<string, string> = {};
+  const matches = { matches: true };
+  const createElement = vi.fn(() => ({ getContext: () => null }));
+  vi.stubGlobal("document", { documentElement: { dataset }, createElement });
+  vi.stubGlobal("window", { matchMedia: () => matches });
+  try {
+    const prefs = {
+      ...readUiStylePreferences(),
+      uiStyle: "liquid-glass" as const,
+      reducedTransparency: false,
+    };
+    applyUiStyleToDocument(prefs);
+    expect(dataset.reducedTransparency).toBe("true");
+    expect(dataset.opticalGlass).toBeUndefined();
+    expect(createElement).not.toHaveBeenCalled();
+
+    matches.matches = false;
+    applyUiStyleToDocument(prefs);
+    expect(dataset.reducedTransparency).toBeUndefined();
+    expect(dataset.opticalGlass).toBe("fallback");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
