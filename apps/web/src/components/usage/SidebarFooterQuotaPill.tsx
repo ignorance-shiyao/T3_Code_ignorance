@@ -642,7 +642,11 @@ function findQuotaReset(
   return null;
 }
 
-export function SidebarFooterQuotaPill() {
+export function SidebarFooterQuotaPill({
+  layout = "horizontal",
+}: {
+  readonly layout?: "horizontal" | "vertical";
+} = {}) {
   const gt = useGT();
   const navigate = useNavigate();
   const nowMinute = useNowMinute();
@@ -667,8 +671,9 @@ export function SidebarFooterQuotaPill() {
     return <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />;
   }
 
-  return (
-    <SidebarMenuItem className="flex shrink-0 items-center">
+  const isVertical = layout === "vertical";
+  const content = (
+    <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={
@@ -676,7 +681,9 @@ export function SidebarFooterQuotaPill() {
               type="button"
               aria-label={gt`View agent quotas and usage summary`}
               className={cn(
-                "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
+                isVertical
+                  ? "flex w-9 flex-col items-center gap-1.5 rounded-lg py-1.5 transition-colors"
+                  : "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
                 "hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
                 open && "bg-accent/80",
               )}
@@ -685,6 +692,24 @@ export function SidebarFooterQuotaPill() {
                 const top = q.windows[0];
                 const bottom = q.windows[1];
                 if (!top) return null;
+                if (isVertical) {
+                  const minPct = bottom
+                    ? Math.min(top.remainingPercent, bottom.remainingPercent)
+                    : top.remainingPercent;
+                  return (
+                    <span key={q.id} className="flex flex-col items-center gap-0.5 leading-none">
+                      <DriverLogo driverId={q.id} size={13} />
+                      <span
+                        className={cn(
+                          "text-3xs font-semibold tabular-nums leading-none",
+                          pctTextClass(minPct),
+                        )}
+                      >
+                        {minPct}%
+                      </span>
+                    </span>
+                  );
+                }
                 return (
                   <span key={q.id} className="inline-flex shrink-0 items-center gap-1">
                     <DriverLogo driverId={q.id} size={13} />
@@ -723,7 +748,11 @@ export function SidebarFooterQuotaPill() {
             </button>
           }
         />
-        <PopoverPopup side="top" align="start" sideOffset={8}>
+        <PopoverPopup
+          side={isVertical ? "right" : "top"}
+          align={isVertical ? "end" : "start"}
+          sideOffset={8}
+        >
           {open ? (
             <SidebarQuotaPopoverBody
               quotas={quotas}
@@ -737,6 +766,12 @@ export function SidebarFooterQuotaPill() {
         </PopoverPopup>
       </Popover>
       <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />
-    </SidebarMenuItem>
+    </>
   );
+
+  if (isVertical) {
+    return <div className="flex shrink-0 flex-col items-center">{content}</div>;
+  }
+
+  return <SidebarMenuItem className="flex shrink-0 items-center">{content}</SidebarMenuItem>;
 }

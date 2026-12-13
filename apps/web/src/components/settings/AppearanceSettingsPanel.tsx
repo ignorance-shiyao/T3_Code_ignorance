@@ -21,6 +21,10 @@ import {
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
+import { CUSTOM_FRONTEND_META } from "../../workspace/buildMeta";
+import { setExtensionEnabled, useExtensionFlags } from "../../workspace/extensionRegistry";
+import { useUiStyle } from "../../workspace/uiStyleStore";
+import { exportWorkspaceConfigJson } from "../../workspace/workspaceBackup";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -108,6 +112,17 @@ export function AppearanceSettingsPanel() {
   const gt = useGT();
   const m = useMessages();
   const customThemes = useCustomThemes();
+  const extensionFlags = useExtensionFlags();
+  const {
+    uiStyle,
+    reducedTransparency,
+    reducedMotion,
+    chatBubbleTheme,
+    setUiStyle,
+    setReducedTransparency,
+    setReducedMotion,
+    setChatBubbleTheme,
+  } = useUiStyle();
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -176,6 +191,122 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
+        <SettingsRow
+          id="setting-ui-style"
+          title={gt`UI style`}
+          description={gt`Switch between T3 Flat and Liquid Glass (CSS material approximation for web and Electron). Independent of light, dark, and custom themes.`}
+          resetAction={
+            uiStyle !== "flat" ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset UI style to T3 Flat`}
+                onClick={() => setUiStyle("flat")}
+              />
+            ) : null
+          }
+          control={
+            <div
+              role="radiogroup"
+              aria-label={gt`UI style`}
+              className="inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={uiStyle === "flat"}
+                onClick={() => setUiStyle("flat")}
+                className={
+                  uiStyle === "flat"
+                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
+                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                }
+              >
+                {gt`T3 Flat`}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={uiStyle === "liquid-glass"}
+                onClick={() => setUiStyle("liquid-glass")}
+                className={
+                  uiStyle === "liquid-glass"
+                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
+                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                }
+              >
+                {gt`Liquid Glass`}
+              </button>
+            </div>
+          }
+        />
+
+        {uiStyle === "liquid-glass" ? (
+          <SettingsRow
+            id="setting-reduced-transparency"
+            title={gt`Reduce transparency`}
+            description={gt`Replace translucent glass surfaces with solid high-contrast surfaces to improve legibility and reduce GPU work.`}
+            control={
+              <Switch
+                aria-label={gt`Reduce transparency`}
+                checked={reducedTransparency}
+                onCheckedChange={setReducedTransparency}
+              />
+            }
+          />
+        ) : null}
+
+        <SettingsRow
+          id="setting-reduced-motion"
+          title={gt`Reduce motion`}
+          description={gt`Disable non-essential interface transitions and animations across workspace surfaces.`}
+          control={
+            <Switch
+              aria-label={gt`Reduce motion`}
+              checked={reducedMotion}
+              onCheckedChange={setReducedMotion}
+            />
+          }
+        />
+
+        <SettingsRow
+          id="setting-chat-bubble-theme"
+          title={gt`Conversation bubble style`}
+          description={gt`Independent of UI style. Switch user message bubbles between T3 default and iMessage-inspired rounded bubbles.`}
+          control={
+            <div
+              role="radiogroup"
+              aria-label={gt`Conversation bubble style`}
+              className="inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={chatBubbleTheme === "default"}
+                onClick={() => setChatBubbleTheme("default")}
+                className={
+                  chatBubbleTheme === "default"
+                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
+                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                }
+              >
+                {gt`Default`}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={chatBubbleTheme === "imessage"}
+                onClick={() => setChatBubbleTheme("imessage")}
+                className={
+                  chatBubbleTheme === "imessage"
+                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
+                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                }
+              >
+                {gt`iMessage`}
+              </button>
+            </div>
+          }
+        />
+
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt`Adjust the contrast of colors and borders across the interface.`}
@@ -535,6 +666,90 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <TypographySection />
+
+      <SettingsSection id="appearance-extensions" title={gt`Workspace extensions`}>
+        <SettingsRow
+          id="setting-ext-nav-rail"
+          title={gt`Left icon navigation rail`}
+          description={gt`Pin a compact 44px icon rail on the far left for one-click access to Home, Spaces, Board, and Review Center.`}
+          control={
+            <Switch
+              aria-label={gt`Left icon navigation rail`}
+              checked={extensionFlags.navRail}
+              onCheckedChange={(checked) => setExtensionEnabled("navRail", Boolean(checked))}
+            />
+          }
+        />
+        <SettingsRow
+          id="setting-ext-home"
+          title={gt`Home decision workspace`}
+          description={gt`Show Home navigation entry. Disabling hides the entry without deleting saved data.`}
+          control={
+            <Switch
+              aria-label={gt`Home decision workspace`}
+              checked={extensionFlags.home}
+              onCheckedChange={(checked) => setExtensionEnabled("home", Boolean(checked))}
+            />
+          }
+        />
+        <SettingsRow
+          id="setting-ext-spaces"
+          title={gt`Spaces project workspaces`}
+          description={gt`Show persistent project Spaces and Agent Harness settings.`}
+          control={
+            <Switch
+              aria-label={gt`Spaces project workspaces`}
+              checked={extensionFlags.spaces}
+              onCheckedChange={(checked) => setExtensionEnabled("spaces", Boolean(checked))}
+            />
+          }
+        />
+        <SettingsRow
+          id="setting-ext-review-center"
+          title={gt`Review center & Design feedback`}
+          description={gt`Show Review Center entry for diff comments and visual design annotations.`}
+          control={
+            <Switch
+              aria-label={gt`Review center & Design feedback`}
+              checked={extensionFlags.reviewCenter}
+              onCheckedChange={(checked) => setExtensionEnabled("reviewCenter", Boolean(checked))}
+            />
+          }
+        />
+        <SettingsRow
+          id="setting-ext-project-pulse"
+          title={gt`Project Pulse in Usage`}
+          description={gt`Display real-time per-project activity summary at the bottom of the Usage page.`}
+          control={
+            <Switch
+              aria-label={gt`Project Pulse in Usage`}
+              checked={extensionFlags.projectPulse}
+              onCheckedChange={(checked) => setExtensionEnabled("projectPulse", Boolean(checked))}
+            />
+          }
+        />
+        <SettingsRow
+          id="setting-custom-frontend-meta"
+          title={gt`Custom frontend build`}
+          description={gt`${CUSTOM_FRONTEND_META.edition} ${CUSTOM_FRONTEND_META.version} · Upstream ${CUSTOM_FRONTEND_META.upstreamBaseline} · Use View -> Restore Bundled Frontend to revert.`}
+          control={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(exportWorkspaceConfigJson());
+                }}
+                className="rounded-md border border-border bg-background px-2 py-1 text-2xs font-medium text-foreground transition-colors hover:bg-accent"
+              >
+                {gt`Copy config JSON`}
+              </button>
+              <span className="rounded-md bg-muted px-2 py-1 font-mono text-2xs text-muted-foreground">
+                {CUSTOM_FRONTEND_META.version}
+              </span>
+            </div>
+          }
+        />
+      </SettingsSection>
     </SettingsPageContainer>
   );
 }

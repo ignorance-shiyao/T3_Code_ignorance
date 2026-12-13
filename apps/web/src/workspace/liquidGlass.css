@@ -1,0 +1,180 @@
+/*
+ * Adaptive Agent Workspace — Liquid Glass 2.0 material layer & optional chat themes.
+ * Scoped strictly to `html[data-ui-style="liquid-glass"]` so T3 Code Flat stays untouched.
+ * CSS material approximation inspired by Apple HIG Materials for web/Electron; respects
+ * reduced-transparency and reduced-motion preferences and keeps code/terminal/diff opaque.
+ */
+
+html[data-ui-style="liquid-glass"] {
+  --glass-surface: color-mix(in oklab, var(--card) 74%, transparent);
+  --glass-surface-hover: color-mix(in oklab, var(--card) 84%, transparent);
+  --glass-surface-strong: color-mix(in oklab, var(--popover) 82%, transparent);
+  --glass-sidebar: color-mix(in oklab, var(--sidebar) 76%, transparent);
+  --glass-border: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --glass-border-strong: color-mix(in oklab, var(--foreground) 18%, transparent);
+  --glass-highlight: inset 0 1px 0 color-mix(in oklab, #ffffff 48%, transparent);
+  --glass-shadow:
+    0 1px 2px color-mix(in oklab, #000000 6%, transparent),
+    0 12px 32px -12px color-mix(in oklab, #000000 14%, transparent);
+  --glass-shadow-float:
+    0 2px 6px color-mix(in oklab, #000000 8%, transparent),
+    0 20px 44px -16px color-mix(in oklab, #000000 18%, transparent);
+  --glass-blur: blur(14px) saturate(150%);
+  --glass-transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@variant dark {
+  html[data-ui-style="liquid-glass"] {
+    --glass-surface: color-mix(in oklab, var(--card) 68%, transparent);
+    --glass-surface-hover: color-mix(in oklab, var(--card) 78%, transparent);
+    --glass-surface-strong: color-mix(in oklab, var(--popover) 78%, transparent);
+    --glass-sidebar: color-mix(in oklab, var(--sidebar) 72%, transparent);
+    --glass-border: color-mix(in oklab, #ffffff 13%, transparent);
+    --glass-border-strong: color-mix(in oklab, #ffffff 20%, transparent);
+    --glass-highlight: inset 0 1px 0 color-mix(in oklab, #ffffff 16%, transparent);
+    --glass-shadow:
+      0 1px 2px color-mix(in oklab, #000000 32%, transparent),
+      0 16px 36px -12px color-mix(in oklab, #000000 52%, transparent);
+    --glass-shadow-float:
+      0 2px 8px color-mix(in oklab, #000000 40%, transparent),
+      0 24px 48px -14px color-mix(in oklab, #000000 62%, transparent);
+  }
+}
+
+/* Reduced transparency fallback: solid high-contrast surfaces, zero backdrop-filter cost. */
+html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
+  --glass-surface: var(--card);
+  --glass-surface-hover: var(--card);
+  --glass-surface-strong: var(--popover);
+  --glass-sidebar: var(--sidebar);
+  --glass-blur: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-ui-style="liquid-glass"] {
+    --glass-surface: var(--card);
+    --glass-surface-hover: var(--card);
+    --glass-surface-strong: var(--popover);
+    --glass-sidebar: var(--sidebar);
+    --glass-blur: none;
+  }
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui-style="liquid-glass"] {
+    --glass-transition: 0ms linear;
+  }
+}
+
+/* Sidebar & primary icon rail floating glass surface */
+html[data-ui-style="liquid-glass"] [data-sidebar="sidebar"],
+html[data-ui-style="liquid-glass"] .ade-glass-rail {
+  background-color: var(--glass-sidebar);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight);
+}
+
+/* Floating popovers, menus, selects, dialogs, command palette, toasts */
+html[data-ui-style="liquid-glass"] [data-slot="popover-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="menu-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="select-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="dialog-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="toast"] {
+  background-color: var(--glass-surface-strong);
+  border-color: var(--glass-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight), var(--glass-shadow-float);
+}
+
+/* Floating chat composer shell */
+html[data-ui-style="liquid-glass"] [data-chat-composer-shell],
+html[data-ui-style="liquid-glass"] [data-slot="composer-surface"] {
+  background-color: var(--glass-surface-strong);
+  border-color: var(--glass-border-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  transition:
+    border-color var(--glass-transition),
+    box-shadow var(--glass-transition),
+    background-color var(--glass-transition);
+}
+
+/* Adaptive workspace cards: translucent tinted surface with specular top highlight.
+   Avoid per-card backdrop-filter to keep scrolling within the 60Hz 16.67ms frame budget. */
+html[data-ui-style="liquid-glass"] .ade-glass-surface {
+  background-color: var(--glass-surface);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  transition:
+    background-color var(--glass-transition),
+    border-color var(--glass-transition),
+    box-shadow var(--glass-transition);
+}
+
+html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
+  border-color: var(--glass-border-strong);
+}
+
+html[data-ui-style="liquid-glass"] .ade-glass-bar {
+  background-color: var(--glass-surface);
+  border-color: var(--glass-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight);
+}
+
+/* Subtle ambient canvas depth behind floating workspace chrome (never on code/diff/terminal). */
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas {
+  background-image: radial-gradient(
+    ellipse 80% 55% at 50% -10%,
+    color-mix(in oklab, var(--primary) 7%, transparent),
+    transparent 70%
+  );
+}
+
+/* Optional decoupled iMessage-style user bubble theme */
+html[data-chat-bubble-theme="imessage"] [data-message-role="user"] [data-message-bubble] {
+  border-radius: 1.125rem 1.125rem 0.375rem 1.125rem;
+  background-color: color-mix(in oklab, var(--primary) 90%, transparent);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+
+/* Primary left icon rail offset: keep fixed left sidebar strictly beside the 44px fixed rail
+   across expand/collapse/resize states, and keep custom page headers clear of macOS traffic lights
+   and the floating sidebar toggle when the sidebar is collapsed. */
+@media (min-width: 768px) {
+  [data-slot="sidebar-wrapper"]:has([data-workspace-nav-rail])
+    [data-slot="sidebar"][data-state="expanded"]
+    > [data-slot="sidebar-container"][data-app-sidebar] {
+    left: 2.75rem !important;
+  }
+
+  [data-slot="sidebar-wrapper"]:has([data-workspace-nav-rail])
+    [data-slot="sidebar"][data-state="collapsed"]
+    > [data-slot="sidebar-container"][data-app-sidebar] {
+    left: calc(var(--sidebar-width) * -1) !important;
+  }
+
+  [data-slot="sidebar-wrapper"]:has([data-slot="sidebar"][data-state="collapsed"])
+    .ade-page-header {
+    padding-left: max(
+      3.5rem,
+      calc(
+        var(--workspace-controls-left, 4.75rem) + var(--workspace-titlebar-control-size, 2rem) -
+          2.75rem + 1rem
+      )
+    );
+  }
+}

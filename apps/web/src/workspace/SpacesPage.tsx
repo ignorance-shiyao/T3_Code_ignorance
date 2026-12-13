@@ -1,0 +1,535 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import {
+  ArrowUpRightIcon,
+  BookmarkCheckIcon,
+  FolderKanbanIcon,
+  HandIcon,
+  MessageSquareIcon,
+  PanelsTopLeftIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+  Trash2Icon,
+  UserCheckIcon,
+} from "lucide-react";
+import { type FormEvent, useState } from "react";
+
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { useProjects } from "../state/entities";
+import { environmentThreadShells } from "../state/threads";
+import { useBoardTasksSnapshot } from "./decisionQueue";
+import { resolveEffectiveHarness, updateProjectHarness, useHarnessStore } from "./harnessStore";
+import {
+  addSpaceDecision,
+  removeSpaceDecision,
+  setSpaceLeadThread,
+  useSpacesMetadata,
+} from "./spacesStore";
+
+export function SpacesPage() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const projects = useProjects();
+  const live = useAtomValue(environmentThreadShells.threadShellsAtom);
+  const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  const boardTasks = useBoardTasksSnapshot();
+  const spacesMeta = useSpacesMetadata();
+  const harnessState = useHarnessStore();
+
+  const [search, setSearch] = useState("");
+  const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
+  const [decisionInput, setDecisionInput] = useState("");
+  const [harnessDraftRules, setHarnessDraftRules] = useState<string | null>(null);
+  const [harnessDraftModel, setHarnessDraftModel] = useState<string | null>(null);
+  const [harnessSavedNote, setHarnessSavedNote] = useState(false);
+
+  const uniqueThreadMap = new Map<string, (typeof live)[number]>();
+  for (const thread of [...quiet, ...live]) {
+    uniqueThreadMap.set(`${thread.environmentId}:${thread.id}`, thread);
+  }
+  const uniqueThreads = [...uniqueThreadMap.values()].filter((thread) => thread.archivedAt == null);
+
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredProjects = normalizedSearch
+    ? projects.filter((project) => project.title.toLowerCase().includes(normalizedSearch))
+    : projects;
+
+  const activeProject =
+    filteredProjects.find((p) => `${p.environmentId}:${p.id}` === selectedSpaceKey) ??
+    filteredProjects[0] ??
+    null;
+  const activeSpaceKey = activeProject
+    ? `${activeProject.environmentId}:${activeProject.id}`
+    : null;
+  const activeSpaceMeta = activeSpaceKey ? spacesMeta[activeSpaceKey] : undefined;
+
+  const spaceThreads = activeProject
+    ? uniqueThreads
+        .filter(
+          (thread) =>
+            thread.environmentId === activeProject.environmentId &&
+            thread.projectId === activeProject.id,
+        )
+        .toSorted((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
+    : [];
+
+  const spaceTasks = activeProject
+    ? boardTasks.filter(
+        (task) =>
+          task.environmentId === activeProject.environmentId && task.projectId === activeProject.id,
+      )
+    : [];
+
+  const spaceNeedsYou = spaceThreads.filter(
+    (thread) => thread.hasPendingApprovals || thread.hasPendingUserInput,
+  );
+
+  const leadThread =
+    spaceThreads.find((thread) => thread.id === activeSpaceMeta?.leadThreadId) ??
+    spaceThreads[0] ??
+    null;
+
+  const handoffEntries = spaceTasks
+    .filter((task) => Boolean(task.handoffSummary))
+    .map((task) => ({
+      id: task.id,
+      taskTitle: task.title,
+      stage: task.attempts[task.attempts.length - 1]?.role ?? "handoff",
+      summary: task.handoffSummary!,
+    }));
+
+  const effectiveHarness = activeSpaceKey
+    ? resolveEffectiveHarness(harnessState, { projectKey: activeSpaceKey })
+    : null;
+  const latestActivityTime = spaceThreads[0]?.updatedAt ?? null;
+  const openTaskCount = spaceTasks.filter((task) => task.decision !== "done").length;
+
+  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId, threadId },
+    });
+  };
+
+  const handleAddDecision = (event: FormEvent) => {
+    event.preventDefault();
+    if (!activeSpaceKey || !decisionInput.trim()) return;
+    addSpaceDecision(activeSpaceKey, decisionInput, "manual");
+    setDecisionInput("");
+  };
+
+  return (
+    <div className="ade-workspace-canvas flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <header className="ade-page-header ade-glass-bar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <FolderKanbanIcon className="size-4" />
+          </div>
+          <div>
+            <h1 className="text-base font-semibold tracking-tight text-foreground">{gt`Spaces`}</h1>
+            <p className="text-xs text-muted-foreground">
+              {gt`Persistent project workspaces keeping lead agent, threads, tasks, and key decisions together.`}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link to="/agent-board">
+            <Button type="button" size="xs" variant="outline">
+              <PanelsTopLeftIcon className="size-3.5" />
+              <span>{gt`Task board`}</span>
+            </Button>
+          </Link>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <aside className="flex w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:w-72 md:border-r md:border-b-0">
+          <div className="p-3">
+            <Input
+              size="sm"
+              value={search}
+              onChange={(event) => setSearch(event.currentTarget.value)}
+              placeholder={gt`Filter spaces...`}
+            />
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {filteredProjects.length === 0 ? (
+              <p className="px-2 py-4 text-xs text-muted-foreground">
+                {gt`No matching project spaces.`}
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {filteredProjects.map((project) => {
+                  const key = `${project.environmentId}:${project.id}`;
+                  const isSelected = key === activeSpaceKey;
+                  const threadCount = uniqueThreads.filter(
+                    (t) => t.environmentId === project.environmentId && t.projectId === project.id,
+                  ).length;
+                  const openTaskCount = boardTasks.filter(
+                    (t) =>
+                      t.environmentId === project.environmentId &&
+                      t.projectId === project.id &&
+                      t.decision !== "done",
+                  ).length;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSpaceKey(key);
+                        setHarnessDraftRules(null);
+                        setHarnessDraftModel(null);
+                        setHarnessSavedNote(false);
+                      }}
+                      className={
+                        isSelected
+                          ? "flex w-full flex-col rounded-lg bg-accent px-3 py-2 text-left text-accent-foreground"
+                          : "flex w-full flex-col rounded-lg px-3 py-2 text-left text-foreground transition-colors hover:bg-accent/50"
+                      }
+                    >
+                      <span className="truncate text-xs font-medium">{project.title}</span>
+                      <span className="mt-0.5 flex items-center gap-2 text-2xs text-muted-foreground tabular-nums">
+                        <span>{gt`${threadCount} threads`}</span>
+                        <span>·</span>
+                        <span>{gt`${openTaskCount} tasks`}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </aside>
+
+        <main className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {!activeProject || !activeSpaceKey ? (
+            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+              {gt`Select a project to inspect its persistent space.`}
+            </div>
+          ) : (
+            <div className="mx-auto max-w-4xl space-y-5">
+              <section className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base font-semibold text-foreground">
+                      {activeProject.title}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {gt`${spaceThreads.length} threads · ${spaceTasks.length} tasks`}
+                    </p>
+                  </div>
+                  {leadThread ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      onClick={() => openThread(leadThread.environmentId, leadThread.id)}
+                    >
+                      <span>{gt`Open lead thread`}</span>
+                      <ArrowUpRightIcon className="size-3.5" />
+                    </Button>
+                  ) : null}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <UserCheckIcon className="size-4 text-primary" />
+                    <span className="font-medium text-foreground">{gt`Lead agent thread`}</span>
+                    <span className="hidden sm:inline">
+                      {gt`Switching lead thread preserves all space tasks, threads, and decisions.`}
+                    </span>
+                  </div>
+                  {spaceThreads.length > 0 ? (
+                    <select
+                      aria-label={gt`Lead agent thread`}
+                      value={leadThread?.id ?? ""}
+                      onChange={(event) => {
+                        const nextId = event.currentTarget.value || undefined;
+                        setSpaceLeadThread(activeSpaceKey, nextId);
+                      }}
+                      className="h-7 max-w-64 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                    >
+                      {spaceThreads.map((thread) => (
+                        <option key={thread.id} value={thread.id}>
+                          {thread.title}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">{gt`No threads yet`}</span>
+                  )}
+                </div>
+              </section>
+
+              {spaceNeedsYou.length > 0 ? (
+                <section className="ade-glass-surface rounded-xl border border-warning/40 bg-warning/5 p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <HandIcon className="size-3.5 text-warning" />
+                    <span>{gt`Needs You in this space (${spaceNeedsYou.length})`}</span>
+                  </div>
+                  <div className="mt-2 space-y-1.5">
+                    {spaceNeedsYou.map((thread) => (
+                      <button
+                        key={thread.id}
+                        type="button"
+                        onClick={() => openThread(thread.environmentId, thread.id)}
+                        className="flex w-full items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
+                      >
+                        <span className="truncate font-medium text-foreground">{thread.title}</span>
+                        <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              <div className="grid gap-5 lg:grid-cols-2">
+                <section className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <MessageSquareIcon className="size-4 text-muted-foreground" />
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {gt`Linked threads (${spaceThreads.length})`}
+                      </h3>
+                    </div>
+                  </div>
+                  {spaceThreads.length === 0 ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      {gt`No active threads in this space yet.`}
+                    </p>
+                  ) : (
+                    <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
+                      {spaceThreads.slice(0, 12).map((thread) => (
+                        <button
+                          key={thread.id}
+                          type="button"
+                          onClick={() => openThread(thread.environmentId, thread.id)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/50"
+                        >
+                          <span className="truncate font-medium text-foreground">
+                            {thread.title}
+                          </span>
+                          {leadThread?.id === thread.id ? (
+                            <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-3xs font-medium text-primary">
+                              {gt`Lead`}
+                            </span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <PanelsTopLeftIcon className="size-4 text-muted-foreground" />
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {gt`Board tasks (${spaceTasks.length})`}
+                      </h3>
+                    </div>
+                    <Link to="/agent-board" className="text-xs text-primary hover:underline">
+                      {gt`Open board`}
+                    </Link>
+                  </div>
+                  {spaceTasks.length === 0 ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      {gt`No Agent Board tasks linked to this project yet.`}
+                    </p>
+                  ) : (
+                    <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+                      {spaceTasks.map((task) => (
+                        <div
+                          key={task.id}
+                          className="rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate font-medium text-foreground">
+                              {task.title}
+                            </span>
+                            <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-3xs font-medium text-muted-foreground">
+                              {task.decision}
+                            </span>
+                          </div>
+                          {task.goal ? (
+                            <p className="mt-1 line-clamp-2 text-2xs text-muted-foreground">
+                              {task.goal}
+                            </p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <section className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+                <div className="flex items-center gap-2">
+                  <BookmarkCheckIcon className="size-4 text-muted-foreground" />
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {gt`Key decisions & handoffs`}
+                  </h3>
+                </div>
+
+                <form className="mt-3 flex items-center gap-2" onSubmit={handleAddDecision}>
+                  <Input
+                    size="sm"
+                    value={decisionInput}
+                    onChange={(event) => setDecisionInput(event.currentTarget.value)}
+                    placeholder={gt`Record an architectural decision or handoff note for this space...`}
+                    className="flex-1"
+                  />
+                  <Button type="submit" size="xs" disabled={!decisionInput.trim()}>
+                    <PlusIcon className="size-3.5" />
+                    <span>{gt`Save`}</span>
+                  </Button>
+                </form>
+
+                {(activeSpaceMeta?.decisions.length ?? 0) === 0 && handoffEntries.length === 0 ? (
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    {gt`No recorded decisions or stage handoffs yet.`}
+                  </p>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    {activeSpaceMeta?.decisions.map((note) => (
+                      <div
+                        key={note.id}
+                        className="flex items-start justify-between gap-2 rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-xs"
+                      >
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap text-foreground">
+                          {note.text}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label={gt`Delete decision`}
+                          onClick={() => removeSpaceDecision(activeSpaceKey, note.id)}
+                          className="shrink-0 text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2Icon className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    {handoffEntries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs"
+                      >
+                        <div className="text-2xs font-medium text-muted-foreground">
+                          {entry.taskTitle} · {entry.stage}
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-foreground">{entry.summary}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontalIcon className="size-4 text-muted-foreground" />
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {gt`Catch-up & Agent Harness`}
+                    </h3>
+                  </div>
+                  {latestActivityTime ? (
+                    <span className="text-2xs text-muted-foreground tabular-nums">
+                      {gt`Source: real threads & tasks`}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                    <div className="text-2xs text-muted-foreground">{gt`Active threads`}</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                      {spaceThreads.length}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                    <div className="text-2xs text-muted-foreground">{gt`Open tasks`}</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                      {openTaskCount}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border/60 bg-background/70 px-3 py-2">
+                    <div className="text-2xs text-muted-foreground">{gt`Attempt budget`}</div>
+                    <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                      {effectiveHarness?.maxAttemptsPerTask ?? 6}
+                    </div>
+                  </div>
+                </div>
+
+                {effectiveHarness ? (
+                  <form
+                    className="mt-4 space-y-3 border-t border-border/60 pt-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      updateProjectHarness(activeSpaceKey, {
+                        rulesMarkdown: harnessDraftRules ?? effectiveHarness.rulesMarkdown,
+                        preferredModelHint:
+                          harnessDraftModel ?? effectiveHarness.preferredModelHint,
+                      });
+                      setHarnessSavedNote(true);
+                    }}
+                  >
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="space-harness-model"
+                        className="text-xs font-medium text-foreground"
+                      >
+                        {gt`Preferred model hint (${effectiveHarness.sources.preferredModelHint})`}
+                      </label>
+                      <Input
+                        id="space-harness-model"
+                        size="sm"
+                        value={harnessDraftModel ?? effectiveHarness.preferredModelHint}
+                        onChange={(event) => {
+                          setHarnessDraftModel(event.currentTarget.value);
+                          setHarnessSavedNote(false);
+                        }}
+                        placeholder={gt`Advisory only (never auto-switches provider)...`}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="space-harness-rules"
+                        className="text-xs font-medium text-foreground"
+                      >
+                        {gt`Project execution rules (${effectiveHarness.sources.rulesMarkdown})`}
+                      </label>
+                      <textarea
+                        id="space-harness-rules"
+                        rows={3}
+                        value={harnessDraftRules ?? effectiveHarness.rulesMarkdown}
+                        onChange={(event) => {
+                          setHarnessDraftRules(event.currentTarget.value);
+                          setHarnessSavedNote(false);
+                        }}
+                        placeholder={gt`Specify coding conventions, test commands, or AGENTS.md constraints for this space...`}
+                        className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-2xs text-muted-foreground">
+                        {harnessSavedNote
+                          ? gt`Project harness saved.`
+                          : gt`Inherits global defaults unless overridden here.`}
+                      </span>
+                      <Button type="submit" size="xs">
+                        {gt`Save harness`}
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
+              </section>
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

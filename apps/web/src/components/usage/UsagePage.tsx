@@ -2,7 +2,6 @@ import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
-import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Atom } from "effect/reactivity";
 import {
   USAGE_CONTRACT_VERSION,
@@ -84,7 +83,8 @@ import {
 } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import { useNavigateToMainApp } from "../sidebar/mainAppLocation";
+import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -98,6 +98,7 @@ import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
+import { PulseProjectStrip } from "../../workspace/PulseProjectStrip";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import {
@@ -143,6 +144,16 @@ import {
   makeCustomUsageWindow,
   makeTodayHourlyUsageWindow,
 } from "./UsageCustomDateRangePopover";
+
+const EMPTY_PERIOD_EXTRAS: ReadonlyMap<
+  string,
+  {
+    readonly cacheSavingsUsd: number;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly records: number;
+  }
+> = new Map();
 
 function isUsageMetric(value: string | null | undefined): value is UsageMetric {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -281,7 +292,7 @@ export function UsagePage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
-  const modalActionsRef = useRef<DialogPrimitive.Root.Actions | null>(null);
+  const navigateToMainApp = useNavigateToMainApp();
   const [priceDialog, setPriceDialog] = useState<{ readonly model?: string } | null>(null);
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
@@ -322,24 +333,28 @@ export function UsagePage() {
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
-  const periodExtras = collectPeriodExtras(
-    withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
-    shownHourly ? "hour" : "day",
-  );
-  const heatmapExtras = useMainWindowForHeatmap
-    ? shownHourly
-      ? collectPeriodExtras(
-          withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
-          "day",
-        )
-      : periodExtras
+  const periodExtras = showingLimits
+    ? EMPTY_PERIOD_EXTRAS
     : collectPeriodExtras(
-        withoutProviders(
-          heatmapShown?.environments ?? heatmapSelectedEnvironments,
-          hiddenProviders,
-        ),
-        "day",
+        withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+        shownHourly ? "hour" : "day",
       );
+  const heatmapExtras = showingLimits
+    ? EMPTY_PERIOD_EXTRAS
+    : useMainWindowForHeatmap
+      ? shownHourly
+        ? collectPeriodExtras(
+            withoutProviders(shown?.environments ?? selectedEnvironments, hiddenProviders),
+            "day",
+          )
+        : periodExtras
+      : collectPeriodExtras(
+          withoutProviders(
+            heatmapShown?.environments ?? heatmapSelectedEnvironments,
+            hiddenProviders,
+          ),
+          "day",
+        );
   const refreshingUsage = isRefreshing && !showingLimits;
   const showingKept = shown !== null && shown.window !== window;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -449,7 +464,7 @@ export function UsagePage() {
     if (command === "usage.open") {
       event.preventDefault();
       event.stopPropagation();
-      modalActionsRef.current?.close();
+      void navigateToMainApp();
       return;
     }
     const metricOption = METRIC_OPTIONS.find((option) => option.command === command);
@@ -797,11 +812,10 @@ export function UsagePage() {
   );
 
   return (
-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
+    <SidebarInset className="ade-workspace-canvas flex h-dvh min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
+        <header className="ade-page-header ade-glass-bar @container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-4">
           {topbarContent}
-          <AppRouteModalClose />
         </header>
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
@@ -856,6 +870,7 @@ export function UsagePage() {
                 onSelectModel={selectUsageModel}
               />
             )}
+            <PulseProjectStrip />
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
@@ -885,7 +900,7 @@ export function UsagePage() {
           }}
         />
       ) : null}
-    </AppRouteModal>
+    </SidebarInset>
   );
 }
 
@@ -1933,84 +1948,49 @@ function UsageProviderFilter({
 }
 
 function UsageSkeleton() {
-  const gt = useGT();
   return (
-    <>
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-1">
-            <Skeleton className="h-10 w-36" />
-            <Skeleton className="h-4 w-32" />
+    <div className="flex flex-col gap-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {[0, 1, 2, 3, 4, 5].map((idx) => (
+          <div
+            key={idx}
+            className="flex flex-col gap-2 rounded-xl border border-border/55 bg-card/60 px-4 py-3.5"
+          >
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-3 w-20" />
           </div>
-          {PROVIDER_ORDER.map((provider) => (
-            <div key={provider} className="flex flex-col gap-1">
-              <div className="flex min-h-5 items-center justify-between gap-4">
-                <span className="flex items-center gap-2">
-                  <Skeleton shape="pill" className="size-2 shrink-0" />
-                  <Skeleton shape="pill" className="size-4 shrink-0" />
-                  <Skeleton className="h-3.5 w-20" />
-                </span>
-                <Skeleton className="h-3.5 w-14" />
-              </div>
-              <Skeleton className="h-4 w-36" />
-            </div>
-          ))}
-        </div>
+        ))}
+      </div>
 
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-5 w-24" />
-          <div className="flex flex-col gap-1">
-            <Skeleton className="ml-16 h-56" />
-            <Skeleton className="ml-16 h-4" />
-          </div>
+      <section className="flex flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-4 w-36" />
         </div>
+        <Skeleton className="h-56 w-full" />
       </section>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-foreground">
-          <T>Totals</T>
-        </h2>
-        <MetricSkeletons
-          labels={[
-            gt`Processed tokens`,
-            gt`Cached input`,
-            gt`Uncached input`,
-            gt({ context: "output tokens" })`Output`,
-            gt`Cache savings`,
-          ]}
-        />
-      </section>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="flex flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-32 w-full" />
+        </section>
+        <section className="flex flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-32 w-full" />
+        </section>
+      </div>
 
-      <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
-        <div className="flex flex-col gap-2.5">
-          <Skeleton className="h-5 w-28" />
-          <Skeleton className="h-2" />
-          <Skeleton className="h-4 w-72" />
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3 rounded-xl border border-border/55 bg-card/60 p-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>
           </h2>
           <Skeleton shape="card" className="h-7 w-28" />
         </div>
-        <Skeleton className="h-44" />
+        <Skeleton className="h-44 w-full" />
       </section>
-    </>
-  );
-}
-
-function MetricSkeletons({ labels }: { readonly labels: readonly string[] }) {
-  return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-4 py-1 md:grid-cols-5">
-      {labels.map((label) => (
-        <div key={label} className="flex flex-col gap-0.5">
-          <span className="text-xs text-muted-foreground">{label}</span>
-          <Skeleton className="h-6 w-16" />
-        </div>
-      ))}
     </div>
   );
 }

@@ -1,4 +1,12 @@
-import { ArrowLeftIcon, ArrowRightIcon, PanelsTopLeftIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ClipboardCheckIcon,
+  FolderKanbanIcon,
+  HomeIcon,
+  PanelsTopLeftIcon,
+  SettingsIcon,
+} from "lucide-react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -33,6 +41,7 @@ import {
   useSidebarMobile,
 } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
+import { useExtensionFlags } from "../../workspace/extensionRegistry";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
@@ -215,6 +224,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
+  const extensionFlags = useExtensionFlags();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -255,48 +265,91 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : (
         <>
           <SidebarMenuItem className="flex min-w-0 flex-1 basis-0 justify-start">
-            <Menu>
-              <MenuTrigger render={<SidebarMenuButton aria-label={gt`Settings`} size="icon" />}>
-                <SettingsIcon />
-              </MenuTrigger>
-              <MenuPopup side="top" align="start">
-                <MenuItem onClick={handleSettingsClick}>
+            <div className={extensionFlags.navRail ? "md:hidden" : undefined}>
+              <Menu>
+                <MenuTrigger render={<SidebarMenuButton aria-label={gt`Settings`} size="icon" />}>
                   <SettingsIcon />
-                  {gt`Settings`}
-                </MenuItem>
-                <MenuSeparator />
-                {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
-                  <MenuItem onClick={handlePullRequestsClick}>
-                    <PullRequestGlyph.pullRequest />
-                    {gt`Pull requests`}
+                </MenuTrigger>
+                <MenuPopup side="top" align="start">
+                  <MenuItem onClick={handleSettingsClick}>
+                    <SettingsIcon />
+                    {gt`Settings`}
                   </MenuItem>
-                ) : null}
-                {issuesSupported && !hiddenEntries.includes("issues") ? (
-                  <MenuItem onClick={handleIssuesClick}>
-                    <IssueGlyph.issue />
-                    {gt({ context: "sidebar link to the list of issues" })`Issues`}
+                  <MenuSeparator />
+                  {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
+                    <MenuItem onClick={handlePullRequestsClick}>
+                      <PullRequestGlyph.pullRequest />
+                      {gt`Pull requests`}
+                    </MenuItem>
+                  ) : null}
+                  {issuesSupported && !hiddenEntries.includes("issues") ? (
+                    <MenuItem onClick={handleIssuesClick}>
+                      <IssueGlyph.issue />
+                      {gt({ context: "sidebar link to the list of issues" })`Issues`}
+                    </MenuItem>
+                  ) : null}
+                  {extensionFlags.home ? (
+                    <MenuItem
+                      onClick={() => {
+                        closeMobileSidebar();
+                        void navigate({ to: "/home" });
+                      }}
+                    >
+                      <HomeIcon />
+                      {gt`Overview`}
+                    </MenuItem>
+                  ) : null}
+                  {extensionFlags.spaces ? (
+                    <MenuItem
+                      onClick={() => {
+                        closeMobileSidebar();
+                        void navigate({ to: "/spaces" });
+                      }}
+                    >
+                      <FolderKanbanIcon />
+                      {gt`Spaces`}
+                    </MenuItem>
+                  ) : null}
+                  {extensionFlags.reviewCenter ? (
+                    <MenuItem
+                      onClick={() => {
+                        closeMobileSidebar();
+                        void navigate({ to: "/review-center" });
+                      }}
+                    >
+                      <ClipboardCheckIcon />
+                      {gt`Review center`}
+                    </MenuItem>
+                  ) : null}
+                  <MenuItem
+                    onClick={() => {
+                      closeMobileSidebar();
+                      void navigate({ to: "/agent-board" });
+                    }}
+                  >
+                    <PanelsTopLeftIcon />
+                    {gt`Task board`}
                   </MenuItem>
-                ) : null}
-                <MenuItem
-                  onClick={() => {
-                    closeMobileSidebar();
-                    void navigate({ to: "/agent-board" });
-                  }}
-                >
-                  <PanelsTopLeftIcon />
-                  {gt`Task board`}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
+                </MenuPopup>
+              </Menu>
+            </div>
           </SidebarMenuItem>
-          <SidebarFooterQuotaPill />
+          {extensionFlags.navRail ? (
+            <div className="md:hidden">
+              <SidebarFooterQuotaPill />
+            </div>
+          ) : (
+            <SidebarFooterQuotaPill />
+          )}
         </>
       )}
       {/* Equal-width side cells keep the quota pill centred whatever the update control does. */}
       <li className="flex min-w-0 flex-1 basis-0 justify-end">
         <SidebarMenu className="min-w-0 flex-1 flex-row items-center justify-end">
           <SidebarThreadUndoNotice />
-          <SidebarUpdatePill />
+          <div className={extensionFlags.navRail ? "md:hidden" : undefined}>
+            <SidebarUpdatePill />
+          </div>
         </SidebarMenu>
       </li>
     </SidebarMenu>

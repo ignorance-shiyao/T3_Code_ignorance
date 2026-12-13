@@ -1,0 +1,157 @@
+import { useSyncExternalStore } from "react";
+
+export type UiStyle = "flat" | "liquid-glass";
+export type ChatBubbleTheme = "default" | "imessage";
+
+export interface UiStylePreferences {
+  readonly uiStyle: UiStyle;
+  readonly reducedTransparency: boolean;
+  readonly reducedMotion: boolean;
+  readonly chatBubbleTheme: ChatBubbleTheme;
+}
+
+const STORAGE_KEY = "t3code:ui-style:v1";
+const CHANGE_EVENT = "t3-ui-style-change";
+
+const DEFAULT_PREFS: UiStylePreferences = {
+  uiStyle: "flat",
+  reducedTransparency: false,
+  reducedMotion: false,
+  chatBubbleTheme: "default",
+};
+
+function parsePreferences(raw: string | null): UiStylePreferences {
+  if (!raw) return DEFAULT_PREFS;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return DEFAULT_PREFS;
+    const record = parsed as Record<string, unknown>;
+    const uiStyle: UiStyle = record.uiStyle === "liquid-glass" ? "liquid-glass" : "flat";
+    const reducedTransparency = record.reducedTransparency === true;
+    const reducedMotion = record.reducedMotion === true;
+    const chatBubbleTheme: ChatBubbleTheme =
+      record.chatBubbleTheme === "imessage" ? "imessage" : "default";
+    return { uiStyle, reducedTransparency, reducedMotion, chatBubbleTheme };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function readUiStylePreferences(): UiStylePreferences {
+  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
+  try {
+    return parsePreferences(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.dataset.uiStyle = prefs.uiStyle;
+  if (prefs.reducedTransparency) {
+    root.dataset.reducedTransparency = "true";
+  } else {
+    delete root.dataset.reducedTransparency;
+  }
+  if (prefs.reducedMotion) {
+    root.dataset.reducedMotion = "true";
+  } else {
+    delete root.dataset.reducedMotion;
+  }
+  if (prefs.chatBubbleTheme === "imessage") {
+    root.dataset.chatBubbleTheme = "imessage";
+  } else {
+    delete root.dataset.chatBubbleTheme;
+  }
+}
+
+export function updateUiStylePreferences(patch: Partial<UiStylePreferences>): UiStylePreferences {
+  const next: UiStylePreferences = {
+    ...readUiStylePreferences(),
+    ...patch,
+  };
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }
+  applyUiStyleToDocument(next);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  }
+  return next;
+}
+
+let cachedRaw: string | null | undefined;
+let cachedPrefs: UiStylePreferences = DEFAULT_PREFS;
+
+function getSnapshot(): UiStylePreferences {
+  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return DEFAULT_PREFS;
+  }
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    cachedPrefs = parsePreferences(raw);
+  }
+  return cachedPrefs;
+}
+
+function subscribe(notify: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) {
+      applyUiStyleToDocument(getSnapshot());
+      notify();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(CHANGE_EVENT, notify);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(CHANGE_EVENT, notify);
+  };
+}
+
+// Apply persisted style immediately on module load to avoid FOUC.
+if (typeof document !== "undefined") {
+  applyUiStyleToDocument(readUiStylePreferences());
+}
+
+export function useUiStyle(): {
+  readonly uiStyle: UiStyle;
+  readonly reducedTransparency: boolean;
+  readonly reducedMotion: boolean;
+  readonly chatBubbleTheme: ChatBubbleTheme;
+  readonly setUiStyle: (style: UiStyle) => void;
+  readonly setReducedTransparency: (reduced: boolean) => void;
+  readonly setReducedMotion: (reduced: boolean) => void;
+  readonly setChatBubbleTheme: (theme: ChatBubbleTheme) => void;
+} {
+  const prefs = useSyncExternalStore(subscribe, getSnapshot, () => DEFAULT_PREFS);
+  return {
+    uiStyle: prefs.uiStyle,
+    reducedTransparency: prefs.reducedTransparency,
+    reducedMotion: prefs.reducedMotion,
+    chatBubbleTheme: prefs.chatBubbleTheme,
+    setUiStyle: (uiStyle) => {
+      updateUiStylePreferences({ uiStyle });
+    },
+    setReducedTransparency: (reducedTransparency) => {
+      updateUiStylePreferences({ reducedTransparency });
+    },
+    setReducedMotion: (reducedMotion) => {
+      updateUiStylePreferences({ reducedMotion });
+    },
+    setChatBubbleTheme: (chatBubbleTheme) => {
+      updateUiStylePreferences({ chatBubbleTheme });
+    },
+  };
+}

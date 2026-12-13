@@ -86,6 +86,10 @@ import {
   MonitorIcon,
   PinIcon,
   PinOffIcon,
+  ClipboardCheckIcon,
+  FolderKanbanIcon,
+  HomeIcon,
+  LayersIcon,
   PanelsTopLeftIcon,
   PlugIcon,
   SquarePenIcon,
@@ -94,6 +98,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { readUiStylePreferences, updateUiStylePreferences } from "../workspace/uiStyleStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -1957,6 +1962,53 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:home",
+    searchTerms: ["overview", "home", "decisions", "needs you", "总览", "决策"],
+    title: gt`Open overview`,
+    icon: <HomeIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/home" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:spaces",
+    searchTerms: ["spaces", "projects", "workspace", "项目空间"],
+    title: gt`Open spaces`,
+    icon: <FolderKanbanIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/spaces" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:review-center",
+    searchTerms: ["review", "design", "annotation", "diff", "审查", "设计批注"],
+    title: gt`Open review center`,
+    icon: <ClipboardCheckIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/review-center" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-ui-style",
+    searchTerms: ["liquid glass", "flat", "ui style", "glass", "视觉风格", "液态玻璃"],
+    title: gt`Toggle UI style (Flat / Liquid Glass)`,
+    icon: <LayersIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      const current = readUiStylePreferences();
+      updateUiStylePreferences({
+        uiStyle: current.uiStyle === "liquid-glass" ? "flat" : "liquid-glass",
+      });
+    },
+  });
 
   actionItems.push({
     kind: "action",

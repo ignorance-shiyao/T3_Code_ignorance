@@ -1,0 +1,796 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type ProviderApprovalDecision,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import {
+  collectLimitAccounts,
+  collectLimitPools,
+  displayLimitWindows,
+} from "@t3tools/shared/usageLimits";
+import { useGT } from "gt-react";
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  ArrowUpRightIcon,
+  CheckCircle2Icon,
+  CheckIcon,
+  ClockIcon,
+  HandIcon,
+  HelpCircleIcon,
+  HomeIcon,
+  LayersIcon,
+  LoaderCircleIcon,
+  PanelsTopLeftIcon,
+  RotateCcwIcon,
+  SendIcon,
+  ShieldCheckIcon,
+  XIcon,
+} from "lucide-react";
+import { useState } from "react";
+
+import { providerClients } from "../components/settings/providerDriverMeta";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { useNowMinute } from "../hooks/useNowMinute";
+import { m } from "../i18n/messages";
+import { useProjects, useThreadProjection } from "../state/entities";
+import { environmentPresentations } from "../state/presentation";
+import { readEnvironmentScope } from "../state/session";
+import { environmentThreadShells, threadEnvironment } from "../state/threads";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import {
+  buildDecisionQueue,
+  type DecisionKind,
+  type DecisionQueueItem,
+  dismissDecisionKey,
+  restoreAllDismissedDecisions,
+  restoreAllSnoozedDecisions,
+  snoozeDecisionKey,
+  useBoardTasksSnapshot,
+  useDismissedDecisionKeys,
+  useSnoozedDecisions,
+} from "./decisionQueue";
+import { useUiStyle } from "./uiStyleStore";
+
+const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+interface ActionReceipt {
+  readonly id: string;
+  readonly message: string;
+}
+
+function HomeThreadDecisionCard({
+  item,
+  onReceipt,
+  onDismiss,
+  onOpenThread,
+}: {
+  readonly item: DecisionQueueItem;
+  readonly onReceipt: (message: string) => void;
+  readonly onDismiss: (dismissKey: string, reason?: string) => void;
+  readonly onOpenThread: (environmentId: EnvironmentId, threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const environmentId = item.environmentId!;
+  const threadId = item.threadId!;
+  const threadProjection = useThreadProjection({ environmentId, threadId });
+  const serverProjection = threadProjection?.projection ?? null;
+  const respondToApproval = useOrchestrationCommand(threadEnvironment.respondToApproval, {
+    reportFailure: false,
+  });
+  const respondToUserInput = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
+    reportFailure: false,
+  });
+
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [customReplies, setCustomReplies] = useState<Record<string, string>>({});
+  const [showDismissReason, setShowDismissReason] = useState(false);
+  const [dismissReason, setDismissReason] = useState("");
+
+  const canOperate = readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const pendingRequests = serverProjection ? derivePendingThreadRequests(serverProjection) : null;
+  const approvals = pendingRequests?.approvals ?? [];
+  const userInputs = pendingRequests?.userInputs ?? [];
+  const activeApproval = approvals[0] ?? null;
+  const activeUserInput = userInputs[0] ?? null;
+
+  const handleApproval = async (
+    requestId: RuntimeRequestId,
+    decision: ProviderApprovalDecision,
+  ) => {
+    if (!canOperate) {
+      setErrorText(gt`Read-only permission in this environment.`);
+      return;
+    }
+    setBusyId(requestId);
+    setErrorText(null);
+    const result = await respondToApproval({
+      environmentId,
+      input: { threadId, requestId, decision },
+    });
+    setBusyId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      setErrorText(thrownErrorMessage(error, m) ?? gt`Failed to submit approval decision.`);
+      return;
+    }
+    onReceipt(
+      decision === "decline"
+        ? gt`Declined request for "${item.title}".`
+        : gt`Approved request for "${item.title}".`,
+    );
+  };
+
+  const handleUserInputAnswer = async (
+    requestId: RuntimeRequestId,
+    questionId: string,
+    answer: string,
+  ) => {
+    if (!canOperate) {
+      setErrorText(gt`Read-only permission in this environment.`);
+      return;
+    }
+    const trimmed = answer.trim();
+    if (!trimmed) return;
+    setBusyId(requestId);
+    setErrorText(null);
+    const result = await respondToUserInput({
+      environmentId,
+      input: {
+        threadId,
+        requestId,
+        answers: { [questionId]: trimmed },
+      },
+    });
+    setBusyId(null);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      setErrorText(thrownErrorMessage(error, m) ?? gt`Failed to submit response.`);
+      return;
+    }
+    onReceipt(gt`Sent reply to "${item.title}".`);
+  };
+
+  const firstQuestion = activeUserInput?.questions[0] ?? null;
+
+  return (
+    <article className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {item.kind === "approval" ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning">
+                <ShieldCheckIcon className="size-3" />
+                {gt`Approval required`}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-2xs font-medium text-primary">
+                <HelpCircleIcon className="size-3" />
+                {gt`Input needed`}
+              </span>
+            )}
+            {item.subtitle ? (
+              <span className="truncate text-xs text-muted-foreground">{item.subtitle}</span>
+            ) : null}
+          </div>
+          <h3 className="mt-1.5 text-sm font-semibold text-foreground">{item.title}</h3>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => onOpenThread(environmentId, threadId)}
+          >
+            <span>{gt`Open thread`}</span>
+            <ArrowUpRightIcon className="size-3" />
+          </Button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Ignore`}
+            onClick={() => setShowDismissReason((prev) => !prev)}
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {activeApproval ? (
+        <div className="mt-3 space-y-3">
+          <div className="rounded-lg border border-border/70 bg-background px-3 py-2 font-mono text-xs text-foreground">
+            <div className="text-2xs uppercase tracking-wider text-muted-foreground">
+              {activeApproval.requestKind}
+            </div>
+            {activeApproval.detail ? (
+              <pre className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap break-words text-xs">
+                {activeApproval.detail}
+              </pre>
+            ) : null}
+          </div>
+          {activeApproval.responseCapability === "live" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="xs"
+                disabled={busyId === activeApproval.requestId || !canOperate}
+                onClick={() => void handleApproval(activeApproval.requestId, "accept")}
+              >
+                <CheckIcon className="size-3.5" />
+                <span>{gt`Approve`}</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busyId === activeApproval.requestId || !canOperate}
+                onClick={() => void handleApproval(activeApproval.requestId, "acceptForSession")}
+              >
+                <span>{gt`Allow for session`}</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={busyId === activeApproval.requestId || !canOperate}
+                onClick={() => void handleApproval(activeApproval.requestId, "decline")}
+              >
+                <span>{gt`Decline`}</span>
+              </Button>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {gt`Open the thread to inspect and respond to this pending request.`}
+            </p>
+          )}
+        </div>
+      ) : activeUserInput && firstQuestion ? (
+        <div className="mt-3 space-y-2.5">
+          <div className="rounded-lg border border-border/70 bg-background px-3 py-2 text-xs text-foreground">
+            {firstQuestion.header ? (
+              <div className="font-medium text-foreground">{firstQuestion.header}</div>
+            ) : null}
+            <p className="mt-0.5 text-muted-foreground">{firstQuestion.question}</p>
+          </div>
+          {firstQuestion.options && firstQuestion.options.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {firstQuestion.options.map((option) => (
+                <Button
+                  key={option.label}
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={
+                    busyId === activeUserInput.requestId ||
+                    !canOperate ||
+                    activeUserInput.responseCapability === "not_resumable"
+                  }
+                  onClick={() =>
+                    void handleUserInputAnswer(
+                      activeUserInput.requestId,
+                      firstQuestion.id,
+                      option.label,
+                    )
+                  }
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {firstQuestion.allowCustomAnswer !== false ? (
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const value = customReplies[firstQuestion.id] ?? "";
+                void handleUserInputAnswer(activeUserInput.requestId, firstQuestion.id, value);
+              }}
+            >
+              <Input
+                size="sm"
+                value={customReplies[firstQuestion.id] ?? ""}
+                onChange={(event) =>
+                  setCustomReplies((prev) => ({
+                    ...prev,
+                    [firstQuestion.id]: event.currentTarget.value,
+                  }))
+                }
+                placeholder={gt`Write a quick reply...`}
+                disabled={busyId === activeUserInput.requestId || !canOperate}
+              />
+              <Button
+                type="submit"
+                size="xs"
+                disabled={
+                  busyId === activeUserInput.requestId ||
+                  !canOperate ||
+                  !(customReplies[firstQuestion.id] ?? "").trim()
+                }
+              >
+                <SendIcon className="size-3" />
+                <span>{gt`Reply`}</span>
+              </Button>
+            </form>
+          ) : null}
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {serverProjection
+            ? gt`Open the thread to review the latest state.`
+            : gt`Loading live request details...`}
+        </p>
+      )}
+
+      {errorText ? (
+        <p className="mt-2.5 text-xs text-destructive" role="alert">
+          {errorText}
+        </p>
+      ) : null}
+
+      {showDismissReason ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+          <Input
+            size="sm"
+            value={dismissReason}
+            onChange={(event) => setDismissReason(event.currentTarget.value)}
+            placeholder={gt`Optional reason for ignoring...`}
+            className="min-w-44 flex-1"
+          />
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => onDismiss(item.dismissKey, dismissReason)}
+          >
+            {gt`Confirm ignore`}
+          </Button>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export function HomePage() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const { uiStyle, setUiStyle } = useUiStyle();
+  const live = useAtomValue(environmentThreadShells.threadShellsAtom);
+  const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const projects = useProjects();
+  const boardTasks = useBoardTasksSnapshot();
+  const dismissedKeys = useDismissedDecisionKeys();
+  const snoozedUntilByKey = useSnoozedDecisions();
+  const nowMinute = useNowMinute();
+  const now = Date.parse(`${nowMinute}:00Z`);
+
+  const [receipts, setReceipts] = useState<readonly ActionReceipt[]>([]);
+  const [kindFilter, setKindFilter] = useState<DecisionKind | "all">("all");
+  const [projectFilter, setProjectFilter] = useState<string>("all");
+
+  const projectMap = new Map(projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const));
+
+  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const quotaAlerts = pools.flatMap((pool) => {
+    const windows = displayLimitWindows(pool);
+    if (windows.length === 0) return [];
+    const minPct = windows.reduce(
+      (min, w) => Math.min(min, w.remainingPercent),
+      windows[0]!.remainingPercent,
+    );
+    return [
+      {
+        driverId: String(pool.driver),
+        label: providerClients.get(pool.driver)?.label ?? String(pool.driver),
+        remainingPercent: minPct,
+      },
+    ];
+  });
+
+  const allThreads = [...quiet, ...live];
+  const uniqueThreadMap = new Map<string, (typeof allThreads)[number]>();
+  for (const thread of allThreads) {
+    uniqueThreadMap.set(`${thread.environmentId}:${thread.id}`, thread);
+  }
+  const uniqueThreads = [...uniqueThreadMap.values()];
+
+  const queue = buildDecisionQueue({
+    threads: uniqueThreads,
+    boardTasks,
+    quotaAlerts,
+    projectTitleOf: (envId, projId) => projectMap.get(`${envId}:${projId}`) ?? "",
+    dismissedKeys,
+    snoozedUntilByKey,
+    nowMs: now,
+  });
+
+  const filteredQueueItems = queue.items.filter((item) => {
+    if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+    if (projectFilter !== "all") {
+      const itemProjectKey =
+        item.environmentId && item.projectId ? `${item.environmentId}:${item.projectId}` : "";
+      if (itemProjectKey !== projectFilter) return false;
+    }
+    return true;
+  });
+
+  const runningThreads = uniqueThreads
+    .filter(
+      (thread) =>
+        thread.archivedAt == null &&
+        thread.latestRun?.status != null &&
+        RUNNING_STATUSES.has(thread.latestRun.status),
+    )
+    .toSorted((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+
+  const activeProjects = projects.slice(0, 6);
+
+  const pushReceipt = (message: string) => {
+    setReceipts((prev) => [{ id: `${Date.now()}-${prev.length}`, message }, ...prev].slice(0, 3));
+  };
+
+  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId, threadId },
+    });
+  };
+
+  return (
+    <div className="ade-workspace-canvas flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <header className="ade-page-header ade-glass-bar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <HomeIcon className="size-4" />
+          </div>
+          <div>
+            <h1 className="text-base font-semibold tracking-tight text-foreground">
+              {gt`Overview`}
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              {gt`Needs You decisions first, followed by active runs and project spaces.`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => setUiStyle(uiStyle === "liquid-glass" ? "flat" : "liquid-glass")}
+          >
+            <LayersIcon className="size-3.5" />
+            <span>{uiStyle === "liquid-glass" ? gt`Liquid Glass` : gt`T3 Flat`}</span>
+          </Button>
+        </div>
+      </header>
+
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="mx-auto max-w-4xl space-y-6">
+          {receipts.length > 0 ? (
+            <div className="space-y-2" role="status" aria-live="polite">
+              {receipts.map((receipt) => (
+                <div
+                  key={receipt.id}
+                  className="ade-glass-surface flex items-center justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-foreground"
+                >
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
+                    <span>{receipt.message}</span>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={gt`Dismiss receipt`}
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() =>
+                      setReceipts((prev) => prev.filter((entry) => entry.id !== receipt.id))
+                    }
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <section aria-labelledby="home-needs-you-heading" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HandIcon className="size-4 text-warning" />
+                <h2 id="home-needs-you-heading" className="text-sm font-semibold text-foreground">
+                  {gt`Needs You`}
+                </h2>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+                  {queue.items.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {queue.snoozedCount > 0 ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => restoreAllSnoozedDecisions()}
+                  >
+                    <ClockIcon className="size-3" />
+                    <span>{gt`Wake snoozed (${queue.snoozedCount})`}</span>
+                  </Button>
+                ) : null}
+                {queue.dismissedCount > 0 ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => restoreAllDismissedDecisions()}
+                  >
+                    <RotateCcwIcon className="size-3" />
+                    <span>{gt`Restore ignored (${queue.dismissedCount})`}</span>
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+
+            {queue.items.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1 text-2xs">
+                  {(
+                    [
+                      { id: "all", label: gt`All`, count: queue.items.length },
+                      { id: "approval", label: gt`Approvals`, count: queue.counts.approval },
+                      { id: "question", label: gt`Questions`, count: queue.counts.question },
+                      { id: "board_review", label: gt`Reviews`, count: queue.counts.board_review },
+                      { id: "failed", label: gt`Failed`, count: queue.counts.failed },
+                      { id: "low_quota", label: gt`Quotas`, count: queue.counts.low_quota },
+                    ] as const
+                  )
+                    .filter((tab) => tab.id === "all" || tab.count > 0)
+                    .map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setKindFilter(tab.id)}
+                        className={
+                          kindFilter === tab.id
+                            ? "inline-flex items-center gap-1 rounded-md bg-primary/12 px-2 py-1 font-medium text-primary"
+                            : "inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        }
+                      >
+                        <span>{tab.label}</span>
+                        <span className="tabular-nums opacity-75">{tab.count}</span>
+                      </button>
+                    ))}
+                </div>
+                {projects.length > 1 ? (
+                  <select
+                    aria-label={gt`Filter by project`}
+                    value={projectFilter}
+                    onChange={(event) => setProjectFilter(event.currentTarget.value)}
+                    className="h-7 max-w-48 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="all">{gt`All projects`}</option>
+                    {projects.map((project) => {
+                      const key = `${project.environmentId}:${project.id}`;
+                      return (
+                        <option key={key} value={key}>
+                          {project.title}
+                        </option>
+                      );
+                    })}
+                  </select>
+                ) : null}
+              </div>
+            ) : null}
+
+            {filteredQueueItems.length === 0 ? (
+              <div className="ade-glass-surface flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-card/60 px-6 py-8 text-center">
+                <CheckCircle2Icon className="size-6 text-success/80" />
+                <p className="mt-2 text-sm font-medium text-foreground">
+                  {gt`No pending decisions`}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {gt`Approvals, questions, review gates, and quota alerts will appear here.`}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredQueueItems.map((item) => {
+                  if (
+                    (item.kind === "approval" || item.kind === "question") &&
+                    item.environmentId &&
+                    item.threadId
+                  ) {
+                    return (
+                      <HomeThreadDecisionCard
+                        key={item.dismissKey}
+                        item={item}
+                        onReceipt={pushReceipt}
+                        onDismiss={(key, reason) => dismissDecisionKey(key, reason)}
+                        onOpenThread={openThread}
+                      />
+                    );
+                  }
+
+                  return (
+                    <article
+                      key={item.dismissKey}
+                      className="ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-xs"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        {item.kind === "board_review" ? (
+                          <PanelsTopLeftIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+                        ) : item.kind === "failed" ? (
+                          <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+                        ) : (
+                          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-medium text-foreground">
+                            {item.title}
+                          </div>
+                          {item.subtitle ? (
+                            <div className="truncate text-xs text-muted-foreground">
+                              {item.subtitle}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {item.kind === "board_review" ? (
+                          <Link to="/agent-board">
+                            <Button type="button" size="xs" variant="outline">
+                              {gt`Review task`}
+                            </Button>
+                          </Link>
+                        ) : item.kind === "low_quota" ? (
+                          <Link to="/usage">
+                            <Button type="button" size="xs" variant="outline">
+                              {gt`Check usage`}
+                            </Button>
+                          </Link>
+                        ) : item.environmentId && item.threadId ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => openThread(item.environmentId!, item.threadId!)}
+                          >
+                            {gt`Inspect`}
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={gt`Snooze for 1 hour`}
+                          onClick={() => snoozeDecisionKey(item.dismissKey, 60 * 60 * 1000)}
+                        >
+                          <ClockIcon className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={gt`Ignore`}
+                          onClick={() => dismissDecisionKey(item.dismissKey)}
+                        >
+                          <XIcon className="size-3.5" />
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section aria-labelledby="home-running-heading" className="space-y-3">
+            <div className="flex items-center gap-2">
+              <LoaderCircleIcon
+                className={
+                  runningThreads.length > 0
+                    ? "size-4 animate-spin text-primary"
+                    : "size-4 text-muted-foreground"
+                }
+              />
+              <h2 id="home-running-heading" className="text-sm font-semibold text-foreground">
+                {gt`Running now`}
+              </h2>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+                {runningThreads.length}
+              </span>
+            </div>
+
+            {runningThreads.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {gt`No agents are actively running right now.`}
+              </p>
+            ) : (
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {runningThreads.map((thread) => (
+                  <button
+                    key={`${thread.environmentId}:${thread.id}`}
+                    type="button"
+                    onClick={() => openThread(thread.environmentId, thread.id)}
+                    className="ade-glass-surface flex items-center justify-between gap-2 rounded-xl border border-border/75 bg-card px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-medium text-foreground">
+                        {thread.title}
+                      </div>
+                      <div className="truncate text-2xs text-muted-foreground">
+                        {projectMap.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
+                      </div>
+                    </div>
+                    <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {activeProjects.length > 0 ? (
+            <section aria-labelledby="home-spaces-heading" className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="home-spaces-heading" className="text-sm font-semibold text-foreground">
+                  {gt`Project spaces`}
+                </h2>
+                <Link to="/spaces" className="text-xs text-primary hover:underline">
+                  {gt`View all spaces`}
+                </Link>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {activeProjects.map((project) => {
+                  const key = `${project.environmentId}:${project.id}`;
+                  const threadCount = uniqueThreads.filter(
+                    (t) =>
+                      t.archivedAt == null &&
+                      t.environmentId === project.environmentId &&
+                      t.projectId === project.id,
+                  ).length;
+                  const taskCount = boardTasks.filter(
+                    (t) =>
+                      t.environmentId === project.environmentId &&
+                      t.projectId === project.id &&
+                      t.decision !== "done",
+                  ).length;
+                  return (
+                    <Link
+                      key={key}
+                      to="/spaces"
+                      className="ade-glass-surface flex flex-col justify-between rounded-xl border border-border/75 bg-card p-3.5 transition-colors hover:bg-accent/40"
+                    >
+                      <div className="truncate text-sm font-medium text-foreground">
+                        {project.title}
+                      </div>
+                      <div className="mt-2 flex items-center gap-3 text-2xs text-muted-foreground tabular-nums">
+                        <span>{gt`${threadCount} threads`}</span>
+                        <span>{gt`${taskCount} open tasks`}</span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
