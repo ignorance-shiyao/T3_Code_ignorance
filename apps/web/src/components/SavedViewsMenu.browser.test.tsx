@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import "~/index.css";
 
 import { act, render, type Screen } from "../../test/render";
+import type { IssueListPreferences } from "./issue/issueListPreferences";
+import { ISSUE_SAVED_VIEWS } from "./issue/issueSavedViews";
 import type { PullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
 import { PULL_REQUEST_SAVED_VIEWS } from "./pullRequest/pullRequestSavedViews";
 import { SavedViewsMenu, type SavedView } from "./SavedViewsMenu";
+import { SharedTooltipProvider } from "./ui/shared-tooltip";
 
 const PULL_REQUEST_SAVED_VIEWS_KEY = PULL_REQUEST_SAVED_VIEWS.storageKey;
 
@@ -71,6 +76,45 @@ function storedViews(): ReadonlyArray<SavedView<PullRequestListPreferences>> {
 }
 
 describe("SavedViewsMenu", () => {
+  it("announces the active saved filter and unsaved changes for reviews and issues", async () => {
+    using fixture = setup();
+    const p = { status: "open", who: "all", q: "crash" } as const;
+    localStorage.setItem(
+      PULL_REQUEST_SAVED_VIEWS_KEY,
+      JSON.stringify([{ id: "r", name: "Review queue", preferences: reviewing }]),
+    );
+    localStorage.setItem(
+      ISSUE_SAVED_VIEWS.storageKey,
+      JSON.stringify([{ id: "i", name: "Crash triage", preferences: p }]),
+    );
+    const issues = (preferences: IssueListPreferences = p) => (
+      <SavedViewsMenu kind={ISSUE_SAVED_VIEWS} preferences={preferences} onApply={vi.fn()} />
+    );
+    const ui = (changed = false) => (
+      <SharedTooltipProvider>
+        {fixture.menu(changed ? { ...reviewing, q: "regression" } : reviewing)}
+        {issues(changed ? { ...p, q: "recent" } : p)}
+      </SharedTooltipProvider>
+    );
+    await using screen = await render(ui());
+    const pullRequests = screen.getByRole("button", { name: "Saved pull request views" });
+    const issueMenu = screen.getByRole("button", { name: "Saved issue views" });
+    await expect.element(pullRequests).toHaveAccessibleDescription("Review queue");
+    await expect.element(issueMenu).toHaveAccessibleDescription("Crash triage");
+    await userEvent.hover(pullRequests);
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain(
+        "Review queue",
+      ),
+    );
+    await expect.element(pullRequests).toHaveAccessibleDescription("Review queue");
+    await screen.rerender(ui(true));
+    await expect.element(pullRequests).toHaveAccessibleDescription("Review queue. Modified view");
+    await expect.element(issueMenu).toHaveAccessibleDescription("Crash triage. Modified view");
+    await screen.rerender(ui());
+    await expect.element(issueMenu).toHaveAccessibleDescription("Crash triage");
+  });
+
   it("saves a named filter setup and restores it after remounting", async () => {
     using fixture = setup();
     const { menu } = fixture;

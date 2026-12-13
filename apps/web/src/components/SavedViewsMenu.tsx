@@ -66,11 +66,17 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
   const [editor, setEditor] = useState<{ id?: string; name: string } | null>(null);
   const inputId = useId();
   const errorId = useId();
+  const descriptionId = useId();
   const selectedView =
     views.find((view) => view.id === selectedId) ??
     views.find((view) => kind.matches(view, preferences));
   if (selectedView && selectedId !== selectedView.id) setSelectedId(selectedView.id);
   const modified = selectedView !== undefined && !kind.matches(selectedView, preferences);
+  const activeViewDescription = selectedView
+    ? modified
+      ? `${selectedView.name}. ${gt`Modified view`}`
+      : selectedView.name
+    : undefined;
   const nameError = editor ? savedViewNameError(editor.name, views, editor.id, messages) : null;
   const savedViewsLabel = gt`${select(
     { list: kind.list },
@@ -145,12 +151,23 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
 
   return (
     <>
+      {activeViewDescription ? (
+        <span id={descriptionId} className="sr-only">
+          {activeViewDescription}
+        </span>
+      ) : null}
       <Menu>
         <SharedTooltipTrigger
           render={
-            <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
+            <MenuTrigger
+              render={<Button variant="outline" />}
+              aria-label={savedViewsLabel}
+              aria-describedby={activeViewDescription ? descriptionId : undefined}
+            />
           }
-          label={selectedView?.name ?? savedViewsLabel}
+          label={
+            selectedView ? <span aria-hidden="true">{selectedView.name}</span> : savedViewsLabel
+          }
         >
           <BookmarkIcon aria-hidden className="size-4" />
           <span className="max-w-40 truncate">
