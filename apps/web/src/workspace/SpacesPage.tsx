@@ -170,9 +170,9 @@ export function SpacesPage() {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside
           data-spaces-navigation=""
-          className="flex w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:w-72 md:border-r md:border-b-0"
+          className="flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
         >
-          <div className="p-3">
+          <div className="shrink-0 p-3">
             <Input
               size="sm"
               value={search}

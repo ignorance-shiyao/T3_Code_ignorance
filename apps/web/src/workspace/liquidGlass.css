@@ -756,7 +756,6 @@ html[data-ui-style="liquid-glass"] [data-spaces-navigation] [aria-current] {
   html[data-ui-style="liquid-glass"] [data-spaces-navigation] {
     margin: 0.5rem;
     width: auto;
-    max-height: 32dvh;
   }
 }
 
