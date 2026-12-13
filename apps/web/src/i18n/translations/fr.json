@@ -12145,7 +12145,7 @@
   "e086ea83e4782821": "Open spaces",
   "78e8912294604651": "Open review center",
   "78c3550001ba8988": "Toggle UI style (Flat / Liquid Glass)",
-  "609435dd6ba30618": "Open task board",
+  "dd5489076aa2caf7": "Open task orchestration",
   "c239ef746faef305": "Utiliser T3 Code dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
   "cb786d50180baabf": "Ouvrir l’utilisation",
@@ -16434,6 +16434,8 @@
   "ca92b6c7773c2d6e": "Confirm ignore",
   "d87f14c8d9a1e099": "Overview",
   "c8a412888052bec8": "Needs You decisions first, followed by active runs and project spaces.",
+  "8e87a705b94895b2": "En cours",
+  "41f15351cf357553": "Spaces",
   "6a08107c63873051": "Liquid Glass",
   "c1cd9d047be551f3": "T3 Flat",
   "2a9c07a24fdd5586": "Dismiss receipt",
@@ -16452,6 +16454,7 @@
     ],
     ")"
   ],
+  "999102c20ffbd924": "Needs You filter",
   "cc61c0e08d01bcfe": "Tous",
   "688fefe633059e3b": "Approvals",
   "cf89c8609f7d9be1": "Questions",
@@ -16479,6 +16482,17 @@
     ],
     " open tasks"
   ],
+  "2c1ce52db729b420": "Optical refraction preview",
+  "08f4c058e00cf045": "Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).",
+  "f106926453c2eece": "WebGL2 Optical Engine Active",
+  "8b4ed857a46680f8": "SVG Optical Refraction Active",
+  "3a61f6217ab1f4fc": "CSS Material Fallback",
+  "e0b5bb54ccf340c1": "Paused (Reduced Transparency)",
+  "8000fe640f6fb4a6": "Liquid Glass (WebGL2)",
+  "b6f261baee149122": "Refraction + spring swell + pull",
+  "7016298d372157f0": "Standard CSS Blur",
+  "05dd71cc3a516cf5": "Uniform blur, no edge bending",
+  "ef04ac378740260f": "Shift backdrop",
   "ed897df2c1993d99": "Project Pulse",
   "0958bc320b49585d": "Actual live state",
   "27772aaeb1adf8a4": [
@@ -16528,6 +16542,7 @@
   "8ccfafbd1caece84": "Expected behavior, visual details, or verification criteria...",
   "411eb6418931aede": "No automatic git commit, push, or merge is ever performed without explicit approval.",
   "c18dce2d67661902": "Add item",
+  "ca15dc1189f7a15d": "Review category",
   "32f47ed89434ad8f": "Design",
   "6eefc4a4a2fea182": "Code",
   "9b9821869a1432e6": "Acceptance",
@@ -16545,9 +16560,8 @@
   "fa70d2a49fb3a393": "Résoudre",
   "9f25feb90583ab95": "Rouvrir",
   "1d3b2cf126fb5c9c": "Delete review item",
-  "41f15351cf357553": "Spaces",
   "d4c07595b7d7c6b4": "Persistent project workspaces keeping lead agent, threads, tasks, and key decisions together.",
-  "31b6579842432f03": "Task board",
+  "abe3f81a5e176934": "Task orchestration",
   "00333f43ca5163ea": "Filter spaces...",
   "e988bdd3e48abebd": "No matching project spaces.",
   "2ea4df6052c2f2f1": "Select a project to inspect its persistent space.",
@@ -16619,10 +16633,11 @@
   "4be63356312165c8": "Save harness",
   "b555e5ca05217b0c": "Primary workspace navigation",
   "f91ce53d1b7e3647": "Review center",
+  "416a3b6f75fff723": "Optical lens",
   "fc080bc72540abe0": "Activity center",
   "c39444b244ca2f34": "Sidebar filter",
+  "9e67c930999d4c56": "Activity filter",
   "4b4347a583a51a97": "Needs you",
-  "8e87a705b94895b2": "En cours",
   "7180cdde5878d19d": "All quiet across your projects",
   "66e383c4980c3ecb": "Ignore notification",
   "f1dd4c8b840cea6d": [
@@ -16649,6 +16664,9 @@
   "28d081bdfdbfa587": "Could not save the task on this device.",
   "4feda8a557b720cc": "Dispatch needs confirmation. Retry checks the same request.",
   "f72f36c80edb106b": "This task is being updated in another window.",
+  "aeb7438b06b99553": "Orchestration view",
+  "8bd7c4a230951341": "Board",
+  "4978153b67d3abc7": "Topology",
   "0bb229440fb631b5": "Nouvelle tâche",
   "ac2e0bb90771315e": "Could not read the saved task board.",
   "e050f4aa371e7fb9": "Total",
@@ -37194,6 +37212,8 @@
   ],
   "82ec5844a645f920": "No data",
   "e47d011166f71e52": "Activity heatmap (6m)",
+  "d7d6904f0d0d78cd": "Quota details",
+  "50e3d53fb3eefec8": "Click for usage",
   "91e47dcac327c1be": "View agent quotas and usage summary",
   "8d802467f2a7f93b": "Afficher l’utilisation des agents ?",
   "7722abfa18e471c0": "T3 Code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
@@ -38384,6 +38404,85 @@
   "819c3ca502415a0b": "L’environnement local est désactivé.",
   "79183ccad52902e4": "Saisie du terminal",
   "44d5235a44eca3e1": "Historique du terminal",
+  "a400c4040bb2a105": "Approval",
+  "13de75e54231d1f7": "Live",
+  "1b6bc73683c05e54": "24h",
+  "1057f5f3ef32dcb3": "7d",
+  "843afecb69b7e64e": "Fleet Canvas",
+  "a8e7cba7783f18e9": [
+    [
+      "_gt_1"
+    ],
+    "/",
+    [
+      "_gt_2"
+    ],
+    " hosts · ",
+    [
+      "_gt_3"
+    ],
+    " running"
+  ],
+  "dabe0d6f03f5cb42": "Multi-host agent topology, lineage edges, and real host telemetry.",
+  "aec04c7d4dbfd2fa": "Time range",
+  "610548ffb4dcae4e": "All hosts",
+  "1a90414b20baab99": "Search agents (/)",
+  "7396d44bd1e6a2d7": "Clear search",
+  "7e3408d1af589d77": "Fit to canvas (F)",
+  "3c18abc3219f3db3": "Reset card positions",
+  "b35f3e01cce70c76": "Reset",
+  "2b6be6a0f88f1e2e": "Refresh host telemetry",
+  "1aca617d7bf65114": "Remote",
+  "afaf40f37b19a299": [
+    [
+      "_gt_1"
+    ],
+    " active"
+  ],
+  "ec0f80f2434cb944": "Connected · awaiting telemetry",
+  "3f6ff6d9863e388a": [
+    [
+      "_gt_1"
+    ],
+    " shown"
+  ],
+  "89f3fb98b35f8a8d": "Delegated",
+  "3834c92f80820ab6": "Unpin from canvas",
+  "d6bab2a82dc62f6f": "Pin to canvas",
+  "a4223f73888e035a": "No matching agents on canvas",
+  "26babca192dc785f": "No live agents running right now",
+  "5230050c051c2ce6": "No recent agents in this time window",
+  "630f0faac4c6d1d7": "Try clearing your search filter or switching to a wider time window.",
+  "11cb7f7c91cc4cc9": "Switch to 24h or 7d to inspect recent topology, or pin threads from the shelf below.",
+  "0473a3f2bf9a13e0": "Show 24h",
+  "bd8356584e661a37": [
+    "Open shelf (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "bb48cde32e9806cb": "Close inspector",
+  "7a94b9df115fc804": "Host",
+  "4beca993956cc147": "Updated",
+  "8dcf6f51fc72a27a": "Delegated from",
+  "558363fd51da572c": [
+    "Linked task · ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "0c94dd4682c3b3db": "View on board",
+  "50cee10f3252f32a": [
+    "Child agents (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "b3b87fb870e58948": "Unpin",
+  "e715c33bc5388d26": "Off-canvas threads",
+  "d6025e03d9ba8b16": "All active threads are already on the canvas.",
   "b10c32722fb81062": [
     "Diapositive ",
     [

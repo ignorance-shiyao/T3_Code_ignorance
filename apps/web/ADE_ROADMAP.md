@@ -129,3 +129,42 @@
 | Non-sensitive workspace config backup & schema validation | PASS | `workspaceBackup.ts` & `workspaceBackup.test.ts` + one-click Copy config JSON in Settings |
 | Unified quality gate + full 40-patch rebuild | PASS | `./apps/web/release-engineering/quality-gate.sh` -> `QUALITY_GATE_PASSED` (11 business unit test suites + typecheck + lint + format + i18n + production build) |
 | 60-minute continuous soak memory test | PARTIAL (host runbook) | Cannot block an interactive turn for 60 wall-clock minutes; reproducible host DevTools instructions documented in `apps/web/CHANGELOG.md` |
+
+## Phase 8: Agent Productivity & Experience — Liquid Glass 4.0 (`PASSED`)
+
+> **Final acceptance gate**: User visual review passed in T3 Code Desktop (`apps/web/dist`).
+
+### Optical Material Engine & Quality Gate
+| Area | Status | Evidence / Notes |
+| --- | --- | --- |
+| macOS window controls and Usage navigation | PASS | Rail and sidebar glass clear the 52 px titlebar; bottom quota dial refactored to 20-tick open-bottom segmented ring (default 5h, click to toggle 7d, blur/re-click back to 5h, double-click to `/usage`); user desktop visual review confirmed. |
+| Navigation and workspace surfaces | PASS | Active rail pill alignment (< 0.5 px), dark rail tone, reduced transparency, and return to Flat verified; user desktop visual review confirmed. |
+| Chat alignment with inline thread details | PASS | Message and composer edges aligned (`ChatView.browser.test.tsx`); user desktop visual review confirmed. |
+| OneMoreThink WebGL2 Optical Engine (`liquid-glass-ui/vendor/` @ `ce60ac1563`) | PASS | MIT-licensed zero-dependency shared WebGL2 context vendored verbatim; bridged via `T3LiquidGlassAdapter.tsx` with strict WebGL2 / SVG SDF / CSS 3-tier mutex (zero filter stacking). |
+| DPR-Aware Dynamic SDF Fallback (`opticalGlassEngine.ts` + `OpticalGlassDefs.tsx`) | PASS | Dynamic SVG displacement maps adapt to size, radius, and DPR; dynamic 9-point DOM readability protection switches overlays opaque over dense content. |
+| Core WebGL2 Controls & Task Orchestration Merge | PASS | Wired `<T3GlassLayer>` / `<T3GlassLens>` across Usage, Composer, Nav Rail, `ModelEffortSlider`, `Switch`, `ActivityCenterPopover`, Settings, and unified Task Orchestration (`/agent-board`, combining Board + multi-host Fleet Topology canvas with real CPU/RAM telemetry and bidirectional task links). |
+| Flat Mode Isolation & Zero-Overhead Cleanup | PASS | Switching back to `T3 Flat` yields `glassHostsAfterFlat = 0`, `glassReadyAfterFlat = 0`, `svgFiltersAfterFlat = 0`. |
+| Unified quality gate & production build (`apps/web/dist`) | PASS | `./apps/web/release-engineering/quality-gate.sh` -> `QUALITY_GATE_PASSED` (14 test suites, 44 tests, 0 lint/type errors, `i18n:check` PASS, `built in 14.79s`). |
+| 60-minute continuous soak test | PARTIAL (host runbook) | Documented in `apps/web/CHANGELOG.md`; not faked inside an interactive turn. |
+
+### Liquid Glass 4.0 Full UI Coverage Matrix (18 Areas)
+| # | UI Surface | Material Tier | Target Selector / Component | Verification |
+| --- | --- | --- | --- | --- |
+| 1 | Left Fixed Icon Rail | Optical Glass (`#lg-optical-rail`) | `.ade-glass-rail` (`WorkspaceNavRail.tsx`) | Computed `url("#lg-optical-rail")` + Light/Dark screenshots |
+| 2 | Project & Thread Sidebar | Navigation Glass | `[data-slot="sidebar-inner"][data-sidebar="sidebar"]` | Light/Dark screenshots (Overview, Chat, Spaces, Board, Usage) |
+| 3 | Home (`/`) | Ambient Canvas + Floating Composer | `[data-slot="sidebar-inset"]`, `[data-chat-composer-main-surface]` | Shared route shell + optical composer |
+| 4 | Overview (`/home`) | Navigation Glass + Tinted Cards | `.ade-workspace-canvas`, `.ade-glass-bar`, `.ade-glass-surface` | Real browser Light screenshot inspected |
+| 5 | Chat View & Header | Navigation Glass + Solid Prose/Code | `header[data-chat-header]`, `pre` opaque protection | Real browser Light & Dark screenshots inspected |
+| 6 | Floating Composer | Optical Glass (`#lg-optical-composer`) | `[data-chat-composer-main-surface="true"]` | Computed `url("#lg-optical-composer")` + Light/Dark screenshots |
+| 7 | Model Picker | Optical Floating Glass (`#lg-optical-popover`) | `[data-slot="popover-popup"]` / `[data-slot="select-popup"]` | Covered by optical popover rules + CSS fallback |
+| 8 | Effort Slider | Interactive Glass | `input[type="range"]`, `[data-slot="toggle-group"]` | Covered by interactive control tokens |
+| 9 | Spaces (`/spaces`) | Navigation Glass + Tinted Cards | `.ade-workspace-canvas`, `.ade-glass-bar`, `.ade-glass-surface` | Real browser Light screenshot inspected |
+| 10 | Agent Board (`/agent-board`) | Navigation Glass + Tinted Cards | `[data-agent-board-page]`, `.ade-glass-bar`, board columns/cards | Real browser Light screenshot inspected |
+| 11 | Review Center (`/review-center`) | Navigation Glass + Tinted Cards | `.ade-workspace-canvas`, `.ade-glass-bar`, `.ade-glass-surface` | Shared workspace glass tokens |
+| 12 | Usage (`/usage`) | Navigation Glass + Solid Charts | `.ade-workspace-canvas`, `.ade-glass-bar`, `.recharts-wrapper` opaque | Real browser Light screenshot inspected (charts crisp) |
+| 13 | Context Insights (Right Panel) | Navigation Glass + Tinted Cards | `[data-thread-details-panel="inline"]`, `[data-thread-details-context-panel]` | Scoped CSS rules applied; opaque code/metrics preserved |
+| 14 | Settings Modal & All Subpages | Optical Dialog + Tinted Sections + Bench | `[data-slot="dialog-popup"]`, `[data-settings-scroll-target]`, `[data-settings-section]` | Real browser Light & Dark screenshots inspected (`/settings/appearance`) |
+| 15 | Preview Toolbar & Mini Player | Navigation Glass + Floating Glass | `[data-surface-subheader]`, `[data-preview-url-input]`, `[data-preview-mini-player]` | Scoped CSS rules applied; iframe content untouched |
+| 16 | Terminal & Diff Toolbars | Navigation Glass + Solid Content | `[data-diffs-header]`, `[data-surface-subheader]`, `.xterm` opaque | Scoped CSS rules applied; `.xterm` & diff code stay crisp |
+| 17 | Popover / Menu / Dialog / Select / Tooltip / Toast | Optical Floating Glass (`#lg-optical-popover`) | `[data-slot="*-popup"]`, `[data-slot="toast*"]`, `[data-slot="tooltip-popup"]` | Covered across all Base UI / Radix overlay primitives |
+| 18 | Switch / Buttons / Segmented Controls | Interactive Glass | `[data-slot="switch"]`, `[data-slot="toggle-group"]`, `[role="radiogroup"]` | Verified in Settings Appearance & Agent Board screenshots |

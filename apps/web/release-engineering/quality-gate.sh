@@ -15,8 +15,8 @@ if [ -n "$NON_WEB" ]; then
 fi
 
 echo "[gate 2/6] Format & Lint"
-"$VP" format --check apps/web/src/workspace apps/web/src/components/activity apps/web/src/components/agentBoard/boardWorkflow.ts apps/web/src/components/agentBoard/boardWorkflow.test.ts
-"$VP" lint apps/web/src/workspace apps/web/src/components/activity apps/web/src/components/agentBoard/boardWorkflow.ts apps/web/src/components/agentBoard/boardWorkflow.test.ts apps/web/src/components/settings/AppearanceSettingsPanel.tsx apps/web/src/components/sidebar/SidebarChrome.tsx
+"$VP" format --check apps/web/src/workspace/*.ts apps/web/src/workspace/*.tsx apps/web/src/workspace/*.css apps/web/src/workspace/fleet/*.ts apps/web/src/workspace/fleet/*.tsx apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx apps/web/src/components/activity apps/web/src/components/agentBoard/boardWorkflow.ts apps/web/src/components/agentBoard/boardWorkflow.test.ts
+"$VP" lint apps/web/src/workspace/*.ts apps/web/src/workspace/*.tsx apps/web/src/workspace/fleet/*.ts apps/web/src/workspace/fleet/*.tsx apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx apps/web/src/components/activity apps/web/src/components/agentBoard/boardWorkflow.ts apps/web/src/components/agentBoard/boardWorkflow.test.ts apps/web/src/components/settings/AppearanceSettingsPanel.tsx apps/web/src/components/sidebar/SidebarChrome.tsx
 
 echo "[gate 3/6] Typecheck (@t3tools/web)"
 "$VP" run @t3tools/web#typecheck
@@ -26,11 +26,14 @@ echo "[gate 4/6] Business unit tests"
   apps/web/src/workspace/extensionRegistry.test.ts \
   apps/web/src/workspace/workspaceBackup.test.ts \
   apps/web/src/workspace/uiStyleStore.test.ts \
+  apps/web/src/workspace/opticalGlassEngine.test.ts \
   apps/web/src/workspace/decisionQueue.test.ts \
   apps/web/src/workspace/spacesStore.test.ts \
   apps/web/src/workspace/harnessStore.test.ts \
   apps/web/src/workspace/reviewCenterStore.test.ts \
   apps/web/src/workspace/pulseAdapters.test.ts \
+  apps/web/src/workspace/fleet/fleetGraph.test.ts \
+  apps/web/src/components/usage/SidebarFooterQuotaPill.logic.test.ts \
   apps/web/src/components/activity/activityCenter.logic.test.ts \
   apps/web/src/components/agentBoard/boardWorkflow.test.ts \
   apps/web/src/components/Sidebar.drag.test.ts
