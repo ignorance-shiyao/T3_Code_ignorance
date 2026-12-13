@@ -1,0 +1,234 @@
+From 6dbcedc8e9b0a570dd8fcef6ccd140f7b0d54f14 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:48:46 -0500
+Subject: [PATCH] fix(web): honor local calendar days in usage charts
+
+---
+ .../usage/UsageCustomDateRangePopover.test.ts | 37 +++++++++++
+ .../usage/UsageCustomDateRangePopover.tsx     | 17 ++---
+ .../usage/UsageProviderChart.browser.test.tsx | 37 +++++++++++
+ .../components/usage/UsageProviderChart.tsx   | 62 +++++++++++--------
+ 4 files changed, 121 insertions(+), 32 deletions(-)
+ create mode 100644 apps/web/src/components/usage/UsageCustomDateRangePopover.test.ts
+ create mode 100644 apps/web/src/components/usage/UsageProviderChart.browser.test.tsx
+
+diff --git a/apps/web/src/components/usage/UsageCustomDateRangePopover.test.ts b/apps/web/src/components/usage/UsageCustomDateRangePopover.test.ts
+new file mode 100644
+index 00000000..84ba924e
+--- /dev/null
++++ b/apps/web/src/components/usage/UsageCustomDateRangePopover.test.ts
+@@ -0,0 +1,37 @@
++import { expect, it } from "vite-plus/test";
++import { makeTodayHourlyUsageWindow } from "./UsageCustomDateRangePopover";
++
++it("uses real local calendar boundaries without exceeding the hourly service limit", () => {
++  const old = process.env.TZ;
++  try {
++    process.env.TZ = "America/New_York";
++    const short = makeTodayHourlyUsageWindow(new Date("2026-03-08T16:00:00Z"));
++    expect(short).toMatchObject({
++      sinceDay: "2026-03-08",
++      untilDay: "2026-03-08",
++      timeZone: "America/New_York",
++      resolution: "hour",
++      sinceTime: "2026-03-08T05:00:00.000Z",
++      untilTime: "2026-03-09T04:00:00.000Z",
++    });
++    const long = makeTodayHourlyUsageWindow(new Date("2026-11-01T17:00:00Z"));
++    expect(long).toEqual({
++      sinceDay: "2026-11-01",
++      untilDay: "2026-11-01",
++      timeZone: "America/New_York",
++      resolution: "day",
++    });
++    process.env.TZ = "Asia/Shanghai";
++    const standard = makeTodayHourlyUsageWindow(new Date("2026-11-01T17:00:00Z"));
++    expect(standard).toMatchObject({
++      sinceDay: "2026-11-02",
++      untilDay: "2026-11-02",
++      resolution: "hour",
++      sinceTime: "2026-11-01T16:00:00.000Z",
++      untilTime: "2026-11-02T16:00:00.000Z",
++    });
++  } finally {
++    if (old === undefined) delete process.env.TZ;
++    else process.env.TZ = old;
++  }
++});
+diff --git a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+index 543ccd91..95546225 100644
+--- a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
++++ b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+@@ -44,16 +44,19 @@ const HOUR_MS = 60 * 60 * 1000;
+ 
+ export function makeTodayHourlyUsageWindow(now = new Date()): UsageSummaryInput {
+   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+-  const sinceTimeMs = dayStart.getTime();
+-  const untilTimeMs = sinceTimeMs + 24 * HOUR_MS;
++  const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+   const today = UsageDay.make(formatLocalIsoDate(dayStart));
++  const day = { sinceDay: today, untilDay: today, timeZone: getLocalTimeZone() };
++  // The hourly endpoint caps requests at 24 hours. On a longer local day, keep the
++  // full day's total by using the normal day resolution rather than truncating it.
++  if (nextDay.getTime() - dayStart.getTime() > 24 * HOUR_MS) {
++    return { ...day, resolution: "day" };
++  }
+   return {
+-    sinceDay: today,
+-    untilDay: today,
+-    timeZone: getLocalTimeZone(),
++    ...day,
+     resolution: "hour",
+-    sinceTime: new Date(sinceTimeMs).toISOString(),
+-    untilTime: new Date(untilTimeMs).toISOString(),
++    sinceTime: dayStart.toISOString(),
++    untilTime: nextDay.toISOString(),
+   };
+ }
+ 
+diff --git a/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx b/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx
+new file mode 100644
+index 00000000..d1e6516c
+--- /dev/null
++++ b/apps/web/src/components/usage/UsageProviderChart.browser.test.tsx
+@@ -0,0 +1,37 @@
++import type { UsageProviderKind } from "@t3tools/contracts";
++import type { DailyTotals } from "@t3tools/shared/usageMerge";
++import { expect, it } from "vite-plus/test";
++
++import "~/index.css";
++import { render } from "../../../test/render";
++import { UsageProviderChart } from "./UsageProviderChart";
++
++it("plots a single reporting day once instead of drawing an empty trend", async () => {
++  const day = "2026-11-01";
++  const total = { costUsd: 0.2, totalTokens: 1000 };
++  const daily: DailyTotals[] = [
++    { day, ...total, byProvider: new Map<UsageProviderKind, typeof total>([["codex", total]]) },
++  ];
++  await using screen = await render(
++    <UsageProviderChart
++      providers={["codex"]}
++      days={[day]}
++      daily={daily}
++      hours={[]}
++      hourly={[]}
++      metric="tokens"
++      referenceTime={undefined}
++      resolution="day"
++      timeZone="America/New_York"
++      hour12={false}
++    />,
++  );
++  const point = screen.container.querySelector("svg circle");
++  expect(point?.getAttribute("cx")).toBe("480");
++  expect(point?.getAttribute("cy")).toBe("8");
++  const visibleDateLabels = [
++    ...screen.container.querySelectorAll('div[aria-hidden="true"] span'),
++  ].filter((span) => /^Nov 1$/i.test(span.textContent ?? ""));
++  expect(visibleDateLabels).toHaveLength(1);
++  await expect.element(screen.getByText("Daily processed tokens by provider")).toBeInTheDocument();
++});
+diff --git a/apps/web/src/components/usage/UsageProviderChart.tsx b/apps/web/src/components/usage/UsageProviderChart.tsx
+index 467ed8ae..8ec747a0 100644
+--- a/apps/web/src/components/usage/UsageProviderChart.tsx
++++ b/apps/web/src/components/usage/UsageProviderChart.tsx
+@@ -372,6 +372,7 @@ function UsageChartPlot({
+   };
+ 
+   const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
++  const hoverX = periods.length === 1 ? VIEW_WIDTH / 2 : (hoverIndex ?? 0) * stepX;
+ 
+   return (
+     <div
+@@ -392,8 +393,8 @@ function UsageChartPlot({
+         {children}
+         {hoverIndex === null ? null : (
+           <line
+-            x1={hoverIndex * stepX}
+-            x2={hoverIndex * stepX}
++            x1={hoverX}
++            x2={hoverX}
+             y1={PLOT_TOP}
+             y2={VIEW_HEIGHT}
+             stroke="currentColor"
+@@ -448,6 +449,9 @@ export function UsageProviderChart({
+   );
+ 
+   const toY = (value: number) => valueToY(value, scale.max);
++  const tickPeriods = [
++    ...new Set([periods[0], periods[Math.floor(periods.length / 2)], periods.at(-1)]),
++  ].filter((period): period is string => period !== undefined);
+   const seriesClassName = (loading: boolean) =>
+     cn("transition-opacity", loading && "opacity-40 delay-150");
+   const format = (value: number) =>
+@@ -513,17 +517,30 @@ export function UsageProviderChart({
+               fillOpacity={0.12}
+             />
+           ))}
+-          {paths.map(({ provider, loading, line }) => (
+-            <path
+-              key={provider}
+-              d={line}
+-              className={seriesClassName(loading)}
+-              fill="none"
+-              stroke={PROVIDER_PRESENTATION[provider].color}
+-              strokeWidth={2}
+-              vectorEffect="non-scaling-stroke"
+-            />
+-          ))}
++          {paths.map(({ provider, loading, line, total }) =>
++            periods.length === 1 ? (
++              total > 0 ? (
++                <circle
++                  key={provider}
++                  cx={VIEW_WIDTH / 2}
++                  cy={toY(total)}
++                  r={5}
++                  className={seriesClassName(loading)}
++                  fill={PROVIDER_PRESENTATION[provider].color}
++                />
++              ) : null
++            ) : (
++              <path
++                key={provider}
++                d={line}
++                className={seriesClassName(loading)}
++                fill="none"
++                stroke={PROVIDER_PRESENTATION[provider].color}
++                strokeWidth={2}
++                vectorEffect="non-scaling-stroke"
++              />
++            ),
++          )}
+         </UsageChartPlot>
+       </div>
+ 
+@@ -556,19 +573,14 @@ export function UsageProviderChart({
+ 
+       <div
+         aria-hidden
+-        className="flex justify-between pl-16 text-3xs text-muted-foreground uppercase"
++        className={cn(
++          "flex pl-16 text-3xs text-muted-foreground uppercase",
++          tickPeriods.length === 1 ? "justify-center" : "justify-between",
++        )}
+       >
+-        <span>{periods[0] === undefined ? "" : formatPeriod(periods[0])}</span>
+-        <span>
+-          {periods[Math.floor(periods.length / 2)] === undefined
+-            ? ""
+-            : formatPeriod(periods[Math.floor(periods.length / 2)] ?? "")}
+-        </span>
+-        <span>
+-          {periods[periods.length - 1] === undefined
+-            ? ""
+-            : formatPeriod(periods[periods.length - 1] ?? "")}
+-        </span>
++        {tickPeriods.map((period) => (
++          <span key={period}>{formatPeriod(period)}</span>
++        ))}
+       </div>
+ 
+       {/* The plot and its axes are hover-only; this carries the same figures for screen readers.
