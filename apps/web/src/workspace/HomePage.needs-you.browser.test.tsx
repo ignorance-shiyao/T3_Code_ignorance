@@ -2,9 +2,11 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { page, userEvent } from "vite-plus/test/browser";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
+import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { HomePage } from "./HomePage";
 import type { DecisionQueueItem } from "./decisionQueue";
+import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
 
 const fixture = vi.hoisted(() => ({
   items: [] as DecisionQueueItem[],
@@ -191,4 +193,51 @@ it("uses arrow keys to move and choose the next visible Needs You filter", async
   await all.click();
   await expect.element(all).toHaveAttribute("aria-checked", "true");
   await expect.element(screen.getByText("Synthetic failure")).toBeVisible();
+});
+
+it("uses readable selected filter foreground in dark themes without changing the light accent", async () => {
+  fixture.items = [
+    {
+      id: "fixture-quota",
+      dismissKey: "fixture-quota",
+      title: "Synthetic quota",
+      subtitle: "Synthetic item",
+      kind: "low_quota",
+      priority: 50,
+    },
+  ];
+  const appearance = getThemeSnapshot().appearanceMode;
+  const preferences = readUiStylePreferences();
+  const swatch = document.createElement("span");
+  document.body.append(swatch);
+  try {
+    await using screen = await render(<HomePage />);
+    const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
+    const quota = filters.getByRole("radio", { name: /^Quotas/ });
+    await quota.click();
+    await expect.element(quota).toHaveAttribute("aria-checked", "true");
+    const selected = quota.getByText("Quotas", { exact: true }).element();
+    for (const [mode, uiStyle, reducedTransparency] of [
+      ["light", "flat", false],
+      ["dark", "flat", false],
+      ["dark", "liquid-glass", false],
+      ["dark", "liquid-glass", true],
+    ] as const) {
+      await act(() => {
+        setAppearanceMode(mode);
+        updateUiStylePreferences({ uiStyle, reducedTransparency });
+      });
+      swatch.className = mode === "dark" ? "text-foreground" : "text-primary";
+      await expect
+        .poll(() => getComputedStyle(selected).color)
+        .toBe(getComputedStyle(swatch).color);
+    }
+  } finally {
+    swatch.remove();
+    fixture.items = [];
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(preferences);
+    });
+  }
 });

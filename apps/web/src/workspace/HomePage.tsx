@@ -679,7 +679,7 @@ export function HomePage() {
                         }}
                         className={
                           visibleKindFilter === tab.id
-                            ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary"
+                            ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary dark:text-foreground"
                             : "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
                         }
                       >
