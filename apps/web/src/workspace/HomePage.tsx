@@ -37,12 +37,13 @@ import {
   ShieldCheckIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { providerClients } from "../components/settings/providerDriverMeta";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { useNowMinute } from "../hooks/useNowMinute";
+import { useStableCallback } from "../hooks/useStableCallback";
 import { m } from "../i18n/messages";
 import { useProjects, useThreadProjection } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
@@ -408,6 +409,29 @@ export function HomePage() {
 
   const [receipts, setReceipts] = useState<readonly ActionReceipt[]>([]);
   const [kindFilter, setKindFilter] = useState<DecisionKind | "all">("all");
+  const allKindsRadio = useRef<HTMLButtonElement | null>(null);
+  const lastFocusedKindRadio = useRef<HTMLButtonElement | null>(null);
+  const needsYouHeading = useRef<HTMLHeadingElement | null>(null);
+  const bindKindRadio = useStableCallback((node: HTMLButtonElement | null) => {
+    if (!node) return;
+    if (node.dataset.queueKind === "all") allKindsRadio.current = node;
+    return () => {
+      if (allKindsRadio.current === node) allKindsRadio.current = null;
+      if (lastFocusedKindRadio.current !== node) return;
+      // React detaches the ref before removing the button; check focus after the commit.
+      queueMicrotask(() => {
+        if (
+          lastFocusedKindRadio.current !== node ||
+          node.isConnected ||
+          document.activeElement !== document.body
+        ) {
+          return;
+        }
+        lastFocusedKindRadio.current = null;
+        (allKindsRadio.current ?? needsYouHeading.current)?.focus({ preventScroll: true });
+      });
+    };
+  });
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [overviewPrefs, setOverviewPrefs] = useState<OverviewPrefs>(() => readOverviewPrefs());
 
@@ -573,7 +597,12 @@ export function HomePage() {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <HandIcon className="size-4 text-warning" />
-                <h2 id="home-needs-you-heading" className="text-sm font-semibold text-foreground">
+                <h2
+                  id="home-needs-you-heading"
+                  ref={needsYouHeading}
+                  tabIndex={-1}
+                  className="text-sm font-semibold text-foreground"
+                >
                   {gt`Needs You`}
                 </h2>
                 <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
@@ -614,6 +643,11 @@ export function HomePage() {
                 <div
                   role="radiogroup"
                   aria-label={gt`Needs You filter`}
+                  onBlur={(event) => {
+                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+                      lastFocusedKindRadio.current = null;
+                    }
+                  }}
                   data-glass-host={webglGlassActive ? "" : undefined}
                   className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
                 >
@@ -635,6 +669,11 @@ export function HomePage() {
                         type="button"
                         role="radio"
                         aria-checked={visibleKindFilter === tab.id}
+                        data-queue-kind={tab.id}
+                        ref={bindKindRadio}
+                        onFocus={(event) => {
+                          lastFocusedKindRadio.current = event.currentTarget;
+                        }}
                         onClick={() => setKindFilter(tab.id)}
                         className={
                           visibleKindFilter === tab.id

@@ -1,6 +1,7 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { HomePage } from "./HomePage";
 import type { DecisionQueueItem } from "./decisionQueue";
@@ -96,8 +97,10 @@ it("keeps the selected project when falling back from a disappearing category", 
     const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
     await filters.getByRole("radio", { name: /^Failed/ }).click();
     await expect.element(screen.getByText(failed.title)).toBeVisible();
+    (project.element() as HTMLSelectElement).focus();
     fixture.items = [alphaQuota, betaQuota];
     await screen.rerender(<HomePage />);
+    await expect.element(project).toHaveFocus();
     await expect.element(project).toHaveValue(`${environmentId}:${beta}`);
     await expect
       .element(filters.getByRole("radio", { name: /^All/ }))
@@ -108,4 +111,40 @@ it("keeps the selected project when falling back from a disappearing category", 
     fixture.projects = [];
     fixture.items = [];
   }
+});
+
+it("keeps keyboard focus in the category strip when the focused category disappears", async () => {
+  const failed: DecisionQueueItem = {
+    id: "fixture-failed",
+    dismissKey: "fixture-failed",
+    title: "Synthetic failed item",
+    subtitle: "Synthetic",
+    kind: "failed",
+    priority: 65,
+  };
+  const quotas: DecisionQueueItem = {
+    id: "fixture-quota",
+    dismissKey: "fixture-quota",
+    title: "Synthetic remaining item",
+    subtitle: "Synthetic",
+    kind: "low_quota",
+    priority: 50,
+  };
+  fixture.items = [failed, quotas];
+  await page.viewport(390, 844);
+  await using screen = await render(<HomePage />);
+  const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
+  const lost = filters.getByRole("radio", { name: /^Failed/ });
+  (lost.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{Space}");
+  await expect.element(lost).toHaveFocus();
+  await expect.element(lost).toHaveAttribute("aria-checked", "true");
+  fixture.items = [quotas];
+  await screen.rerender(<HomePage />);
+  const all = filters.getByRole("radio", { name: /^All/ });
+  await expect.element(all).toHaveAttribute("aria-checked", "true");
+  await expect.element(all).toHaveFocus();
+  fixture.items = [];
+  await screen.rerender(<HomePage />);
+  await expect.element(screen.getByRole("heading", { name: "Needs You" })).toHaveFocus();
 });
