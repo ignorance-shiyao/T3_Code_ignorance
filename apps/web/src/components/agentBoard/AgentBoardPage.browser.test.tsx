@@ -164,3 +164,36 @@ it("keeps the task draft open during an IME Escape without starting a task", asy
   await expect.element(form).not.toBeInTheDocument();
   expect(startTurn).not.toHaveBeenCalled();
 });
+
+it("returns focus to the exact New task opener on Escape or Cancel", async () => {
+  const key = "t3.agent-board.surface-tab.v1";
+  const previous = localStorage.getItem(key);
+  using _savedTab = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+  localStorage.setItem(key, "board");
+  startTurn.mockClear();
+  await page.viewport(390, 844);
+  await using screen = await render(<AgentBoardPage />);
+  const dialog = screen.getByRole("dialog", { name: "New task" });
+  const triggers = screen.getByRole("button", { name: "New task", exact: true });
+  const primary = triggers.filter({ hasText: "New task" });
+  await primary.click();
+  const title = dialog.getByRole("textbox", { name: /^Title/ });
+  await title.fill("Synthetic keyboard draft");
+  await expect.element(title).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(primary).toHaveFocus();
+
+  const column = triggers.filter({ hasNotText: "New task" });
+  await column.click();
+  await title.fill("Synthetic column draft");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(column).toHaveFocus();
+  expect(startTurn).not.toHaveBeenCalled();
+});

@@ -50,7 +50,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
-import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { cn, randomUUID } from "../../lib/utils";
 import { useProjects, useThreadProjection } from "../../state/entities";
@@ -364,6 +364,21 @@ export function AgentBoardPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
+  const createOpener = useRef<HTMLElement | null>(null);
+  const openCreate = (opener: HTMLElement) => {
+    createOpener.current = opener;
+    setCreating(true);
+    setError("");
+  };
+  const dismissCreate = () => {
+    const opener = createOpener.current;
+    createOpener.current = null;
+    if (opener?.isConnected && !opener.matches(":disabled") && opener.getClientRects().length > 0) {
+      opener.focus({ preventScroll: true });
+    }
+    setCreating(false);
+    setError("");
+  };
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<BoardStatus | null>(null);
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
@@ -470,6 +485,7 @@ export function AgentBoardPage() {
     };
     try {
       await updateBoard((current) => ({ tasks: [...current, task], result: undefined }));
+      createOpener.current = null;
       setCreating(false);
       if (filter !== "" && filter !== projectKey(project)) {
         setFilter(projectKey(project));
@@ -654,6 +670,7 @@ export function AgentBoardPage() {
 
     // Drop into In progress => quick dispatch with remembered/default role & model
     if (targetStatus === "running" && (sourceStatus === "todo" || sourceStatus === "blocked")) {
+      createOpener.current = null;
       setCreating(false);
       setSelected(task.id);
       const action = dispatchAction(task, statuses.get(task.id));
@@ -874,10 +891,7 @@ export function AgentBoardPage() {
         </div>
         <Button
           disabled={!tasks || projects.length === 0}
-          onClick={() => {
-            setCreating(true);
-            setError("");
-          }}
+          onClick={(event) => openCreate(event.currentTarget)}
         >
           <PlusIcon aria-hidden="true" className="size-4" />
           {gt`New task`}
@@ -1225,10 +1239,7 @@ export function AgentBoardPage() {
                             <button
                               type="button"
                               disabled={!tasks || projects.length === 0}
-                              onClick={() => {
-                                setCreating(true);
-                                setError("");
-                              }}
+                              onClick={(event) => openCreate(event.currentTarget)}
                               aria-label={gt`New task`}
                               className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground group-hover/col:opacity-100 disabled:opacity-30"
                             >
@@ -1436,10 +1447,7 @@ export function AgentBoardPage() {
           providers={providers}
           defaultProjectKey={filter || (projects[0] ? projectKey(projects[0]) : "")}
           priorityLabels={priorityLabels}
-          onClose={() => {
-            setCreating(false);
-            setError("");
-          }}
+          onClose={dismissCreate}
           onSubmit={createTaskFromModal}
         />
       )}
