@@ -1,0 +1,140 @@
+From fbfeff010b0735b89cc28216f649ca159eb80bea Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:48:13 -0500
+Subject: [PATCH] fix(web): restore focus after dismissing New Task
+
+Return keyboard focus to the exact button that opened the dialog without changing submission or IME behavior.
+---
+ .../AgentBoardPage.browser.test.tsx           | 33 ++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  | 34 ++++++++++++-------
+ 2 files changed, 54 insertions(+), 13 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index 5efe3c17..f76c2699 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -164,3 +164,36 @@ it("keeps the task draft open during an IME Escape without starting a task", asy
+   await expect.element(form).not.toBeInTheDocument();
+   expect(startTurn).not.toHaveBeenCalled();
+ });
++
++it("returns focus to the exact New task opener on Escape or Cancel", async () => {
++  const key = "t3.agent-board.surface-tab.v1";
++  const previous = localStorage.getItem(key);
++  using _savedTab = {
++    [Symbol.dispose]() {
++      if (previous === null) localStorage.removeItem(key);
++      else localStorage.setItem(key, previous);
++    },
++  };
++  localStorage.setItem(key, "board");
++  startTurn.mockClear();
++  await page.viewport(390, 844);
++  await using screen = await render(<AgentBoardPage />);
++  const dialog = screen.getByRole("dialog", { name: "New task" });
++  const triggers = screen.getByRole("button", { name: "New task", exact: true });
++  const primary = triggers.filter({ hasText: "New task" });
++  await primary.click();
++  const title = dialog.getByRole("textbox", { name: /^Title/ });
++  await title.fill("Synthetic keyboard draft");
++  await expect.element(title).toHaveFocus();
++  await userEvent.keyboard("{Escape}");
++  await expect.element(dialog).not.toBeInTheDocument();
++  await expect.element(primary).toHaveFocus();
++
++  const column = triggers.filter({ hasNotText: "New task" });
++  await column.click();
++  await title.fill("Synthetic column draft");
++  await dialog.getByRole("button", { name: "Cancel" }).click();
++  await expect.element(dialog).not.toBeInTheDocument();
++  await expect.element(column).toHaveFocus();
++  expect(startTurn).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index b79ab7fc..d0f0033a 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -50,7 +50,7 @@ import {
+   XIcon,
+ } from "lucide-react";
+ import { useGT } from "gt-react";
+-import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
++import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+ 
+ import { cn, randomUUID } from "../../lib/utils";
+ import { useProjects, useThreadProjection } from "../../state/entities";
+@@ -364,6 +364,21 @@ export function AgentBoardPage() {
+   const [selected, setSelected] = useState<string | null>(null);
+   const [creating, setCreating] = useState(false);
+   const [error, setError] = useState("");
++  const createOpener = useRef<HTMLElement | null>(null);
++  const openCreate = (opener: HTMLElement) => {
++    createOpener.current = opener;
++    setCreating(true);
++    setError("");
++  };
++  const dismissCreate = () => {
++    const opener = createOpener.current;
++    createOpener.current = null;
++    if (opener?.isConnected && !opener.matches(":disabled") && opener.getClientRects().length > 0) {
++      opener.focus({ preventScroll: true });
++    }
++    setCreating(false);
++    setError("");
++  };
+   const [draggingId, setDraggingId] = useState<string | null>(null);
+   const [dragOverStatus, setDragOverStatus] = useState<BoardStatus | null>(null);
+   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+@@ -470,6 +485,7 @@ export function AgentBoardPage() {
+     };
+     try {
+       await updateBoard((current) => ({ tasks: [...current, task], result: undefined }));
++      createOpener.current = null;
+       setCreating(false);
+       if (filter !== "" && filter !== projectKey(project)) {
+         setFilter(projectKey(project));
+@@ -654,6 +670,7 @@ export function AgentBoardPage() {
+ 
+     // Drop into In progress => quick dispatch with remembered/default role & model
+     if (targetStatus === "running" && (sourceStatus === "todo" || sourceStatus === "blocked")) {
++      createOpener.current = null;
+       setCreating(false);
+       setSelected(task.id);
+       const action = dispatchAction(task, statuses.get(task.id));
+@@ -874,10 +891,7 @@ export function AgentBoardPage() {
+         </div>
+         <Button
+           disabled={!tasks || projects.length === 0}
+-          onClick={() => {
+-            setCreating(true);
+-            setError("");
+-          }}
++          onClick={(event) => openCreate(event.currentTarget)}
+         >
+           <PlusIcon aria-hidden="true" className="size-4" />
+           {gt`New task`}
+@@ -1225,10 +1239,7 @@ export function AgentBoardPage() {
+                             <button
+                               type="button"
+                               disabled={!tasks || projects.length === 0}
+-                              onClick={() => {
+-                                setCreating(true);
+-                                setError("");
+-                              }}
++                              onClick={(event) => openCreate(event.currentTarget)}
+                               aria-label={gt`New task`}
+                               className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground group-hover/col:opacity-100 disabled:opacity-30"
+                             >
+@@ -1436,10 +1447,7 @@ export function AgentBoardPage() {
+           providers={providers}
+           defaultProjectKey={filter || (projects[0] ? projectKey(projects[0]) : "")}
+           priorityLabels={priorityLabels}
+-          onClose={() => {
+-            setCreating(false);
+-            setError("");
+-          }}
++          onClose={dismissCreate}
+           onSubmit={createTaskFromModal}
+         />
+       )}
