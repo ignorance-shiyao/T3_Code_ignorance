@@ -1,0 +1,82 @@
+From ada546e1d46d77831c7d6a4b847517d9b9edbaf5 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:20:54 -0500
+Subject: [PATCH] fix(web): keep review form fields labeled while editing
+
+Associate visible Title and Details labels with the existing controls without changing draft or submission behavior.
+---
+ .../ReviewCenterPage.browser.test.tsx         | 18 +++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   | 32 +++++++++++--------
+ 2 files changed, 37 insertions(+), 13 deletions(-)
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+index 286c5498..e6199f12 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+@@ -131,3 +131,21 @@ it("changes the visible review category with radio-group arrow keys", async () =
+   await expect.element(all).toHaveFocus();
+   await expect.element(screen.getByText("Check the result")).toBeVisible();
+ });
++
++it("keeps the review title and details labels visible while composing an annotation", async () => {
++  await using screen = await render(<ReviewCenterPage />);
++  const title = screen.getByRole("textbox", { name: "Title", exact: true });
++  const details = screen.getByRole("textbox", { name: "Details", exact: true });
++  const add = screen.getByRole("button", { name: "Add item" });
++  await expect.element(add).toBeDisabled();
++  await title.fill("Synthetic annotation");
++  await details.fill("Check the rendered spacing.");
++  await expect.element(screen.getByText("Title", { exact: true })).toBeVisible();
++  await expect.element(screen.getByText("Details", { exact: true })).toBeVisible();
++  await expect.element(title).toHaveValue("Synthetic annotation");
++  await expect.element(details).toHaveValue("Check the rendered spacing.");
++  await expect.element(add).toBeEnabled();
++  await screen.getByRole("combobox", { name: "Feedback type" }).selectOptions("code_diff");
++  await expect.element(title).toHaveValue("Synthetic annotation");
++  await expect.element(details).toHaveValue("Check the rendered spacing.");
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index 1a1b8e05..78a1b525 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -331,20 +331,26 @@ export function ReviewCenterPage() {
+               />
+             ) : null}
+ 
+-            <Input
+-              size="sm"
+-              value={draftTitle}
+-              onChange={(event) => setDraftTitle(event.currentTarget.value)}
+-              placeholder={gt`Short summary of the issue or requested adjustment...`}
+-            />
++            <label className="block space-y-1">
++              <span className="block text-xs font-medium text-foreground">{gt`Title`}</span>
++              <Input
++                size="sm"
++                value={draftTitle}
++                onChange={(event) => setDraftTitle(event.currentTarget.value)}
++                placeholder={gt`Short summary of the issue or requested adjustment...`}
++              />
++            </label>
+ 
+-            <textarea
+-              rows={2}
+-              value={draftDetail}
+-              onChange={(event) => setDraftDetail(event.currentTarget.value)}
+-              placeholder={gt`Expected behavior, visual details, or verification criteria...`}
+-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+-            />
++            <label className="block space-y-1">
++              <span className="block text-xs font-medium text-foreground">{gt`Details`}</span>
++              <textarea
++                rows={2}
++                value={draftDetail}
++                onChange={(event) => setDraftDetail(event.currentTarget.value)}
++                placeholder={gt`Expected behavior, visual details, or verification criteria...`}
++                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
++              />
++            </label>
+ 
+             <div className="flex items-center justify-between gap-2">
+               <span className="text-2xs text-muted-foreground">
