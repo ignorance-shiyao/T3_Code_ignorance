@@ -1,3 +1,4 @@
+import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -795,7 +796,12 @@ export function AgentBoardPage() {
     : null;
 
   return (
-    <main
+    <TabsPrimitive.Root
+      render={<main />}
+      value={surfaceTab}
+      onValueChange={(value) => {
+        if (value === "board" || value === "topology") setAndPersistSurfaceTab(value);
+      }}
       data-agent-board-page="true"
       className="ade-workspace-canvas flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
@@ -813,20 +819,18 @@ export function AgentBoardPage() {
               {gt`Task orchestration`}
             </h1>
           </div>
-          <div
-            role="tablist"
+          <TabsPrimitive.List
+            activateOnFocus
             aria-label={gt`Orchestration view`}
             data-glass-host={webglGlassActive ? "" : undefined}
             className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
           >
             <T3GlassLens value={surfaceTab} />
-            <button
-              type="button"
-              role="tab"
-              aria-selected={surfaceTab === "board"}
-              onClick={() => setAndPersistSurfaceTab("board")}
+            <TabsPrimitive.Tab
+              value="board"
               className={cn(
                 "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                focusButton,
                 surfaceTab === "board"
                   ? webglGlassActive
                     ? "text-foreground"
@@ -834,16 +838,21 @@ export function AgentBoardPage() {
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <PanelsTopLeftIcon aria-hidden="true" className="size-3.5" />
-              {gt`Board`}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={surfaceTab === "topology"}
-              onClick={() => setAndPersistSurfaceTab("topology")}
+              {webglGlassActive && surfaceTab === "board" ? (
+                <span
+                  data-glass-highlight=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-2xs [[data-glass-moving]_&]:opacity-0"
+                />
+              ) : null}
+              <PanelsTopLeftIcon aria-hidden="true" className="relative size-3.5" />
+              <span className="relative">{gt`Board`}</span>
+            </TabsPrimitive.Tab>
+            <TabsPrimitive.Tab
+              value="topology"
               className={cn(
                 "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                focusButton,
                 surfaceTab === "topology"
                   ? webglGlassActive
                     ? "text-foreground"
@@ -851,10 +860,17 @@ export function AgentBoardPage() {
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <NetworkIcon aria-hidden="true" className="size-3.5" />
-              {gt`Topology`}
-            </button>
-          </div>
+              {webglGlassActive && surfaceTab === "topology" ? (
+                <span
+                  data-glass-highlight=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-2xs [[data-glass-moving]_&]:opacity-0"
+                />
+              ) : null}
+              <NetworkIcon aria-hidden="true" className="relative size-3.5" />
+              <span className="relative">{gt`Topology`}</span>
+            </TabsPrimitive.Tab>
+          </TabsPrimitive.List>
         </div>
         <Button
           disabled={!tasks || projects.length === 0}
@@ -875,8 +891,11 @@ export function AgentBoardPage() {
           {error || gt`Could not read the saved task board.`}
         </p>
       )}
-      {surfaceTab === "topology" ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <TabsPrimitive.Panel
+          value="topology"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
           <FleetPage
             embedded
             linkedBoardTasks={(() => {
@@ -897,9 +916,8 @@ export function AgentBoardPage() {
               setAndPersistSurfaceTab("board");
             }}
           />
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        </TabsPrimitive.Panel>
+        <TabsPrimitive.Panel value="board" className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20 p-5 sm:p-6">
             {/* KPI Summary Row */}
             <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5">
@@ -1410,8 +1428,8 @@ export function AgentBoardPage() {
               />
             </aside>
           )}
-        </div>
-      )}
+        </TabsPrimitive.Panel>
+      </div>
       {creating && (
         <CreateTaskModal
           projects={projects}
@@ -1425,7 +1443,7 @@ export function AgentBoardPage() {
           onSubmit={createTaskFromModal}
         />
       )}
-    </main>
+    </TabsPrimitive.Root>
   );
 }
 

@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -15,6 +15,7 @@ const projectId = ProjectId.make("board-project");
 const instanceId = ProviderInstanceId.make("board-provider");
 
 vi.mock("../../state/entities", () => ({
+  useThreadProjection: () => undefined,
   useProjects: () => [
     {
       id: projectId,
@@ -26,6 +27,7 @@ vi.mock("../../state/entities", () => ({
   ],
 }));
 vi.mock("../../state/environments", () => ({
+  useEnvironments: () => ({ environments: [] }),
   useEnvironmentProviders: () =>
     new Map([
       [
@@ -67,14 +69,15 @@ it("restores a task after remount and retries an unconfirmed launch with the sam
     await page.viewport(1280, 800);
     {
       await using screen = await render(<AgentBoardPage />);
-      await screen.getByRole("button", { name: "New task" }).click();
-      const form = screen.getByRole("complementary", { name: "New task" });
-      await form
-        .getByRole("combobox", { name: "Project" })
-        .selectOptions(JSON.stringify([environmentId, projectId]));
-      await form.getByRole("textbox", { name: "Title" }).fill("Verify the board");
-      await form.getByRole("textbox", { name: "Goal" }).fill("Run a fixture");
+      await screen.getByText("New task", { exact: true }).click();
+      const form = screen.getByRole("dialog", { name: "New task" });
+      await expect.element(form.getByRole("button", { name: "Board fixture" })).toBeVisible();
+      await form.getByRole("textbox", { name: /^Title/ }).fill("Verify the board");
+      await form.getByRole("textbox", { name: /^Goal/ }).fill("Run a fixture");
       await form.getByRole("textbox", { name: "Acceptance criteria" }).fill("Evidence is attached");
+      const autoStart = form.getByRole("checkbox", { name: "Start orchestration immediately" });
+      await autoStart.click();
+      await expect.element(autoStart).not.toBeChecked();
       await form.getByRole("button", { name: "Save task" }).click();
       await screen.getByRole("button", { name: "Dispatch task" }).click();
       await expect.element(screen.getByRole("alert")).toHaveTextContent("Connection lost");
@@ -94,4 +97,30 @@ it("restores a task after remount and retries an unconfirmed launch with the sam
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it("navigates the Board and Topology tabs with the keyboard", async () => {
+  const key = "t3.agent-board.surface-tab.v1";
+  const previous = localStorage.getItem(key);
+  using _savedTab = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+  localStorage.setItem(key, "board");
+  await using screen = await render(<AgentBoardPage />);
+  const tabs = screen.getByRole("tablist", { name: "Orchestration view" });
+  const board = tabs.getByRole("tab", { name: "Board", exact: true });
+  const topology = tabs.getByRole("tab", { name: "Topology", exact: true });
+  await board.click();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(topology).toHaveFocus();
+  await expect.element(topology).toHaveAttribute("aria-selected", "true");
+  await expect.element(board).toHaveAttribute("tabindex", "-1");
+  await expect.element(screen.getByRole("tabpanel", { name: "Topology" })).toBeVisible();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(board).toHaveFocus();
+  await expect.element(board).toHaveAttribute("aria-selected", "true");
+  await expect.element(screen.getByRole("tabpanel", { name: "Board" })).toBeVisible();
 });
