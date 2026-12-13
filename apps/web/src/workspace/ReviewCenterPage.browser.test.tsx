@@ -178,3 +178,49 @@ it("keeps page selectors separate from file locations when switching review type
   await type.selectOptions("design_annotation");
   await expect.element(pageTarget).toHaveValue("/preview :: article");
 });
+
+it("keeps the Review Center title and details on the same dark field surface", async () => {
+  const { getThemeSnapshot, setAppearanceMode } = await import("../hooks/useTheme");
+  const { readUiStylePreferences, updateUiStylePreferences } = await import("./uiStyleStore");
+  const settings = readUiStylePreferences();
+  const appearance = getThemeSnapshot().appearanceMode;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const pixel = canvas.getContext("2d")!;
+  const surface = (element: Element) => {
+    let current: Element | null = element;
+    while (current) {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = getComputedStyle(current).backgroundColor;
+      pixel.fillRect(0, 0, 1, 1);
+      const value = Array.from(pixel.getImageData(0, 0, 1, 1).data);
+      if ((value[3] ?? 0) > 0) return value;
+      current = current.parentElement;
+    }
+    return [];
+  };
+  try {
+    await using screen = await render(<ReviewCenterPage />);
+    const title = screen.getByRole("textbox", { name: "Title", exact: true });
+    const details = screen.getByRole("textbox", { name: "Details", exact: true });
+    await details.fill("Synthetic review details");
+    for (const [uiStyle, reducedTransparency] of [
+      ["flat", false],
+      ["liquid-glass", false],
+      ["liquid-glass", true],
+    ] as const) {
+      await act(() => {
+        setAppearanceMode("dark");
+        updateUiStylePreferences({ uiStyle, reducedTransparency, reducedMotion: true });
+      });
+      await expect.poll(() => surface(details.element())).toEqual(surface(title.element()));
+      await expect.element(details).toHaveValue("Synthetic review details");
+    }
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(settings);
+    });
+  }
+});
