@@ -71,11 +71,15 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
       event.preventDefault();
       event.stopPropagation();
       step(!event.shiftKey);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
     }
+  };
+
+  const handleFindKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    onClose();
   };
 
   const hasQuery = query.length > 0;
@@ -85,7 +89,10 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   const navigationDisabled = !hasQuery || !result || result.matches === 0;
 
   return (
-    <div className="pointer-events-auto absolute top-3 right-3 z-40 w-[min(22rem,calc(100%-1.5rem))]">
+    <div
+      className="pointer-events-auto absolute top-3 right-3 z-40 w-[min(22rem,calc(100%-1.5rem))]"
+      onKeyDown={handleFindKeyDown}
+    >
       <InputGroup
         variant="popover"
         size="lg"

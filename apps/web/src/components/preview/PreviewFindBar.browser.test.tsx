@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { PreviewFindBar } from "./PreviewFindBar";
@@ -59,4 +60,53 @@ it("ignores late find results after clearing the address preview search", async 
   await expect.element(next).toBeDisabled();
   await report(1);
   await expect.element(screen.getByText("1/1")).toBeVisible();
+});
+
+it("Escape closes Find from a focused navigation button without escaping to its parent", async () => {
+  const closed = vi.fn();
+  const parent = vi.fn();
+  await using screen = await render(
+    <section onKeyDown={parent}>
+      <PreviewFindBar tabId="fixture" focusRequestId={1} onClose={closed} />
+    </section>,
+    { router: false },
+  );
+  await screen.getByRole("searchbox", { name: "Find in page" }).fill("example");
+  await act(() => {
+    bridge.listener?.({ tabId: "fixture", matches: 3, activeMatchOrdinal: 1 });
+  });
+  const previous = screen.getByRole("button", { name: "Previous match" });
+  await expect.element(previous).not.toBeDisabled();
+  (previous.element() as HTMLButtonElement).focus();
+  await expect.element(previous).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(bridge.findInPage).toHaveBeenLastCalledWith("fixture", "example", {
+    forward: false,
+    newSession: false,
+  });
+  const field = screen.getByRole("searchbox", { name: "Find in page" });
+  (field.element() as HTMLInputElement).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(bridge.findInPage).toHaveBeenLastCalledWith("fixture", "example", {
+    forward: true,
+    newSession: false,
+  });
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(bridge.findInPage).toHaveBeenLastCalledWith("fixture", "example", {
+    forward: false,
+    newSession: false,
+  });
+  (previous.element() as HTMLButtonElement).focus();
+  await act(() => {
+    previous
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }),
+      );
+  });
+  expect(closed).not.toHaveBeenCalled();
+  parent.mockClear();
+  await userEvent.keyboard("{Escape}");
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(parent).not.toHaveBeenCalled();
 });
