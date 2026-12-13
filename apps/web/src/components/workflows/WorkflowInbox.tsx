@@ -1663,7 +1663,7 @@ function InboxPreview({
           </h2>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             <span className="font-medium text-foreground/80">{kindLabel}</span>
-            <span>{run?.workflow}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{run?.workflow}</span>
             <span>
               <T>
                 asked{" "}

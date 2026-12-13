@@ -200,6 +200,44 @@ function setup() {
 }
 
 describe("WorkflowInbox", () => {
+  it("keeps a long workflow identifier inside the detail header at mobile width", async () => {
+    setup();
+    await browserPage.viewport(320, 720);
+    const long = "reviewwithoneverylongworkflowidentifierwhosecharacterscannotnormallywrap";
+    state.snapshot = {
+      workflows: [],
+      runs: [{ ...run("a", "Synthetic review"), workflow: long }],
+      questions: [question("a", 1)],
+    };
+    await using screen = await render(
+      <main
+        data-testid="workflow-shell"
+        className="bg-background text-foreground flex h-dvh min-w-0 flex-col"
+      >
+        <WorkflowInbox
+          environmentId={environmentId}
+          scope="needs-you"
+          selectedRunId="a"
+          runOpen={false}
+          onOpenRunDetail={vi.fn()}
+          onCloseRunDetail={vi.fn()}
+          onOpenRun={vi.fn()}
+          shownTab={null}
+          onOpenReference={vi.fn()}
+          onCloseLinked={vi.fn()}
+          onOpenThread={vi.fn()}
+          onOpenDefinitions={vi.fn()}
+        />
+      </main>,
+    );
+    const header = screen.getByText(long, { exact: true });
+    await expect.element(header).toBeVisible();
+    const shell = screen.getByTestId("workflow-shell").element().getBoundingClientRect();
+    const label = header.element().getBoundingClientRect();
+    expect(label.right).toBeLessThanOrEqual(shell.right + 1);
+    await expect.element(screen.getByRole("button", { name: /Open run/ })).toBeVisible();
+  });
+
   it("keeps composing keys in the workflow filter and does not move queued selection", async () => {
     setup();
     await using _ = await desktop();
