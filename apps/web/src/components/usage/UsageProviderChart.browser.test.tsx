@@ -1,6 +1,7 @@
 import type { UsageProviderKind } from "@t3tools/contracts";
 import type { DailyTotals } from "@t3tools/shared/usageMerge";
 import { expect, it } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -34,4 +35,45 @@ it("plots a single reporting day once instead of drawing an empty trend", async 
   ].filter((span) => /^Nov 1$/i.test(span.textContent ?? ""));
   expect(visibleDateLabels).toHaveLength(1);
   await expect.element(screen.getByText("Daily processed tokens by provider")).toBeInTheDocument();
+});
+
+it("lets keyboard users move between usage periods without a pointer", async () => {
+  const days = ["2026-11-01", "2026-11-02"];
+  const daily: DailyTotals[] = days.map((day, index) => {
+    const total = { costUsd: 0, totalTokens: index === 0 ? 1100 : 2700 };
+    return {
+      day,
+      ...total,
+      byProvider: new Map<UsageProviderKind, typeof total>([["codex", total]]),
+    };
+  });
+  await using screen = await render(
+    <UsageProviderChart
+      providers={["codex"]}
+      days={days}
+      daily={daily}
+      hours={[]}
+      hourly={[]}
+      metric="tokens"
+      referenceTime={undefined}
+      resolution="day"
+      timeZone="America/New_York"
+      hour12={false}
+    />,
+  );
+  const plot = screen.getByRole("group", { name: "Daily processed tokens by provider" });
+  (plot.element() as HTMLElement).focus();
+  await expect.element(plot).toHaveFocus();
+  await userEvent.keyboard("{Home}");
+  const tooltip = screen.getByRole("tooltip");
+  await expect.poll(() => tooltip.element().textContent).toContain("1.10K");
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.poll(() => tooltip.element().textContent).toContain("2.70K");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.poll(() => tooltip.element().textContent).toContain("1.10K");
+  await userEvent.keyboard("{End}");
+  await expect.poll(() => tooltip.element().textContent).toContain("2.70K");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(tooltip).not.toBeInTheDocument();
+  await expect.element(plot).toHaveFocus();
 });
