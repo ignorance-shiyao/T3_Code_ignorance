@@ -44,16 +44,19 @@ const HOUR_MS = 60 * 60 * 1000;
 
 export function makeTodayHourlyUsageWindow(now = new Date()): UsageSummaryInput {
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const sinceTimeMs = dayStart.getTime();
-  const untilTimeMs = sinceTimeMs + 24 * HOUR_MS;
+  const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
   const today = UsageDay.make(formatLocalIsoDate(dayStart));
+  const day = { sinceDay: today, untilDay: today, timeZone: getLocalTimeZone() };
+  // The hourly endpoint caps requests at 24 hours. On a longer local day, keep the
+  // full day's total by using the normal day resolution rather than truncating it.
+  if (nextDay.getTime() - dayStart.getTime() > 24 * HOUR_MS) {
+    return { ...day, resolution: "day" };
+  }
   return {
-    sinceDay: today,
-    untilDay: today,
-    timeZone: getLocalTimeZone(),
+    ...day,
     resolution: "hour",
-    sinceTime: new Date(sinceTimeMs).toISOString(),
-    untilTime: new Date(untilTimeMs).toISOString(),
+    sinceTime: dayStart.toISOString(),
+    untilTime: nextDay.toISOString(),
   };
 }
 

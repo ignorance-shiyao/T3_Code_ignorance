@@ -372,6 +372,7 @@ function UsageChartPlot({
   };
 
   const hoveredPeriod = hoverIndex === null ? undefined : periods[hoverIndex];
+  const hoverX = periods.length === 1 ? VIEW_WIDTH / 2 : (hoverIndex ?? 0) * stepX;
 
   return (
     <div
@@ -392,8 +393,8 @@ function UsageChartPlot({
         {children}
         {hoverIndex === null ? null : (
           <line
-            x1={hoverIndex * stepX}
-            x2={hoverIndex * stepX}
+            x1={hoverX}
+            x2={hoverX}
             y1={PLOT_TOP}
             y2={VIEW_HEIGHT}
             stroke="currentColor"
@@ -448,6 +449,9 @@ export function UsageProviderChart({
   );
 
   const toY = (value: number) => valueToY(value, scale.max);
+  const tickPeriods = [
+    ...new Set([periods[0], periods[Math.floor(periods.length / 2)], periods.at(-1)]),
+  ].filter((period): period is string => period !== undefined);
   const seriesClassName = (loading: boolean) =>
     cn("transition-opacity", loading && "opacity-40 delay-150");
   const format = (value: number) =>
@@ -513,17 +517,30 @@ export function UsageProviderChart({
               fillOpacity={0.12}
             />
           ))}
-          {paths.map(({ provider, loading, line }) => (
-            <path
-              key={provider}
-              d={line}
-              className={seriesClassName(loading)}
-              fill="none"
-              stroke={PROVIDER_PRESENTATION[provider].color}
-              strokeWidth={2}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
+          {paths.map(({ provider, loading, line, total }) =>
+            periods.length === 1 ? (
+              total > 0 ? (
+                <circle
+                  key={provider}
+                  cx={VIEW_WIDTH / 2}
+                  cy={toY(total)}
+                  r={5}
+                  className={seriesClassName(loading)}
+                  fill={PROVIDER_PRESENTATION[provider].color}
+                />
+              ) : null
+            ) : (
+              <path
+                key={provider}
+                d={line}
+                className={seriesClassName(loading)}
+                fill="none"
+                stroke={PROVIDER_PRESENTATION[provider].color}
+                strokeWidth={2}
+                vectorEffect="non-scaling-stroke"
+              />
+            ),
+          )}
         </UsageChartPlot>
       </div>
 
@@ -556,19 +573,14 @@ export function UsageProviderChart({
 
       <div
         aria-hidden
-        className="flex justify-between pl-16 text-3xs text-muted-foreground uppercase"
+        className={cn(
+          "flex pl-16 text-3xs text-muted-foreground uppercase",
+          tickPeriods.length === 1 ? "justify-center" : "justify-between",
+        )}
       >
-        <span>{periods[0] === undefined ? "" : formatPeriod(periods[0])}</span>
-        <span>
-          {periods[Math.floor(periods.length / 2)] === undefined
-            ? ""
-            : formatPeriod(periods[Math.floor(periods.length / 2)] ?? "")}
-        </span>
-        <span>
-          {periods[periods.length - 1] === undefined
-            ? ""
-            : formatPeriod(periods[periods.length - 1] ?? "")}
-        </span>
+        {tickPeriods.map((period) => (
+          <span key={period}>{formatPeriod(period)}</span>
+        ))}
       </div>
 
       {/* The plot and its axes are hover-only; this carries the same figures for screen readers.
