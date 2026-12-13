@@ -45,3 +45,39 @@ it("keeps keyboard focus on Next at the current month without entering a future 
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   expect(apply).toHaveBeenCalledExactlyOnceWith("2026-02-12", "2026-03-08");
 });
+
+it("refreshes local calendar shortcuts after closing and reopening across midnight", async () => {
+  vi.setSystemTime(new Date(2026, 1, 28, 23, 59));
+  using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
+  const report = vi.fn();
+  function Fixture() {
+    const [open, setOpen] = useState(false);
+    return (
+      <UsageCustomDateRangePopover
+        open={open}
+        onOpenChange={setOpen}
+        sinceDay="2026-02-12"
+        untilDay="2026-02-13"
+        onApply={report}
+        trigger={<Button>Custom range</Button>}
+      />
+    );
+  }
+  await using screen = await render(<Fixture />);
+  const trigger = screen.getByRole("button", { name: "Custom range" });
+  await trigger.click();
+  await page.getByRole("button", { name: "This month", exact: true }).click();
+  await expect.element(page.getByText("2026-02-01", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("2026-02-28", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(report).not.toHaveBeenCalled();
+
+  vi.setSystemTime(new Date(2026, 2, 1, 0, 1));
+  await trigger.click();
+  await page.getByRole("button", { name: "This month", exact: true }).click();
+  const firstDay = page.getByRole("button", { name: "1", exact: true });
+  await expect.element(firstDay).toBeEnabled();
+  await expect.element(page.getByRole("button", { name: "2", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  expect(report).toHaveBeenCalledExactlyOnceWith("2026-03-01", "2026-03-01");
+});

@@ -153,7 +153,7 @@ export function UsageCustomDateRangePopover({
   const gt = useGT();
   const locale = useLocale();
   const isZh = locale.toLowerCase().startsWith("zh");
-  const [todayIso] = useState(() => formatLocalIsoDate(new Date()));
+  const [todayIso, setTodayIso] = useState(() => formatLocalIsoDate(new Date()));
 
   const [draftSince, setDraftSince] = useState(sinceDay);
   const [draftUntil, setDraftUntil] = useState(untilDay);
@@ -164,10 +164,12 @@ export function UsageCustomDateRangePopover({
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
+      const openingDay = formatLocalIsoDate(new Date());
+      setTodayIso(openingDay);
       setDraftSince(sinceDay);
       setDraftUntil(untilDay);
       setPickingEnd(false);
-      const parts = parseIsoParts(untilDay || todayIso);
+      const parts = parseIsoParts(untilDay || openingDay);
       setViewYear(parts.year);
       setViewMonth(parts.month - 1);
     }
