@@ -1,0 +1,254 @@
+From fdf6d75b44e465f438f8c8af2efb3cc8e9672139 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 13:22:09 -0500
+Subject: [PATCH] fix(web): make orchestration view tabs keyboard accessible
+
+Use semantic Board and Topology tabs with visible keyboard focus and a stable Liquid Glass highlight, keeping the task dispatch flow unchanged.
+---
+ .../AgentBoardPage.browser.test.tsx           | 45 +++++++++--
+ .../components/agentBoard/AgentBoardPage.tsx  | 74 ++++++++++++-------
+ apps/web/vite.config.ts                       |  1 +
+ 3 files changed, 84 insertions(+), 36 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index 2255bdb1..7d254d39 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts
+ import * as Cause from "effect/Cause";
+ import { AsyncResult, Atom } from "effect/reactivity";
+ import { expect, it, vi } from "vite-plus/test";
+-import { page } from "vite-plus/test/browser";
++import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { render } from "../../../test/render";
+@@ -15,6 +15,7 @@ const projectId = ProjectId.make("board-project");
+ const instanceId = ProviderInstanceId.make("board-provider");
+ 
+ vi.mock("../../state/entities", () => ({
++  useThreadProjection: () => undefined,
+   useProjects: () => [
+     {
+       id: projectId,
+@@ -26,6 +27,7 @@ vi.mock("../../state/entities", () => ({
+   ],
+ }));
+ vi.mock("../../state/environments", () => ({
++  useEnvironments: () => ({ environments: [] }),
+   useEnvironmentProviders: () =>
+     new Map([
+       [
+@@ -67,14 +69,15 @@ it("restores a task after remount and retries an unconfirmed launch with the sam
+     await page.viewport(1280, 800);
+     {
+       await using screen = await render(<AgentBoardPage />);
+-      await screen.getByRole("button", { name: "New task" }).click();
+-      const form = screen.getByRole("complementary", { name: "New task" });
+-      await form
+-        .getByRole("combobox", { name: "Project" })
+-        .selectOptions(JSON.stringify([environmentId, projectId]));
+-      await form.getByRole("textbox", { name: "Title" }).fill("Verify the board");
+-      await form.getByRole("textbox", { name: "Goal" }).fill("Run a fixture");
++      await screen.getByText("New task", { exact: true }).click();
++      const form = screen.getByRole("dialog", { name: "New task" });
++      await expect.element(form.getByRole("button", { name: "Board fixture" })).toBeVisible();
++      await form.getByRole("textbox", { name: /^Title/ }).fill("Verify the board");
++      await form.getByRole("textbox", { name: /^Goal/ }).fill("Run a fixture");
+       await form.getByRole("textbox", { name: "Acceptance criteria" }).fill("Evidence is attached");
++      const autoStart = form.getByRole("checkbox", { name: "Start orchestration immediately" });
++      await autoStart.click();
++      await expect.element(autoStart).not.toBeChecked();
+       await form.getByRole("button", { name: "Save task" }).click();
+       await screen.getByRole("button", { name: "Dispatch task" }).click();
+       await expect.element(screen.getByRole("alert")).toHaveTextContent("Connection lost");
+@@ -95,3 +98,29 @@ it("restores a task after remount and retries an unconfirmed launch with the sam
+     localStorage.removeItem(key);
+   }
+ });
++
++it("navigates the Board and Topology tabs with the keyboard", async () => {
++  const key = "t3.agent-board.surface-tab.v1";
++  const previous = localStorage.getItem(key);
++  using _savedTab = {
++    [Symbol.dispose]() {
++      if (previous === null) localStorage.removeItem(key);
++      else localStorage.setItem(key, previous);
++    },
++  };
++  localStorage.setItem(key, "board");
++  await using screen = await render(<AgentBoardPage />);
++  const tabs = screen.getByRole("tablist", { name: "Orchestration view" });
++  const board = tabs.getByRole("tab", { name: "Board", exact: true });
++  const topology = tabs.getByRole("tab", { name: "Topology", exact: true });
++  await board.click();
++  await userEvent.keyboard("{ArrowRight}");
++  await expect.element(topology).toHaveFocus();
++  await expect.element(topology).toHaveAttribute("aria-selected", "true");
++  await expect.element(board).toHaveAttribute("tabindex", "-1");
++  await expect.element(screen.getByRole("tabpanel", { name: "Topology" })).toBeVisible();
++  await userEvent.keyboard("{ArrowLeft}");
++  await expect.element(board).toHaveFocus();
++  await expect.element(board).toHaveAttribute("aria-selected", "true");
++  await expect.element(screen.getByRole("tabpanel", { name: "Board" })).toBeVisible();
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 8e43daaf..beada114 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -1,3 +1,4 @@
++import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
+ import { useAtomValue } from "@effect/atom-react";
+ import { Link } from "@tanstack/react-router";
+ import {
+@@ -795,7 +796,12 @@ export function AgentBoardPage() {
+     : null;
+ 
+   return (
+-    <main
++    <TabsPrimitive.Root
++      render={<main />}
++      value={surfaceTab}
++      onValueChange={(value) => {
++        if (value === "board" || value === "topology") setAndPersistSurfaceTab(value);
++      }}
+       data-agent-board-page="true"
+       className="ade-workspace-canvas flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+     >
+@@ -813,20 +819,18 @@ export function AgentBoardPage() {
+               {gt`Task orchestration`}
+             </h1>
+           </div>
+-          <div
+-            role="tablist"
++          <TabsPrimitive.List
++            activateOnFocus
+             aria-label={gt`Orchestration view`}
+             data-glass-host={webglGlassActive ? "" : undefined}
+             className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+           >
+             <T3GlassLens value={surfaceTab} />
+-            <button
+-              type="button"
+-              role="tab"
+-              aria-selected={surfaceTab === "board"}
+-              onClick={() => setAndPersistSurfaceTab("board")}
++            <TabsPrimitive.Tab
++              value="board"
+               className={cn(
+                 "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
++                focusButton,
+                 surfaceTab === "board"
+                   ? webglGlassActive
+                     ? "text-foreground"
+@@ -834,16 +838,21 @@ export function AgentBoardPage() {
+                   : "text-muted-foreground hover:text-foreground",
+               )}
+             >
+-              <PanelsTopLeftIcon aria-hidden="true" className="size-3.5" />
+-              {gt`Board`}
+-            </button>
+-            <button
+-              type="button"
+-              role="tab"
+-              aria-selected={surfaceTab === "topology"}
+-              onClick={() => setAndPersistSurfaceTab("topology")}
++              {webglGlassActive && surfaceTab === "board" ? (
++                <span
++                  data-glass-highlight=""
++                  aria-hidden="true"
++                  className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-2xs [[data-glass-moving]_&]:opacity-0"
++                />
++              ) : null}
++              <PanelsTopLeftIcon aria-hidden="true" className="relative size-3.5" />
++              <span className="relative">{gt`Board`}</span>
++            </TabsPrimitive.Tab>
++            <TabsPrimitive.Tab
++              value="topology"
+               className={cn(
+                 "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
++                focusButton,
+                 surfaceTab === "topology"
+                   ? webglGlassActive
+                     ? "text-foreground"
+@@ -851,10 +860,17 @@ export function AgentBoardPage() {
+                   : "text-muted-foreground hover:text-foreground",
+               )}
+             >
+-              <NetworkIcon aria-hidden="true" className="size-3.5" />
+-              {gt`Topology`}
+-            </button>
+-          </div>
++              {webglGlassActive && surfaceTab === "topology" ? (
++                <span
++                  data-glass-highlight=""
++                  aria-hidden="true"
++                  className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-2xs [[data-glass-moving]_&]:opacity-0"
++                />
++              ) : null}
++              <NetworkIcon aria-hidden="true" className="relative size-3.5" />
++              <span className="relative">{gt`Topology`}</span>
++            </TabsPrimitive.Tab>
++          </TabsPrimitive.List>
+         </div>
+         <Button
+           disabled={!tasks || projects.length === 0}
+@@ -875,8 +891,11 @@ export function AgentBoardPage() {
+           {error || gt`Could not read the saved task board.`}
+         </p>
+       )}
+-      {surfaceTab === "topology" ? (
+-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
++      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
++        <TabsPrimitive.Panel
++          value="topology"
++          className="flex min-h-0 flex-1 flex-col overflow-hidden"
++        >
+           <FleetPage
+             embedded
+             linkedBoardTasks={(() => {
+@@ -897,9 +916,8 @@ export function AgentBoardPage() {
+               setAndPersistSurfaceTab("board");
+             }}
+           />
+-        </div>
+-      ) : (
+-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
++        </TabsPrimitive.Panel>
++        <TabsPrimitive.Panel value="board" className="flex min-h-0 flex-1 flex-col lg:flex-row">
+           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20 p-5 sm:p-6">
+             {/* KPI Summary Row */}
+             <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5">
+@@ -1410,8 +1428,8 @@ export function AgentBoardPage() {
+               />
+             </aside>
+           )}
+-        </div>
+-      )}
++        </TabsPrimitive.Panel>
++      </div>
+       {creating && (
+         <CreateTaskModal
+           projects={projects}
+@@ -1425,7 +1443,7 @@ export function AgentBoardPage() {
+           onSubmit={createTaskFromModal}
+         />
+       )}
+-    </main>
++    </TabsPrimitive.Root>
+   );
+ }
+ 
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 2756fd89..50424751 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -121,6 +121,7 @@ const browserTestProject = {
+     include: [
+       "vite-plus/test/browser",
+       "@base-ui/react/autocomplete",
++      "@base-ui/react/tabs",
+       "@effect/vitest",
+       "@pierre/diffs/ssr",
+       "effect/testing",
