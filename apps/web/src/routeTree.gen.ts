@@ -20,10 +20,13 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
+import { Route as ChatSpacesRouteImport } from './routes/_chat.spaces'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
+import { Route as ChatReviewCenterRouteImport } from './routes/_chat.review-center'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatHomeRouteImport } from './routes/_chat.home'
 import { Route as ChatAgentBoardRouteImport } from './routes/_chat.agent-board'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
@@ -112,9 +115,19 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSpacesRoute = ChatSpacesRouteImport.update({
+  id: '/spaces',
+  path: '/spaces',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatSettingsRoute = ChatSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatReviewCenterRoute = ChatReviewCenterRouteImport.update({
+  id: '/review-center',
+  path: '/review-center',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatPullRequestsRoute = ChatPullRequestsRouteImport.update({
@@ -130,6 +143,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatHomeRoute = ChatHomeRouteImport.update({
+  id: '/home',
+  path: '/home',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAgentBoardRoute = ChatAgentBoardRouteImport.update({
@@ -316,10 +334,13 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/agent-board': typeof ChatAgentBoardRoute
+  '/home': typeof ChatHomeRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/review-center': typeof ChatReviewCenterRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/spaces': typeof ChatSpacesRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -364,10 +385,13 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/agent-board': typeof ChatAgentBoardRoute
+  '/home': typeof ChatHomeRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/pull-requests': typeof ChatPullRequestsRoute
+  '/review-center': typeof ChatReviewCenterRoute
   '/settings': typeof ChatSettingsRouteWithChildren
+  '/spaces': typeof ChatSpacesRoute
   '/usage': typeof ChatUsageRoute
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -415,10 +439,13 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/_chat/agent-board': typeof ChatAgentBoardRoute
+  '/_chat/home': typeof ChatHomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/pull-requests': typeof ChatPullRequestsRoute
+  '/_chat/review-center': typeof ChatReviewCenterRoute
   '/_chat/settings': typeof ChatSettingsRouteWithChildren
+  '/_chat/spaces': typeof ChatSpacesRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
@@ -467,10 +494,13 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/agent-board'
+    | '/home'
     | '/issues'
     | '/new'
     | '/pull-requests'
+    | '/review-center'
     | '/settings'
+    | '/spaces'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -515,10 +545,13 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/agent-board'
+    | '/home'
     | '/issues'
     | '/new'
     | '/pull-requests'
+    | '/review-center'
     | '/settings'
+    | '/spaces'
     | '/usage'
     | '/workflows'
     | '/projects/$projectKey'
@@ -565,10 +598,13 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/_chat/agent-board'
+    | '/_chat/home'
     | '/_chat/issues'
     | '/_chat/new'
     | '/_chat/pull-requests'
+    | '/_chat/review-center'
     | '/_chat/settings'
+    | '/_chat/spaces'
     | '/_chat/usage'
     | '/_chat/workflows'
     | '/projects/$projectKey'
@@ -698,11 +734,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatUsageRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/spaces': {
+      id: '/_chat/spaces'
+      path: '/spaces'
+      fullPath: '/spaces'
+      preLoaderRoute: typeof ChatSpacesRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/settings': {
       id: '/_chat/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof ChatSettingsRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/review-center': {
+      id: '/_chat/review-center'
+      path: '/review-center'
+      fullPath: '/review-center'
+      preLoaderRoute: typeof ChatReviewCenterRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/pull-requests': {
@@ -724,6 +774,13 @@ declare module '@tanstack/react-router' {
       path: '/issues'
       fullPath: '/issues'
       preLoaderRoute: typeof ChatIssuesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/home': {
+      id: '/_chat/home'
+      path: '/home'
+      fullPath: '/home'
+      preLoaderRoute: typeof ChatHomeRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/agent-board': {
@@ -1028,10 +1085,13 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 
 interface ChatRouteChildren {
   ChatAgentBoardRoute: typeof ChatAgentBoardRoute
+  ChatHomeRoute: typeof ChatHomeRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatPullRequestsRoute: typeof ChatPullRequestsRoute
+  ChatReviewCenterRoute: typeof ChatReviewCenterRoute
   ChatSettingsRoute: typeof ChatSettingsRouteWithChildren
+  ChatSpacesRoute: typeof ChatSpacesRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
@@ -1042,10 +1102,13 @@ interface ChatRouteChildren {
 
 const ChatRouteChildren: ChatRouteChildren = {
   ChatAgentBoardRoute: ChatAgentBoardRoute,
+  ChatHomeRoute: ChatHomeRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatNewRoute: ChatNewRoute,
   ChatPullRequestsRoute: ChatPullRequestsRoute,
+  ChatReviewCenterRoute: ChatReviewCenterRoute,
   ChatSettingsRoute: ChatSettingsRouteWithChildren,
+  ChatSpacesRoute: ChatSpacesRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
