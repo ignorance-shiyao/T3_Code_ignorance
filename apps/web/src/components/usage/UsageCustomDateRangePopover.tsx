@@ -209,7 +209,10 @@ export function UsageCustomDateRangePopover({
     }
   };
 
+  const todayParts = parseIsoParts(todayIso);
+  const canViewNextMonth = viewYear * 12 + viewMonth < todayParts.year * 12 + todayParts.month - 1;
   const nextMonth = () => {
+    if (!canViewNextMonth) return;
     if (viewMonth === 11) {
       setViewYear((y) => y + 1);
       setViewMonth(0);
@@ -226,7 +229,6 @@ export function UsageCustomDateRangePopover({
         new Date(viewYear, viewMonth, 1),
       );
 
-  const todayParts = parseIsoParts(todayIso);
   const thisMonthStart = `${todayParts.year}-${String(todayParts.month).padStart(2, "0")}-01`;
   const lastMonthDate = new Date(todayParts.year, todayParts.month - 2, 1);
   const lastMonthEndDate = new Date(todayParts.year, todayParts.month - 1, 0);
@@ -346,6 +348,7 @@ export function UsageCustomDateRangePopover({
                 variant="ghost"
                 size="icon-xs"
                 onClick={nextMonth}
+                aria-disabled={!canViewNextMonth || undefined}
                 aria-label={isZh ? RANGE_ZH.nextMonth : gt`Next month`}
               >
                 <ChevronRightIcon className="size-3.5" />

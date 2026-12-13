@@ -1,0 +1,47 @@
+import { useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+import { render } from "../../../test/render";
+import { Button } from "../ui/button";
+import { UsageCustomDateRangePopover } from "./UsageCustomDateRangePopover";
+
+it("keeps keyboard focus on Next at the current month without entering a future month", async () => {
+  vi.setSystemTime(new Date(2026, 2, 8, 12));
+  using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
+  const apply = vi.fn();
+  function Fixture() {
+    const [open, setOpen] = useState(false);
+    return (
+      <UsageCustomDateRangePopover
+        open={open}
+        onOpenChange={setOpen}
+        sinceDay="2026-02-12"
+        untilDay="2026-02-13"
+        onApply={apply}
+        trigger={<Button>Custom range</Button>}
+      />
+    );
+  }
+  await using screen = await render(<Fixture />);
+  await screen.getByRole("button", { name: "Custom range" }).click();
+  await expect.element(page.getByText("Feb 2026", { exact: true })).toBeVisible();
+  const next = page.getByRole("button", { name: "Next month" });
+  (next.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Mar 2026", { exact: true })).toBeVisible();
+  await expect.element(next).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Mar 2026", { exact: true })).toBeVisible();
+  await expect.element(next).toHaveAttribute("aria-disabled", "true");
+  expect(apply).not.toHaveBeenCalled();
+  await page.getByRole("button", { name: "Previous month" }).click();
+  await expect.element(page.getByText("Feb 2026", { exact: true })).toBeVisible();
+  await expect.element(next).not.toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("button", { name: "12", exact: true }).click();
+  await next.click();
+  await page.getByRole("button", { name: "8", exact: true }).click();
+  await expect.element(page.getByRole("button", { name: "9", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  expect(apply).toHaveBeenCalledExactlyOnceWith("2026-02-12", "2026-03-08");
+});
