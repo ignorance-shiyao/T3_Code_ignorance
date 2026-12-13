@@ -1,0 +1,301 @@
+From 39c958af6b1e194e526bd7224f4d80c0acf86731 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:52:07 -0500
+Subject: [PATCH] fix(web): select boolean reasoning with arrow keys
+
+Use a native-button radio group in the composer and keep the docked picker from taking focus when an arrow key changes the reasoning selection.
+---
+ .../chat/ComposerModelEffort.browser.test.tsx |  38 ++++++
+ .../components/chat/ComposerModelEffort.tsx   | 109 +++++++-----------
+ ...erModelPicker.composition.browser.test.tsx |  48 +++++++-
+ .../components/chat/ProviderModelPicker.tsx   |   3 +
+ 4 files changed, 128 insertions(+), 70 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ComposerModelEffort.browser.test.tsx b/apps/web/src/components/chat/ComposerModelEffort.browser.test.tsx
+index 9b92c584..3cb049ec 100644
+--- a/apps/web/src/components/chat/ComposerModelEffort.browser.test.tsx
++++ b/apps/web/src/components/chat/ComposerModelEffort.browser.test.tsx
+@@ -138,3 +138,41 @@ it("changes only the reasoning option through the slider and keeps other traits
+     .toBeInTheDocument();
+   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
+ });
++
++it("selects boolean reasoning with arrow keys and keeps the selected value tabbable", async () => {
++  const toggleModels: ReadonlyArray<ServerProviderModel> = [
++    {
++      slug: "fusion",
++      name: "Fixture model",
++      isCustom: false,
++      capabilities: createModelCapabilities({
++        optionDescriptors: [
++          { id: "thinking", label: "Thinking", type: "boolean", currentValue: false },
++        ],
++      }),
++    },
++  ];
++  function ToggleColumn() {
++    const [selected, setSelected] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
++    return (
++      <ComposerEffortColumn
++        traits={{
++          ...traitsInput(selected, (next) => setSelected(next ?? [])),
++          models: toggleModels,
++        }}
++      />
++    );
++  }
++
++  await using screen = await render(<ToggleColumn />, { router: false });
++  const group = screen.getByRole("radiogroup", { name: "Thinking" });
++  const on = group.getByRole("radio", { name: "On" });
++  const off = group.getByRole("radio", { name: "Off" });
++  await off.click();
++  await userEvent.keyboard("{ArrowUp}");
++  await expect.element(on).toHaveFocus();
++  await expect.element(on).toHaveAttribute("aria-checked", "true");
++  await expect.element(off).toHaveAttribute("tabindex", "-1");
++  await userEvent.keyboard("{ArrowDown}");
++  await expect.element(off).toHaveAttribute("aria-checked", "true");
++});
+diff --git a/apps/web/src/components/chat/ComposerModelEffort.tsx b/apps/web/src/components/chat/ComposerModelEffort.tsx
+index 0b078f61..49351493 100644
+--- a/apps/web/src/components/chat/ComposerModelEffort.tsx
++++ b/apps/web/src/components/chat/ComposerModelEffort.tsx
+@@ -1,3 +1,5 @@
++import { Radio as RadioPrimitive } from "@base-ui/react/radio";
++import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
+ import {
+   buildTraitsTriggerDisplay,
+   getDescriptorStringValue,
+@@ -188,61 +190,6 @@ const COLUMN_ROW =
+   "flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground outline-none hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09] disabled:cursor-not-allowed disabled:opacity-64";
+ const COLUMN_LABEL = "px-2 pt-1.5 pb-1 font-medium text-muted-foreground text-xs";
+ 
+-function ColumnRow(props: {
+-  label: string;
+-  /** Shown on hover; the column is too narrow to print it under the label. */
+-  description?: string | undefined;
+-  selected: boolean;
+-  /** The column's one tab stop: the selected level, else the first when none shows as selected. */
+-  tabStop: boolean;
+-  isDefault?: boolean | undefined;
+-  disabled?: boolean;
+-  onPick: () => void;
+-}) {
+-  const gt = useGT();
+-  const rowProps = {
+-    type: "button",
+-    role: "radio",
+-    "aria-checked": props.selected,
+-    disabled: props.disabled,
+-    "data-effort-row": true,
+-    // Focus lands on a level after a model pick, and a typed letter finds one by its label.
+-    "data-effort-level": props.label,
+-    // Up and Down move between rows.
+-    tabIndex: props.tabStop ? 0 : -1,
+-    className: COLUMN_ROW,
+-    onClick: props.onPick,
+-  } as const;
+-  const content = (
+-    <>
+-      <span className="min-w-0 flex-1 truncate">{props.label}</span>
+-      {props.selected ? (
+-        <>
+-          {props.isDefault ? (
+-            <span className="sr-only">{gt({ context: "marks the default option" })`Default`}</span>
+-          ) : null}
+-          <CheckIcon aria-hidden="true" className="size-3.5" />
+-        </>
+-      ) : props.isDefault ? (
+-        <span className="text-muted-foreground/70 text-xs">
+-          {gt({ context: "marks the default option" })`Default`}
+-        </span>
+-      ) : null}
+-    </>
+-  );
+-  if (!props.description) return <button {...rowProps}>{content}</button>;
+-  return (
+-    <SharedTooltipTrigger
+-      render={<button {...rowProps} />}
+-      label={props.description}
+-      side="right"
+-      className="max-w-56"
+-    >
+-      {content}
+-    </SharedTooltipTrigger>
+-  );
+-}
+-
+ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+   const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+   if (
+@@ -257,6 +204,13 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+     return;
+   // An option's side menu is a React child here, but it moves through its own items.
+   if (!event.currentTarget.contains(event.target as Node)) return;
++  if (
++    arrow &&
++    event.target instanceof HTMLElement &&
++    event.target.closest("[data-effort-boolean-group]")
++  )
++    return;
++
+   if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-effort-slider"))
+     return;
+   const rows = Array.from(
+@@ -333,20 +287,39 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
+   const { control, traits } = props;
+   const { descriptor } = control;
+   if (control.kind === "boolean") {
++    const enabled = control.descriptor.currentValue === true;
+     return (
+-      <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+-        {([true, false] as const).map((value) => (
+-          <ColumnRow
+-            key={String(value)}
+-            label={
+-              value ? gt({ context: "option state" })`On` : gt({ context: "option state" })`Off`
+-            }
+-            selected={(control.descriptor.currentValue === true) === value}
+-            tabStop={(control.descriptor.currentValue === true) === value}
+-            onPick={() => traits.changeBoolean(descriptor.id, value)}
+-          />
+-        ))}
+-      </div>
++      <RadioGroupPrimitive
++        aria-label={descriptor.label}
++        aria-orientation="vertical"
++        data-effort-boolean-group=""
++        value={enabled ? "on" : "off"}
++        onValueChange={(value) => traits.changeBoolean(descriptor.id, value === "on")}
++        className="flex flex-col gap-0.5"
++      >
++        {(["on", "off"] as const).map((value) => {
++          const label =
++            value === "on"
++              ? gt({ context: "option state" })`On`
++              : gt({ context: "option state" })`Off`;
++          return (
++            <RadioPrimitive.Root
++              key={value}
++              value={value}
++              render={<button type="button" />}
++              nativeButton
++              data-effort-row
++              data-effort-level={label}
++              className={COLUMN_ROW}
++            >
++              <span className="min-w-0 flex-1 truncate">{label}</span>
++              <RadioPrimitive.Indicator>
++                <CheckIcon aria-hidden="true" className="size-3.5" />
++              </RadioPrimitive.Indicator>
++            </RadioPrimitive.Root>
++          );
++        })}
++      </RadioGroupPrimitive>
+     );
+   }
+   const { locked } = props;
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+index 2253a4e1..534093e7 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+@@ -2,8 +2,10 @@ import {
+   ProviderDriverKind,
+   ProviderInstanceId,
+   type ResolvedKeybindingsConfig,
++  type ProviderOptionSelection,
+ } from "@t3tools/contracts";
+-import { useState } from "react";
++import { createModelCapabilities } from "@t3tools/shared/model";
++import { type ReactNode, useState } from "react";
+ import { expect, it } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+ 
+@@ -17,6 +19,7 @@ import {
+   setLocalStorageItem,
+ } from "../../hooks/useLocalStorage";
+ import { ProviderModelPicker } from "./ProviderModelPicker";
++import { ComposerEffortColumn } from "./ComposerModelEffort";
+ import { MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema } from "./modelPickerTiles";
+ import { cn } from "~/lib/utils";
+ 
+@@ -26,9 +29,11 @@ const claudeId = ProviderInstanceId.make("claude");
+ function Picker({
+   keybindings = [],
+   docked = false,
++  effortColumn,
+ }: {
+   keybindings?: ResolvedKeybindingsConfig;
+   docked?: boolean;
++  effortColumn?: ReactNode;
+ }) {
+   const [model, setModel] = useState("original");
+   const [activeInstanceId, setInstanceId] = useState(instanceId);
+@@ -40,7 +45,7 @@ function Picker({
+         activeInstanceId={activeInstanceId}
+         model={model}
+         lockedProvider={null}
+-        {...(docked ? { effortColumn: <div /> } : {})}
++        {...(docked ? { effortColumn: effortColumn ?? <div /> } : {})}
+         instanceEntries={deriveProviderInstanceEntries(
+           [instanceId, claudeId].map((id) => ({
+             instanceId: id,
+@@ -165,3 +170,42 @@ it("shows older models directly in the docked provider list", async () => {
+     .element(screen.getByRole("status", { name: "Selected model" }))
+     .toHaveTextContent("older");
+ });
++
++it("keeps ArrowUp in the Boolean reasoning group when the docked picker is open", async () => {
++  function Reasoning() {
++    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
++    return (
++      <ComposerEffortColumn
++        traits={{
++          provider: ProviderDriverKind.make("acpRegistry"),
++          instanceId,
++          model: "original",
++          models: [
++            {
++              slug: "original",
++              name: "Original model",
++              isCustom: false,
++              capabilities: createModelCapabilities({
++                optionDescriptors: [
++                  { id: "thinking", label: "Thinking", type: "boolean", currentValue: false },
++                ],
++              }),
++            },
++          ],
++          modelOptions: options,
++          onModelOptionsChange: (value) => setOptions(value ?? []),
++        }}
++      />
++    );
++  }
++
++  await using screen = await render(<Picker docked effortColumn={<Reasoning />} />);
++  await screen.getByRole("button", { name: "Choose model" }).click();
++  const radios = page.getByRole("radiogroup", { name: "Thinking" });
++  await radios.getByRole("radio", { name: "Off" }).click();
++  await userEvent.keyboard("{ArrowUp}");
++  const on = radios.getByRole("radio", { name: "On" });
++  await expect.element(on).toHaveFocus();
++  await expect.element(on).toHaveAttribute("aria-checked", "true");
++  await expect.element(page.getByPlaceholder("Search models...")).not.toHaveFocus();
++});
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
+index 13e55b75..f45f9785 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
+@@ -550,6 +550,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+                 className="flex h-16 shrink-0 items-center gap-6 px-4.5 max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-3"
+                 onKeyDown={(event) => {
+                   if (
++                    event.defaultPrevented ||
++                    (event.target instanceof HTMLElement &&
++                      event.target.closest("[data-effort-boolean-group]")) ||
+                     (event.target instanceof HTMLInputElement &&
+                       event.target.hasAttribute("data-effort-slider")) ||
+                     event.key !== "ArrowUp" ||
