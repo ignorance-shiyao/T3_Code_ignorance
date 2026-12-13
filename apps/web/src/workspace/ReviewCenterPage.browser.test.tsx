@@ -9,6 +9,7 @@ import { ReviewCenterPage } from "./ReviewCenterPage";
 
 const fixture = vi.hoisted(() => ({
   navigate: vi.fn(async () => {}),
+  addReviewItem: vi.fn(),
   environmentId: "review-fixture-environment",
 }));
 vi.mock(import("@tanstack/react-router"), async (original) => ({
@@ -40,6 +41,7 @@ vi.mock("../state/threads", () => ({
 }));
 vi.mock(import("./reviewCenterStore"), async (original) => ({
   ...(await original()),
+  addReviewItem: fixture.addReviewItem,
   useReviewCenterItems: () => [
     {
       id: "review-item",
@@ -148,4 +150,31 @@ it("keeps the review title and details labels visible while composing an annotat
   await screen.getByRole("combobox", { name: "Feedback type" }).selectOptions("code_diff");
   await expect.element(title).toHaveValue("Synthetic annotation");
   await expect.element(details).toHaveValue("Check the rendered spacing.");
+});
+
+it("keeps page selectors separate from file locations when switching review types", async () => {
+  await using screen = await render(<ReviewCenterPage />);
+  const type = screen.getByRole("combobox", { name: "Feedback type" });
+  const pageTarget = screen.getByPlaceholder(/^Page URL/);
+  const fileTarget = screen.getByPlaceholder(/^File path/);
+  const title = screen.getByRole("textbox", { name: "Title", exact: true });
+  await title.fill("Synthetic annotation");
+  await pageTarget.fill("/preview :: article");
+  await type.selectOptions("code_diff");
+  await expect.element(fileTarget).toHaveValue("");
+  await fileTarget.fill("Fixture.tsx:25");
+  await type.selectOptions("design_annotation");
+  await expect.element(pageTarget).toHaveValue("/preview :: article");
+  await type.selectOptions("code_diff");
+  await expect.element(fileTarget).toHaveValue("Fixture.tsx:25");
+  await expect.element(title).toHaveValue("Synthetic annotation");
+
+  fixture.addReviewItem.mockClear();
+  await screen.getByRole("button", { name: "Add item" }).click();
+  expect(fixture.addReviewItem).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "code_diff", targetRef: "Fixture.tsx:25" }),
+  );
+  await expect.element(fileTarget).toHaveValue("");
+  await type.selectOptions("design_annotation");
+  await expect.element(pageTarget).toHaveValue("/preview :: article");
 });

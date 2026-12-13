@@ -51,7 +51,8 @@ export function ReviewCenterPage() {
   const [statusFilter, setStatusFilter] = useState<ReviewItemStatus | "all">("all");
   const [draftKind, setDraftKind] = useState<ReviewItemKind>("design_annotation");
   const [draftTitle, setDraftTitle] = useState("");
-  const [draftTarget, setDraftTarget] = useState("");
+  const [draftDesignTarget, setDraftDesignTarget] = useState("");
+  const [draftFileTarget, setDraftFileTarget] = useState("");
   const [draftViewport, setDraftViewport] = useState("1280x800");
   const [draftDetail, setDraftDetail] = useState("");
   const [draftProjectKey, setDraftProjectKey] = useState("");
@@ -90,6 +91,10 @@ export function ReviewCenterPage() {
   });
 
   const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
+
+  const draftTarget = draftKind === "design_annotation" ? draftDesignTarget : draftFileTarget;
+  const setDraftTarget =
+    draftKind === "design_annotation" ? setDraftDesignTarget : setDraftFileTarget;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
