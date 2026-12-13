@@ -1,0 +1,96 @@
+From 6be010f76c867b0c46eed0b279c43178c58015fb Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:55:48 -0500
+Subject: [PATCH] fix(web): block future months in usage date picker
+
+---
+ ...ageCustomDateRangePopover.browser.test.tsx | 47 +++++++++++++++++++
+ .../usage/UsageCustomDateRangePopover.tsx     |  5 +-
+ 2 files changed, 51 insertions(+), 1 deletion(-)
+ create mode 100644 apps/web/src/components/usage/UsageCustomDateRangePopover.browser.test.tsx
+
+diff --git a/apps/web/src/components/usage/UsageCustomDateRangePopover.browser.test.tsx b/apps/web/src/components/usage/UsageCustomDateRangePopover.browser.test.tsx
+new file mode 100644
+index 00000000..2d7ff3fe
+--- /dev/null
++++ b/apps/web/src/components/usage/UsageCustomDateRangePopover.browser.test.tsx
+@@ -0,0 +1,47 @@
++import { useState } from "react";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../../test/render";
++import { Button } from "../ui/button";
++import { UsageCustomDateRangePopover } from "./UsageCustomDateRangePopover";
++
++it("keeps keyboard focus on Next at the current month without entering a future month", async () => {
++  vi.setSystemTime(new Date(2026, 2, 8, 12));
++  using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
++  const apply = vi.fn();
++  function Fixture() {
++    const [open, setOpen] = useState(false);
++    return (
++      <UsageCustomDateRangePopover
++        open={open}
++        onOpenChange={setOpen}
++        sinceDay="2026-02-12"
++        untilDay="2026-02-13"
++        onApply={apply}
++        trigger={<Button>Custom range</Button>}
++      />
++    );
++  }
++  await using screen = await render(<Fixture />);
++  await screen.getByRole("button", { name: "Custom range" }).click();
++  await expect.element(page.getByText("Feb 2026", { exact: true })).toBeVisible();
++  const next = page.getByRole("button", { name: "Next month" });
++  (next.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(page.getByText("Mar 2026", { exact: true })).toBeVisible();
++  await expect.element(next).toHaveFocus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(page.getByText("Mar 2026", { exact: true })).toBeVisible();
++  await expect.element(next).toHaveAttribute("aria-disabled", "true");
++  expect(apply).not.toHaveBeenCalled();
++  await page.getByRole("button", { name: "Previous month" }).click();
++  await expect.element(page.getByText("Feb 2026", { exact: true })).toBeVisible();
++  await expect.element(next).not.toHaveAttribute("aria-disabled", "true");
++  await page.getByRole("button", { name: "12", exact: true }).click();
++  await next.click();
++  await page.getByRole("button", { name: "8", exact: true }).click();
++  await expect.element(page.getByRole("button", { name: "9", exact: true })).toBeDisabled();
++  await page.getByRole("button", { name: "Apply", exact: true }).click();
++  expect(apply).toHaveBeenCalledExactlyOnceWith("2026-02-12", "2026-03-08");
++});
+diff --git a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+index 95546225..3e43cab4 100644
+--- a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
++++ b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+@@ -209,7 +209,10 @@ export function UsageCustomDateRangePopover({
+     }
+   };
+ 
++  const todayParts = parseIsoParts(todayIso);
++  const canViewNextMonth = viewYear * 12 + viewMonth < todayParts.year * 12 + todayParts.month - 1;
+   const nextMonth = () => {
++    if (!canViewNextMonth) return;
+     if (viewMonth === 11) {
+       setViewYear((y) => y + 1);
+       setViewMonth(0);
+@@ -226,7 +229,6 @@ export function UsageCustomDateRangePopover({
+         new Date(viewYear, viewMonth, 1),
+       );
+ 
+-  const todayParts = parseIsoParts(todayIso);
+   const thisMonthStart = `${todayParts.year}-${String(todayParts.month).padStart(2, "0")}-01`;
+   const lastMonthDate = new Date(todayParts.year, todayParts.month - 2, 1);
+   const lastMonthEndDate = new Date(todayParts.year, todayParts.month - 1, 0);
+@@ -346,6 +348,7 @@ export function UsageCustomDateRangePopover({
+                 variant="ghost"
+                 size="icon-xs"
+                 onClick={nextMonth}
++                aria-disabled={!canViewNextMonth || undefined}
+                 aria-label={isZh ? RANGE_ZH.nextMonth : gt`Next month`}
+               >
+                 <ChevronRightIcon className="size-3.5" />
