@@ -1,0 +1,421 @@
+From 20274150645495fe39466802654e885ff8fcf84f Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 12:47:24 -0500
+Subject: [PATCH] fix(web): respect system reduced transparency in Liquid Glass
+
+Keep the app preference independent while disabling optics and avoiding WebGL setup when system accessibility requests reduced transparency.
+---
+ apps/web/src/components/usage/UsagePage.tsx   |  5 +-
+ apps/web/src/workspace/OpticalGlassDefs.tsx   |  5 +-
+ .../src/workspace/OpticalRefractionBench.tsx  |  5 +-
+ .../T3LiquidGlassAdapter.browser.test.tsx     | 50 +++++++++++++++++
+ .../liquid-glass-ui/T3LiquidGlassAdapter.tsx  | 45 ++++------------
+ .../liquid-glass-ui/webGL2Support.ts          | 29 ++++++++++
+ apps/web/src/workspace/uiStyleStore.test.ts   | 26 +++++++++
+ apps/web/src/workspace/uiStyleStore.ts        | 53 +++++++++++++++++--
+ apps/web/src/workspace/useOpticalGlass.tsx    |  8 +--
+ 9 files changed, 178 insertions(+), 48 deletions(-)
+ create mode 100644 apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx
+ create mode 100644 apps/web/src/workspace/liquid-glass-ui/webGL2Support.ts
+
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
+index 048bf2f0..c3c75ed7 100644
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -104,7 +104,7 @@ import {
+   useWebGL2GlassActive,
+ } from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
+ import { OpticalChartLens, useOpticalGlass } from "../../workspace/useOpticalGlass";
+-import { useUiStyle } from "../../workspace/uiStyleStore";
++import { useReducedTransparency, useUiStyle } from "../../workspace/uiStyleStore";
+ import { UsageProviderChart } from "./UsageProviderChart";
+ import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
+ import {
+@@ -1001,7 +1001,8 @@ function UsageOverview({
+     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
+     0,
+   );
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   const [showOpticalLens, setShowOpticalLens] = useState(false);
+   const chartAreaRef = useRef<HTMLDivElement | null>(null);
+   const canShowOpticalLens = uiStyle === "liquid-glass" && !reducedTransparency;
+diff --git a/apps/web/src/workspace/OpticalGlassDefs.tsx b/apps/web/src/workspace/OpticalGlassDefs.tsx
+index 1f7e734a..59f06132 100644
+--- a/apps/web/src/workspace/OpticalGlassDefs.tsx
++++ b/apps/web/src/workspace/OpticalGlassDefs.tsx
+@@ -9,7 +9,7 @@ import {
+   resolveOpticalGlassEngineMode,
+   type OpticalGlassPresetId,
+ } from "./opticalGlassEngine";
+-import { useUiStyle } from "./uiStyleStore";
++import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
+ 
+ const PRESET_ORDER: ReadonlyArray<OpticalGlassPresetId> = ["composer", "rail", "popover", "pill"];
+ 
+@@ -77,7 +77,8 @@ function applyDynamicOpticalToElement(el: HTMLElement): void {
+  * Renders nothing and releases all dynamic filters & listeners in T3 Flat or Reduced Transparency mode.
+  */
+ export function OpticalGlassDefs() {
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency);
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks real DOM sizes of floating optical overlays & releases dynamic SVG <filter> nodes on mode exit
+diff --git a/apps/web/src/workspace/OpticalRefractionBench.tsx b/apps/web/src/workspace/OpticalRefractionBench.tsx
+index 83f5dbc7..85133edc 100644
+--- a/apps/web/src/workspace/OpticalRefractionBench.tsx
++++ b/apps/web/src/workspace/OpticalRefractionBench.tsx
+@@ -2,7 +2,7 @@ import { useState } from "react";
+ import { useGT } from "gt-react";
+ import { T3GlassLayer, useWebGL2GlassActive } from "./liquid-glass-ui/T3LiquidGlassAdapter";
+ import { resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
+-import { useUiStyle } from "./uiStyleStore";
++import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
+ 
+ const RULER_TOP = ["00 · 10 · 20", "30 · 40 · 50", "60 · 70 · 80", "90 · 100"];
+ const RULER_BOTTOM = ["1.50", "2.00", "2.50", "3.00", "3.50"];
+@@ -13,7 +13,8 @@ const RULER_BOTTOM = ["1.50", "2.00", "2.50", "3.00", "3.50"];
+  */
+ export function OpticalRefractionBench() {
+   const gt = useGT();
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   const webglGlassActive = useWebGL2GlassActive();
+   const [offsetX, setOffsetX] = useState(0);
+ 
+diff --git a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx
+new file mode 100644
+index 00000000..41418da0
+--- /dev/null
++++ b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx
+@@ -0,0 +1,50 @@
++import { describe, expect, it, vi } from "vite-plus/test";
++import { render } from "../../../test/render";
++import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
++import { T3GlassButton } from "./T3LiquidGlassAdapter";
++
++const query = "(prefers-reduced-transparency: reduce)";
++
++describe("Liquid Glass reduced transparency", () => {
++  it("uses the system fallback without overwriting the application setting", async () => {
++    const initial = readUiStylePreferences();
++    using _globals = {
++      [Symbol.dispose]() {
++        vi.unstubAllGlobals();
++        updateUiStylePreferences(initial);
++      },
++    };
++    const nativeMatchMedia = window.matchMedia.bind(window);
++    const preference = Object.assign(new EventTarget(), { matches: true, media: query });
++    vi.stubGlobal("matchMedia", (value: string) =>
++      value === query ? preference : nativeMatchMedia(value),
++    );
++    updateUiStylePreferences({ uiStyle: "liquid-glass", reducedTransparency: false });
++    await using screen = await render(<T3GlassButton>Preview action</T3GlassButton>);
++    const button = screen.getByRole("button", { name: "Preview action" });
++    await expect.element(button).not.toHaveAttribute("data-glass-host");
++    expect(document.documentElement.dataset.reducedTransparency).toBe("true");
++    expect(document.documentElement.dataset.opticalGlass).toBeUndefined();
++    expect(readUiStylePreferences().reducedTransparency).toBe(false);
++
++    preference.matches = false;
++    preference.dispatchEvent(new Event("change"));
++    await expect.element(button).toHaveAttribute("data-glass-host", "");
++    expect(document.documentElement.dataset.opticalGlass).toBe("webgl2");
++
++    preference.matches = true;
++    preference.dispatchEvent(new Event("change"));
++    await expect.element(button).not.toHaveAttribute("data-glass-host");
++    expect(button.element().querySelector("canvas")).toBeNull();
++
++    updateUiStylePreferences({ reducedTransparency: true });
++    preference.matches = false;
++    preference.dispatchEvent(new Event("change"));
++    await expect.element(button).not.toHaveAttribute("data-glass-host");
++    expect(readUiStylePreferences().reducedTransparency).toBe(true);
++
++    updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false });
++    await expect.element(button).not.toHaveAttribute("data-glass-host");
++    expect(document.documentElement.dataset.opticalGlass).toBeUndefined();
++  });
++});
+diff --git a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx
+index d17f7f1a..b8818ee5 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx
++++ b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx
+@@ -1,40 +1,12 @@
+ import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
+ import { GlassLayer, type GlassMaterial, type GlassOptics } from "./vendor/glass-layer";
+ import { GlassLens } from "./vendor/glass-lens";
+-import { useUiStyle } from "../uiStyleStore";
+-
+-let cachedWebGL2Support: boolean | null = null;
+-
+-/**
+- * Checks whether WebGL2 is available in the current Web/Electron runtime.
+- * Never invoked while in T3 Flat mode.
+- */
+-export function detectWebGL2Support(): boolean {
+-  if (cachedWebGL2Support !== null) return cachedWebGL2Support;
+-  if (typeof document === "undefined") return false;
+-  try {
+-    const canvas = document.createElement("canvas");
+-    const gl = canvas.getContext("webgl2", {
+-      alpha: true,
+-      antialias: false,
+-      depth: false,
+-      stencil: false,
+-    });
+-    if (!gl) {
+-      cachedWebGL2Support = false;
+-      return false;
+-    }
+-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+-    cachedWebGL2Support = true;
+-    return true;
+-  } catch {
+-    cachedWebGL2Support = false;
+-    return false;
+-  }
+-}
++import { useReducedTransparency, useUiStyle } from "../uiStyleStore";
++import { detectWebGL2Support } from "./webGL2Support";
+ 
+ export function useWebGL2GlassActive(): boolean {
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   if (uiStyle !== "liquid-glass" || reducedTransparency) {
+     return false;
+   }
+@@ -93,7 +65,8 @@ export function T3GlassPanelLayer({
+   readonly live?: boolean;
+   readonly optics?: GlassOptics;
+ }) {
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   if (uiStyle !== "liquid-glass" || reducedTransparency || !detectWebGL2Support()) {
+     return null;
+   }
+@@ -135,7 +108,8 @@ export function T3GlassLayer({
+   pull = false,
+   ...rest
+ }: T3GlassLayerProps) {
+-  const { uiStyle, reducedTransparency, reducedMotion } = useUiStyle();
++  const { uiStyle, reducedMotion } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   if (uiStyle !== "liquid-glass" || reducedTransparency || !detectWebGL2Support()) {
+     return null;
+   }
+@@ -154,7 +128,8 @@ export function T3GlassLayer({
+  * Renders nothing in T3 Flat, Reduced Transparency, or Reduced Motion mode.
+  */
+ export function T3GlassLens({ value }: { readonly value: string }) {
+-  const { uiStyle, reducedTransparency, reducedMotion } = useUiStyle();
++  const { uiStyle, reducedMotion } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   if (
+     uiStyle !== "liquid-glass" ||
+     reducedTransparency ||
+diff --git a/apps/web/src/workspace/liquid-glass-ui/webGL2Support.ts b/apps/web/src/workspace/liquid-glass-ui/webGL2Support.ts
+new file mode 100644
+index 00000000..8a4ac58f
+--- /dev/null
++++ b/apps/web/src/workspace/liquid-glass-ui/webGL2Support.ts
+@@ -0,0 +1,29 @@
++let cachedWebGL2Support: boolean | null = null;
++
++/**
++ * Checks whether WebGL2 is available in the current Web/Electron runtime.
++ * Never invoked while in T3 Flat mode.
++ */
++export function detectWebGL2Support(): boolean {
++  if (cachedWebGL2Support !== null) return cachedWebGL2Support;
++  if (typeof document === "undefined") return false;
++  try {
++    const canvas = document.createElement("canvas");
++    const gl = canvas.getContext("webgl2", {
++      alpha: true,
++      antialias: false,
++      depth: false,
++      stencil: false,
++    });
++    if (!gl) {
++      cachedWebGL2Support = false;
++      return false;
++    }
++    gl.getExtension("WEBGL_lose_context")?.loseContext();
++    cachedWebGL2Support = true;
++    return true;
++  } catch {
++    cachedWebGL2Support = false;
++    return false;
++  }
++}
+diff --git a/apps/web/src/workspace/uiStyleStore.test.ts b/apps/web/src/workspace/uiStyleStore.test.ts
+index c28d382e..b0090dff 100644
+--- a/apps/web/src/workspace/uiStyleStore.test.ts
++++ b/apps/web/src/workspace/uiStyleStore.test.ts
+@@ -112,3 +112,29 @@ it("keeps appearance usable when accessing localStorage itself throws", () => {
+     updateUiStylePreferences(previous);
+   }
+ });
++
++it("skips the WebGL2 probe when the system requests reduced transparency", () => {
++  const dataset: Record<string, string> = {};
++  const matches = { matches: true };
++  const createElement = vi.fn(() => ({ getContext: () => null }));
++  vi.stubGlobal("document", { documentElement: { dataset }, createElement });
++  vi.stubGlobal("window", { matchMedia: () => matches });
++  try {
++    const prefs = {
++      ...readUiStylePreferences(),
++      uiStyle: "liquid-glass" as const,
++      reducedTransparency: false,
++    };
++    applyUiStyleToDocument(prefs);
++    expect(dataset.reducedTransparency).toBe("true");
++    expect(dataset.opticalGlass).toBeUndefined();
++    expect(createElement).not.toHaveBeenCalled();
++
++    matches.matches = false;
++    applyUiStyleToDocument(prefs);
++    expect(dataset.reducedTransparency).toBeUndefined();
++    expect(dataset.opticalGlass).toBe("fallback");
++  } finally {
++    vi.unstubAllGlobals();
++  }
++});
+diff --git a/apps/web/src/workspace/uiStyleStore.ts b/apps/web/src/workspace/uiStyleStore.ts
+index b19153ca..469ad23a 100644
+--- a/apps/web/src/workspace/uiStyleStore.ts
++++ b/apps/web/src/workspace/uiStyleStore.ts
+@@ -1,5 +1,5 @@
+ import { useSyncExternalStore } from "react";
+-import { detectWebGL2Support } from "./liquid-glass-ui/T3LiquidGlassAdapter";
++import { detectWebGL2Support } from "./liquid-glass-ui/webGL2Support";
+ import { resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
+ 
+ export type UiStyle = "flat" | "liquid-glass";
+@@ -14,6 +14,15 @@ export interface UiStylePreferences {
+ 
+ const STORAGE_KEY = "t3code:ui-style:v1";
+ const CHANGE_EVENT = "t3-ui-style-change";
++const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce)";
++
++function getSystemTransparencyQuery(): MediaQueryList | undefined {
++  return typeof window === "undefined" ? undefined : window.matchMedia?.(REDUCED_TRANSPARENCY);
++}
++
++function shouldReduceTransparency(prefs: UiStylePreferences): boolean {
++  return prefs.reducedTransparency || getSystemTransparencyQuery()?.matches === true;
++}
+ 
+ const DEFAULT_PREFS: UiStylePreferences = {
+   uiStyle: "flat",
+@@ -46,8 +55,9 @@ export function readUiStylePreferences(): UiStylePreferences {
+ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
+   if (typeof document === "undefined") return;
+   const root = document.documentElement;
++  const reducedTransparency = shouldReduceTransparency(prefs);
+   root.dataset.uiStyle = prefs.uiStyle;
+-  if (prefs.reducedTransparency) {
++  if (reducedTransparency) {
+     root.dataset.reducedTransparency = "true";
+   } else {
+     delete root.dataset.reducedTransparency;
+@@ -62,11 +72,11 @@ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
+   } else {
+     delete root.dataset.chatBubbleTheme;
+   }
+-  if (prefs.uiStyle === "liquid-glass" && !prefs.reducedTransparency) {
++  if (prefs.uiStyle === "liquid-glass" && !reducedTransparency) {
+     if (detectWebGL2Support()) {
+       root.dataset.opticalGlass = "webgl2";
+     } else {
+-      const opticalMode = resolveOpticalGlassEngineMode(prefs.uiStyle, prefs.reducedTransparency);
++      const opticalMode = resolveOpticalGlassEngineMode(prefs.uiStyle, reducedTransparency);
+       root.dataset.opticalGlass = opticalMode === "svg-optical" ? "svg" : "fallback";
+     }
+   } else {
+@@ -130,6 +140,41 @@ function subscribe(notify: () => void): () => void {
+   };
+ }
+ 
++// All optical surfaces share one native listener. System changes affect the active
++// renderer without writing the application's own switch back to localStorage.
++const opticalSubscribers = new Set<() => void>();
++let observedSystemTransparency: MediaQueryList | undefined;
++
++function onSystemTransparencyChange(): void {
++  applyUiStyleToDocument(getSnapshot());
++  for (const notify of opticalSubscribers) notify();
++}
++
++function subscribeToTransparency(notify: () => void): () => void {
++  if (opticalSubscribers.size === 0) {
++    observedSystemTransparency = getSystemTransparencyQuery();
++    observedSystemTransparency?.addEventListener("change", onSystemTransparencyChange);
++  }
++  opticalSubscribers.add(notify);
++  const unsubscribe = subscribe(notify);
++  return () => {
++    unsubscribe();
++    opticalSubscribers.delete(notify);
++    if (opticalSubscribers.size === 0) {
++      observedSystemTransparency?.removeEventListener("change", onSystemTransparencyChange);
++      observedSystemTransparency = undefined;
++    }
++  };
++}
++
++export function useReducedTransparency(): boolean {
++  return useSyncExternalStore(
++    subscribeToTransparency,
++    () => shouldReduceTransparency(getSnapshot()),
++    () => false,
++  );
++}
++
+ // Apply persisted style immediately on module load to avoid FOUC.
+ if (typeof document !== "undefined") {
+   applyUiStyleToDocument(readUiStylePreferences());
+diff --git a/apps/web/src/workspace/useOpticalGlass.tsx b/apps/web/src/workspace/useOpticalGlass.tsx
+index b69c2adc..68ee1f3a 100644
+--- a/apps/web/src/workspace/useOpticalGlass.tsx
++++ b/apps/web/src/workspace/useOpticalGlass.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
+ import { useGT } from "gt-react";
+ import { observeResize } from "~/lib/observeResize";
+ import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
+-import { useUiStyle } from "./uiStyleStore";
++import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
+ 
+ export interface UseOpticalGlassOptions {
+   /** Displacement intensity scale passed to SVG <feDisplacementMap>. Default 18. */
+@@ -25,7 +25,8 @@ export function useOpticalGlass<T extends HTMLElement = HTMLElement>(
+   options: UseOpticalGlassOptions = {},
+ ): React.RefObject<T | null> {
+   const ref = useRef<T | null>(null);
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency);
+   const strength = options.strength ?? 18;
+   const blurPx = options.blurPx ?? 2.5;
+@@ -87,7 +88,8 @@ export function OpticalChartLens({
+   readonly containerRef: React.RefObject<HTMLElement | null>;
+ }) {
+   const gt = useGT();
+-  const { uiStyle, reducedTransparency } = useUiStyle();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
+   const [pos, setPos] = useState<{ x: number; y: number }>({ x: 180, y: 64 });
+   const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
+   const lensRef = useOpticalGlass<HTMLDivElement>({
