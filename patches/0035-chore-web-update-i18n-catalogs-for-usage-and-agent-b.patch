@@ -1,7 +1,7 @@
 From b1711e8ccf1a2e65a5930fbedfdd8e810f95b076 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sat, 12 Dec 2026 23:02:18 +0800
-Subject: [PATCH 35/35] chore(web): update i18n catalogs for usage and agent
+Subject: [PATCH 35/40] chore(web): update i18n catalogs for usage and agent
  board
 
 Regenerate web translation catalogs and add Simplified Chinese translations for newly wrapped usage and agent board strings.

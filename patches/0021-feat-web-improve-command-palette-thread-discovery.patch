@@ -1,7 +1,7 @@
 From 6f305fea38d86a53754988512b554277f6dbccad Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:04 +0800
-Subject: [PATCH 21/35] feat(web): improve command palette thread discovery
+Subject: [PATCH 21/40] feat(web): improve command palette thread discovery
 
 Scope thread and message results to a project and put threads waiting on the user first in recents.
 ---

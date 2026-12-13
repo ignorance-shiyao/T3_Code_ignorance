@@ -1,0 +1,874 @@
+From 93a026b67117eecdb143b7f06f6f7977fbf7893d Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Sun, 13 Dec 2026 08:14:15 +0800
+Subject: [PATCH 36/40] feat(web): move snoozed section to top and unify top
+ activity center
+
+---
+ apps/web/src/components/Sidebar.drag.test.ts  |   4 +-
+ apps/web/src/components/Sidebar.drag.ts       |  16 +-
+ apps/web/src/components/Sidebar.logic.ts      |  17 +-
+ apps/web/src/components/Sidebar.tsx           |  20 +-
+ .../activity/ActivityCenterPopover.tsx        | 308 ++++++++++++++++++
+ .../activity/activityCenter.logic.test.ts     | 129 ++++++++
+ .../activity/activityCenter.logic.ts          | 169 ++++++++++
+ .../sidebar/SidebarThreadHeader.tsx           |  30 +-
+ 8 files changed, 641 insertions(+), 52 deletions(-)
+ create mode 100644 apps/web/src/components/activity/ActivityCenterPopover.tsx
+ create mode 100644 apps/web/src/components/activity/activityCenter.logic.test.ts
+ create mode 100644 apps/web/src/components/activity/activityCenter.logic.ts
+
+diff --git a/apps/web/src/components/Sidebar.drag.test.ts b/apps/web/src/components/Sidebar.drag.test.ts
+index 7c63722b45..4b2b762020 100644
+--- a/apps/web/src/components/Sidebar.drag.test.ts
++++ b/apps/web/src/components/Sidebar.drag.test.ts
+@@ -258,14 +258,14 @@ describe("sidebar drag projection", () => {
+     "restores every row and marker when dragging %s out after hovering %s",
+     (active, over) => {
+       const items = [
++        marker("snoozed-header"),
++        thread("z", "snoozed"),
+         pinnedHeader,
+         thread("p", "pinned"),
+         divider,
+         marker("active-placeholder"),
+         thread("a1", "active"),
+         thread("a2", "active"),
+-        marker("snoozed-header"),
+-        thread("z", "snoozed"),
+         settledHeader,
+         marker("settled-placeholder"),
+         thread("s", "settled"),
+diff --git a/apps/web/src/components/Sidebar.drag.ts b/apps/web/src/components/Sidebar.drag.ts
+index e05fedce6b..b84e6662a8 100644
+--- a/apps/web/src/components/Sidebar.drag.ts
++++ b/apps/web/src/components/Sidebar.drag.ts
+@@ -270,14 +270,6 @@ export function createSidebarSortingStrategy(input: {
+       if (groups[name].length > 0) projected.push(...groups[name]);
+       else marker(`${name}-placeholder`);
+     };
+-    marker("pinned-header");
+-    projected.push(...groups.pinned);
+-    marker("pinned-divider");
+-    section("active");
+-    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
+-      marker("working-header");
+-      projected.push(...groups.working);
+-    }
+     if (
+       groups.snoozed.length > 0 ||
+       ((active.section !== "snoozed" || (input.snoozedThreadCount ?? 0) > 1) &&
+@@ -286,6 +278,14 @@ export function createSidebarSortingStrategy(input: {
+       marker("snoozed-header");
+       projected.push(...groups.snoozed);
+     }
++    marker("pinned-header");
++    projected.push(...groups.pinned);
++    marker("pinned-divider");
++    section("active");
++    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
++      marker("working-header");
++      projected.push(...groups.working);
++    }
+     marker("settled-header");
+     section("settled");
+     const heights = projected.map((item) => {
+diff --git a/apps/web/src/components/Sidebar.logic.ts b/apps/web/src/components/Sidebar.logic.ts
+index 785b377c26..107b39ce6d 100644
+--- a/apps/web/src/components/Sidebar.logic.ts
++++ b/apps/web/src/components/Sidebar.logic.ts
+@@ -252,9 +252,10 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
+   for (let i = 0; i < index && i < items.length; i += 1) {
+     const item = items[i]!;
+     if (item.kind !== "marker") continue;
+-    if (item.marker === "pinned-divider") section = "active";
++    if (item.marker === "snoozed-header") section = "snoozed";
++    else if (item.marker === "pinned-header") section = "pinned";
++    else if (item.marker === "pinned-divider") section = "active";
+     else if (item.marker === "working-header") section = "working";
+-    else if (item.marker === "snoozed-header") section = "snoozed";
+     else if (item.marker === "settled-header") section = "settled";
+   }
+   return section;
+@@ -329,15 +330,13 @@ export function resolveSidebarDropTarget(
+   let currentSection: SidebarSection = "pinned";
+   for (const item of moved) {
+     if (item.kind === "marker") {
+-      if (item.marker === "pinned-divider") currentSection = "active";
+-      else if (
+-        item.marker === "working-header" ||
+-        item.marker === "snoozed-header" ||
+-        item.marker === "settled-header"
+-      )
+-        break;
++      if (item.marker === "snoozed-header") currentSection = "snoozed";
++      else if (item.marker === "pinned-header") currentSection = "pinned";
++      else if (item.marker === "pinned-divider") currentSection = "active";
++      else if (item.marker === "working-header" || item.marker === "settled-header") break;
+       continue;
+     }
++    if (currentSection !== "pinned" && currentSection !== "active") continue;
+     (currentSection === "pinned" ? pinnedRows : activeRows).push(item.key);
+     if (item.kind === "thread")
+       (currentSection === "pinned" ? pinnedOrder : activeOrder).push(item.key);
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index d4ea9efdd1..bc8739e230 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -654,12 +654,12 @@ function useSidebarThreads(input: {
+           };
+         });
+   const orderedThreads = [
++    ...visibleSnoozedThreads,
+     ...pinnedThreads,
+     ...(projectFolders === null
+       ? activeThreads
+       : projectFolders.flatMap((folder) => folder.threads)),
+     ...visibleWorkingThreads,
+-    ...visibleSnoozedThreads,
+     ...renderedSettledThreads,
+   ];
+   const sectionByThreadKey = new Map<string, SidebarSection>();
+@@ -1525,10 +1525,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
+     useSidebarOutlines({
+       sections: [
++        ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
+         ["pinned", pinnedThreads],
+         ["active", projectFolders === null ? activeThreads : []],
+         ["working", workingShelfExpanded ? visibleWorkingThreads : []],
+-        ["snoozed", snoozedShelfExpanded ? visibleSnoozedThreads : []],
+         ["settled", settledShelfExpanded ? renderedSettledThreads : []],
+       ],
+       routeKey: routeRowThreadKey,
+@@ -2343,7 +2343,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     ) {
+       return [];
+     }
+-    const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
++    const items: SidebarListItem[] = [];
++    if (snoozedThreads.length > 0) {
++      items.push({ kind: "marker", marker: "snoozed-header" });
++      items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
++    }
++    items.push({ kind: "marker", marker: "pinned-header" });
+     const pinnedRows = rowsOf(pinnedThreads, "pinned");
+     items.push(...pinnedRows);
+     items.push({ kind: "marker", marker: "pinned-divider" });
+@@ -2354,10 +2359,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+       items.push({ kind: "marker", marker: "working-header" });
+       items.push(...rowsOf(visibleWorkingThreads, "working"));
+     }
+-    if (snoozedThreads.length > 0) {
+-      items.push({ kind: "marker", marker: "snoozed-header" });
+-      items.push(...rowsOf(visibleSnoozedThreads, "snoozed"));
+-    }
+     items.push({ kind: "marker", marker: "settled-header" });
+     const settledRows = rowsOf(renderedSettledThreads, "settled");
+     items.push({ kind: "marker", marker: "settled-placeholder" });
+@@ -4378,7 +4379,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                             <SidebarSectionHeader
+                               key="snoozed-shelf-header"
+                               marker="snoozed-header"
+-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                               label={gt({ context: "sidebar section" })`Snoozed`}
+                               count={snoozedThreads.length}
+                               toggle={{
+@@ -4394,9 +4394,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                             <SidebarSectionHeader
+                               key="settled-shelf-header"
+                               marker="settled-header"
+-                              className={cn(
+-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+-                              )}
++                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                               label={gt({ context: "sidebar section" })`Settled`}
+                               count={settledCount}
+                               dragging={from !== null}
+diff --git a/apps/web/src/components/activity/ActivityCenterPopover.tsx b/apps/web/src/components/activity/ActivityCenterPopover.tsx
+new file mode 100644
+index 0000000000..6c42880cca
+--- /dev/null
++++ b/apps/web/src/components/activity/ActivityCenterPopover.tsx
+@@ -0,0 +1,308 @@
++import { useAtomValue } from "@effect/atom-react";
++import { useNavigate } from "@tanstack/react-router";
++import {
++  collectLimitAccounts,
++  collectLimitPools,
++  displayLimitWindows,
++} from "@t3tools/shared/usageLimits";
++import { useGT } from "gt-react";
++import {
++  AlertCircleIcon,
++  AlertTriangleIcon,
++  BellDotIcon,
++  BellIcon,
++  CheckCircle2Icon,
++  FilterIcon,
++  HandIcon,
++  HomeIcon,
++  LoaderCircleIcon,
++  PanelsTopLeftIcon,
++  RotateCcwIcon,
++  XIcon,
++} from "lucide-react";
++import { useState } from "react";
++
++import { useNowMinute } from "../../hooks/useNowMinute";
++import { cn } from "../../lib/utils";
++import { useProjects } from "../../state/entities";
++import { environmentPresentations } from "../../state/presentation";
++import { environmentThreadShells } from "../../state/threads";
++import { providerClients } from "../settings/providerDriverMeta";
++import { Button } from "../ui/button";
++import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
++import { SidebarMenuButton } from "../ui/sidebar";
++import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import {
++  dismissDecisionKey,
++  restoreAllDismissedDecisions,
++  useDismissedDecisionKeys,
++} from "../../workspace/decisionQueue";
++import {
++  type ActivityCategory,
++  type ActivityItem,
++  collectActivityItems,
++  deriveActivityBadge,
++} from "./activityCenter.logic";
++
++export function ActivityCenterButton({
++  needsYouCount = 0,
++  needsYouOnly = false,
++  onNeedsYouOnlyChange,
++}: {
++  readonly needsYouCount?: number;
++  readonly needsYouOnly?: boolean;
++  readonly onNeedsYouOnlyChange?: (value: boolean) => void;
++}) {
++  const gt = useGT();
++  const navigate = useNavigate();
++  const [open, setOpen] = useState(false);
++  const [filter, setFilter] = useState<ActivityCategory | "all">("all");
++  const dismissedKeys = useDismissedDecisionKeys();
++  const live = useAtomValue(environmentThreadShells.threadShellsAtom);
++  const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
++  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
++  const projects = useProjects();
++  const nowMinute = useNowMinute();
++  const now = Date.parse(`${nowMinute}:00Z`);
++
++  const projectMap = new Map(projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const));
++  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
++  const quotaAlerts = pools.flatMap((pool) => {
++    const windows = displayLimitWindows(pool);
++    if (windows.length === 0) return [];
++    const minPct = windows.reduce(
++      (min, w) => Math.min(min, w.remainingPercent),
++      windows[0]!.remainingPercent,
++    );
++    return [
++      {
++        driverId: String(pool.driver),
++        label: providerClients.get(pool.driver)?.label ?? String(pool.driver),
++        remainingPercent: minPct,
++      },
++    ];
++  });
++
++  const { items, counts, dismissedCount } = collectActivityItems({
++    threads: [...quiet, ...live],
++    projectTitleOf: (envId, projId) => projectMap.get(`${envId}:${projId}`) ?? "",
++    quotaAlerts,
++    dismissedKeys,
++  });
++
++  const { count: badgeCount, urgent: hasUrgentActivity } = deriveActivityBadge(counts);
++  const visibleItems = filter === "all" ? items : items.filter((item) => item.category === filter);
++
++  const dismissItem = (dismissKey: string) => {
++    dismissDecisionKey(dismissKey);
++  };
++
++  const restoreAllDismissed = () => {
++    restoreAllDismissedDecisions();
++  };
++
++  const handleSelectItem = (item: ActivityItem) => {
++    setOpen(false);
++    if (item.category === "low_quota") {
++      void navigate({ to: "/usage" });
++      return;
++    }
++    if (item.environmentId && item.threadId) {
++      void navigate({
++        to: "/$environmentId/$threadId",
++        params: { environmentId: item.environmentId, threadId: item.threadId },
++      });
++    }
++  };
++
++  const label = gt`Activity center`;
++  const hasNeedsYou = needsYouCount > 0 || counts.needs_you > 0;
++
++  return (
++    <Popover open={open} onOpenChange={setOpen}>
++      <div className="relative inline-flex shrink-0">
++        <SharedTooltipTrigger
++          label={label}
++          side="bottom"
++          render={
++            <PopoverTrigger
++              render={
++                <SidebarMenuButton
++                  aria-label={label}
++                  size="icon"
++                  isActive={needsYouOnly}
++                  className="size-7 shrink-0"
++                >
++                  {hasNeedsYou ? (
++                    <BellDotIcon className={cn(needsYouOnly && "text-warning")} />
++                  ) : (
++                    <BellIcon />
++                  )}
++                </SidebarMenuButton>
++              }
++            />
++          }
++        />
++        {badgeCount > 0 ? (
++          <span
++            aria-hidden="true"
++            className={cn(
++              "pointer-events-none absolute -top-0.5 -right-0.5 z-20 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-3xs font-semibold leading-none ring-2 ring-sidebar tabular-nums",
++              hasUrgentActivity
++                ? "bg-destructive text-white"
++                : "bg-primary text-primary-foreground",
++            )}
++          >
++            {badgeCount > 9 ? "9+" : badgeCount}
++          </span>
++        ) : null}
++      </div>
++      <PopoverPopup side="bottom" align="end" sideOffset={8}>
++        <div className="w-80 space-y-2 text-foreground">
++          <div className="flex items-center justify-between border-b border-border/60 pb-2">
++            <span className="text-xs font-semibold text-foreground">{label}</span>
++            <div className="flex items-center gap-1">
++              {onNeedsYouOnlyChange && (needsYouCount > 0 || needsYouOnly) ? (
++                <Button
++                  type="button"
++                  size="xs"
++                  variant={needsYouOnly ? "secondary" : "ghost"}
++                  aria-pressed={needsYouOnly}
++                  onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
++                >
++                  <FilterIcon aria-hidden="true" className="size-3" />
++                  {gt`Sidebar filter`}
++                </Button>
++              ) : null}
++              <Button
++                type="button"
++                size="xs"
++                variant="ghost"
++                onClick={() => {
++                  setOpen(false);
++                  void navigate({ to: "/home" });
++                }}
++              >
++                <HomeIcon aria-hidden="true" className="size-3" />
++                {gt`Overview`}
++              </Button>
++              <Button
++                type="button"
++                size="xs"
++                variant="ghost"
++                onClick={() => {
++                  setOpen(false);
++                  void navigate({ to: "/agent-board" });
++                }}
++              >
++                <PanelsTopLeftIcon aria-hidden="true" className="size-3" />
++                {gt`Task board`}
++              </Button>
++            </div>
++          </div>
++          <div className="flex flex-wrap gap-1 border-b border-border/50 pb-2 text-3xs">
++            {(
++              [
++                { id: "all", label: gt`All`, count: items.length },
++                { id: "needs_you", label: gt`Needs you`, count: counts.needs_you },
++                { id: "running", label: gt`Running`, count: counts.running },
++                { id: "failed", label: gt`Failed`, count: counts.failed },
++                { id: "low_quota", label: gt`Quotas`, count: counts.low_quota },
++              ] as const
++            ).map((tab) => (
++              <button
++                key={tab.id}
++                type="button"
++                onClick={() => setFilter(tab.id)}
++                className={cn(
++                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors",
++                  filter === tab.id
++                    ? "bg-primary/12 text-primary"
++                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
++                )}
++              >
++                <span>{tab.label}</span>
++                {tab.count > 0 ? <span className="tabular-nums">{tab.count}</span> : null}
++              </button>
++            ))}
++          </div>
++          <div className="max-h-80 overflow-y-auto">
++            {visibleItems.length === 0 ? (
++              <div className="flex flex-col items-center gap-1.5 py-6 text-center text-xs text-muted-foreground">
++                <CheckCircle2Icon aria-hidden="true" className="size-5 text-success/70" />
++                <span>{gt`All quiet across your projects`}</span>
++              </div>
++            ) : (
++              <ul className="space-y-1">
++                {visibleItems.map((item) => (
++                  <li
++                    key={`${item.category}:${item.id}`}
++                    className="group/item flex items-center gap-1"
++                  >
++                    <button
++                      type="button"
++                      onClick={() => handleSelectItem(item)}
++                      className="flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent/70"
++                    >
++                      <span className="mt-0.5 shrink-0">
++                        {item.category === "needs_you" ? (
++                          <HandIcon aria-hidden="true" className="size-3.5 text-warning" />
++                        ) : item.category === "running" ? (
++                          <LoaderCircleIcon
++                            aria-hidden="true"
++                            className="size-3.5 text-primary motion-safe:animate-status-spin"
++                          />
++                        ) : item.category === "failed" ? (
++                          <AlertCircleIcon
++                            aria-hidden="true"
++                            className="size-3.5 text-destructive"
++                          />
++                        ) : (
++                          <AlertTriangleIcon
++                            aria-hidden="true"
++                            className="size-3.5 text-destructive"
++                          />
++                        )}
++                      </span>
++                      <span className="min-w-0 flex-1">
++                        <span className="block truncate text-xs font-medium text-foreground">
++                          {item.title}
++                        </span>
++                        {item.subtitle ? (
++                          <span className="block truncate text-2xs text-muted-foreground">
++                            {item.subtitle}
++                          </span>
++                        ) : null}
++                      </span>
++                    </button>
++                    <button
++                      type="button"
++                      aria-label={gt`Ignore notification`}
++                      onClick={() => dismissItem(item.dismissKey)}
++                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 group-hover/item:opacity-100"
++                    >
++                      <XIcon aria-hidden="true" className="size-3" />
++                    </button>
++                  </li>
++                ))}
++              </ul>
++            )}
++          </div>
++          {dismissedCount > 0 ? (
++            <div className="flex items-center justify-between border-t border-border/50 pt-2 text-2xs text-muted-foreground">
++              <span className="tabular-nums">{gt`Ignored ${{ count: dismissedCount }}`}</span>
++              <button
++                type="button"
++                onClick={restoreAllDismissed}
++                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
++              >
++                <RotateCcwIcon aria-hidden="true" className="size-3" />
++                <span>{gt`Restore all`}</span>
++              </button>
++            </div>
++          ) : null}
++        </div>
++      </PopoverPopup>
++    </Popover>
++  );
++}
+diff --git a/apps/web/src/components/activity/activityCenter.logic.test.ts b/apps/web/src/components/activity/activityCenter.logic.test.ts
+new file mode 100644
+index 0000000000..ceae2fdd2e
+--- /dev/null
++++ b/apps/web/src/components/activity/activityCenter.logic.test.ts
+@@ -0,0 +1,129 @@
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
++import { describe, expect, it } from "vite-plus/test";
++
++import { collectActivityItems, deriveActivityBadge } from "./activityCenter.logic";
++
++const envId = EnvironmentId.make("env-1");
++const projId = ProjectId.make("proj-1");
++
++describe("collectActivityItems", () => {
++  it("classifies needs-you, running, failed threads and low-quota alerts in priority order", () => {
++    const result = collectActivityItems({
++      threads: [
++        {
++          id: ThreadId.make("t-arch"),
++          environmentId: envId,
++          projectId: projId,
++          title: "Archived",
++          archivedAt: "2026-12-01T00:00:00Z",
++          hasPendingApprovals: true,
++        },
++        {
++          id: ThreadId.make("t-run"),
++          environmentId: envId,
++          projectId: projId,
++          title: "Running turn",
++          latestRun: { status: "running" },
++          updatedAt: "2026-12-12T10:00:00Z",
++        },
++        {
++          id: ThreadId.make("t-need"),
++          environmentId: envId,
++          projectId: projId,
++          title: "Waiting approval",
++          hasPendingApprovals: true,
++          latestRun: { status: "waiting" },
++          updatedAt: "2026-12-12T11:00:00Z",
++        },
++        {
++          id: ThreadId.make("t-fail"),
++          environmentId: envId,
++          projectId: projId,
++          title: "Failed build",
++          latestRun: { status: "failed" },
++          runtime: { lastError: "Command exited with code 1" },
++          updatedAt: "2026-12-12T09:00:00Z",
++        },
++      ],
++      projectTitleOf: () => "Alpha",
++      quotaAlerts: [
++        { driverId: "claudeAgent", label: "Claude", remainingPercent: 5 },
++        { driverId: "codex", label: "Codex", remainingPercent: 60 },
++      ],
++    });
++
++    expect(result.counts).toEqual({
++      needs_you: 1,
++      running: 1,
++      failed: 1,
++      low_quota: 1,
++    });
++    expect(result.items.map((item) => item.category)).toEqual([
++      "needs_you",
++      "running",
++      "failed",
++      "low_quota",
++    ]);
++    expect(result.items[0]?.title).toBe("Waiting approval");
++    expect(result.items[2]?.subtitle).toBe("Command exited with code 1");
++  });
++
++  it("deduplicates overlapping quiet and live threads and respects dismissed fingerprints", () => {
++    const dupThread = {
++      id: ThreadId.make("t-dup"),
++      environmentId: envId,
++      projectId: projId,
++      title: "Duplicate failed thread",
++      latestRun: { status: "failed" },
++      runtime: { lastError: "You've hit your usage limit" },
++      updatedAt: "2026-12-12T12:00:00Z",
++    };
++    const first = collectActivityItems({
++      threads: [dupThread, { ...dupThread }],
++      projectTitleOf: () => "Alpha",
++      quotaAlerts: [
++        { driverId: "codex", label: "Codex", remainingPercent: 0 },
++        { driverId: "codex", label: "Codex", remainingPercent: 5 },
++      ],
++    });
++    expect(first.counts.failed).toBe(1);
++    expect(first.counts.low_quota).toBe(1);
++    expect(first.items).toHaveLength(2);
++
++    const dismissedKey = first.items[0]!.dismissKey;
++    const afterDismiss = collectActivityItems({
++      threads: [dupThread],
++      projectTitleOf: () => "Alpha",
++      quotaAlerts: [{ driverId: "codex", label: "Codex", remainingPercent: 0 }],
++      dismissedKeys: new Set([dismissedKey]),
++    });
++    expect(afterDismiss.counts.failed).toBe(0);
++    expect(afterDismiss.dismissedCount).toBe(1);
++  });
++
++  it("keeps badge count synchronized with total active items including running threads", () => {
++    const idleWithUrgent = deriveActivityBadge({
++      needs_you: 0,
++      running: 0,
++      failed: 1,
++      low_quota: 2,
++    });
++    expect(idleWithUrgent).toEqual({ count: 3, urgent: true });
++
++    const runningWithUrgent = deriveActivityBadge({
++      needs_you: 0,
++      running: 1,
++      failed: 1,
++      low_quota: 2,
++    });
++    expect(runningWithUrgent).toEqual({ count: 4, urgent: true });
++
++    const runningOnly = deriveActivityBadge({
++      needs_you: 0,
++      running: 2,
++      failed: 0,
++      low_quota: 0,
++    });
++    expect(runningOnly).toEqual({ count: 2, urgent: false });
++  });
++});
+diff --git a/apps/web/src/components/activity/activityCenter.logic.ts b/apps/web/src/components/activity/activityCenter.logic.ts
+new file mode 100644
+index 0000000000..37cb70c6f0
+--- /dev/null
++++ b/apps/web/src/components/activity/activityCenter.logic.ts
+@@ -0,0 +1,169 @@
++import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
++
++export type ActivityCategory = "needs_you" | "running" | "failed" | "low_quota";
++
++export interface ActivityThreadInput {
++  readonly id: ThreadId;
++  readonly environmentId: EnvironmentId;
++  readonly projectId: ProjectId;
++  readonly title: string;
++  readonly archivedAt?: string | null;
++  readonly settledAt?: string | null;
++  readonly hasPendingApprovals?: boolean;
++  readonly hasPendingUserInput?: boolean;
++  readonly latestRun?: { readonly status: string } | null;
++  readonly runtime?: { readonly lastError?: string | null } | null;
++  readonly updatedAt?: string | null;
++}
++
++export interface ActivityQuotaAlertInput {
++  readonly driverId: string;
++  readonly label: string;
++  readonly remainingPercent: number;
++}
++
++export interface ActivityItem {
++  readonly id: string;
++  readonly dismissKey: string;
++  readonly category: ActivityCategory;
++  readonly title: string;
++  readonly subtitle: string;
++  readonly environmentId?: EnvironmentId;
++  readonly threadId?: ThreadId;
++  readonly remainingPercent?: number;
++  readonly updatedAt?: string;
++}
++
++const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
++const FAILED_STATUSES = new Set(["failed", "interrupted", "cancelled", "rolled_back"]);
++
++export function collectActivityItems(input: {
++  readonly threads: readonly ActivityThreadInput[];
++  readonly projectTitleOf: (environmentId: EnvironmentId, projectId: ProjectId) => string;
++  readonly quotaAlerts: readonly ActivityQuotaAlertInput[];
++  readonly dismissedKeys?: ReadonlySet<string> | undefined;
++}): {
++  readonly items: readonly ActivityItem[];
++  readonly counts: Record<ActivityCategory, number>;
++  readonly dismissedCount: number;
++} {
++  // Deduplicate overlapping quiet + live shells (later entry wins).
++  const uniqueThreads = new Map<string, ActivityThreadInput>();
++  for (const thread of input.threads) {
++    uniqueThreads.set(`${thread.environmentId}:${thread.id}`, thread);
++  }
++
++  const uniqueQuotas = new Map<string, ActivityQuotaAlertInput>();
++  for (const alert of input.quotaAlerts) {
++    const existing = uniqueQuotas.get(alert.driverId);
++    if (!existing || alert.remainingPercent < existing.remainingPercent) {
++      uniqueQuotas.set(alert.driverId, alert);
++    }
++  }
++
++  const dismissed = input.dismissedKeys;
++  let dismissedCount = 0;
++
++  const needsYou: ActivityItem[] = [];
++  const running: ActivityItem[] = [];
++  const failed: ActivityItem[] = [];
++  const lowQuota: ActivityItem[] = [];
++
++  const pushIfActive = (bucket: ActivityItem[], item: ActivityItem) => {
++    if (dismissed?.has(item.dismissKey)) {
++      dismissedCount += 1;
++      return;
++    }
++    bucket.push(item);
++  };
++
++  for (const [threadKey, thread] of uniqueThreads) {
++    if (thread.archivedAt != null) continue;
++    const projectLabel = input.projectTitleOf(thread.environmentId, thread.projectId);
++    const runStatus = thread.latestRun?.status;
++    const id = `thread:${threadKey}`;
++    if (thread.hasPendingApprovals || thread.hasPendingUserInput) {
++      pushIfActive(needsYou, {
++        id,
++        dismissKey: `${id}:needs_you:${thread.updatedAt ?? ""}`,
++        category: "needs_you",
++        title: thread.title,
++        subtitle: projectLabel,
++        environmentId: thread.environmentId,
++        threadId: thread.id,
++        ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}),
++      });
++      continue;
++    }
++    if (runStatus && RUNNING_STATUSES.has(runStatus)) {
++      pushIfActive(running, {
++        id,
++        dismissKey: `${id}:running:${thread.updatedAt ?? ""}`,
++        category: "running",
++        title: thread.title,
++        subtitle: projectLabel,
++        environmentId: thread.environmentId,
++        threadId: thread.id,
++        ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}),
++      });
++      continue;
++    }
++    if (thread.settledAt != null) continue;
++    if ((runStatus && FAILED_STATUSES.has(runStatus)) || thread.runtime?.lastError) {
++      pushIfActive(failed, {
++        id,
++        dismissKey: `${id}:failed:${thread.updatedAt ?? ""}:${thread.runtime?.lastError ?? runStatus ?? ""}`,
++        category: "failed",
++        title: thread.title,
++        subtitle: thread.runtime?.lastError?.slice(0, 80) || projectLabel,
++        environmentId: thread.environmentId,
++        threadId: thread.id,
++        ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}),
++      });
++    }
++  }
++
++  for (const alert of uniqueQuotas.values()) {
++    if (alert.remainingPercent <= 15) {
++      const id = `quota:${alert.driverId}`;
++      pushIfActive(lowQuota, {
++        id,
++        dismissKey: `${id}:low_quota:${alert.remainingPercent}`,
++        category: "low_quota",
++        title: alert.label,
++        subtitle: `${alert.remainingPercent}%`,
++        remainingPercent: alert.remainingPercent,
++      });
++    }
++  }
++
++  const byUpdatedDesc = (a: ActivityItem, b: ActivityItem) =>
++    (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
++  needsYou.sort(byUpdatedDesc);
++  running.sort(byUpdatedDesc);
++  failed.sort(byUpdatedDesc);
++  lowQuota.sort((a, b) => (a.remainingPercent ?? 100) - (b.remainingPercent ?? 100));
++
++  const visibleFailed = failed.slice(0, 8);
++  return {
++    items: [...needsYou, ...running, ...visibleFailed, ...lowQuota],
++    counts: {
++      needs_you: needsYou.length,
++      running: running.length,
++      failed: visibleFailed.length,
++      low_quota: lowQuota.length,
++    },
++    dismissedCount,
++  };
++}
++
++export function deriveActivityBadge(counts: Readonly<Record<ActivityCategory, number>>): {
++  readonly count: number;
++  readonly urgent: boolean;
++} {
++  const urgentCount = counts.needs_you + counts.failed + counts.low_quota;
++  return {
++    count: urgentCount + counts.running,
++    urgent: urgentCount > 0,
++  };
++}
+diff --git a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+index 3761dc0f8c..5792cc3a3a 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadHeader.tsx
+@@ -1,5 +1,5 @@
+-import { useGT, useLocale } from "gt-react";
+-import { BellDotIcon, HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
++import { useGT } from "gt-react";
++import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+ import {
+   type ComponentProps,
+   type KeyboardEvent as ReactKeyboardEvent,
+@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
+ import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
++import { ActivityCenterButton } from "../activity/ActivityCenterPopover";
+ import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+ 
+ export interface SidebarThreadHeaderProps {
+@@ -57,12 +58,6 @@ export function SidebarThreadHeader({
+   onNeedsYouOnlyChange,
+ }: SidebarThreadHeaderProps) {
+   const gt = useGT();
+-  const isZh = useLocale().toLowerCase().startsWith("zh");
+-  const needsYouText = isZh
+-    ? `${needsYouCount} 个线程等你处理`
+-    : needsYouCount === 1
+-      ? "1 thread needs you"
+-      : `${needsYouCount} threads need you`;
+   const history = useSearchQueryHistoryStore();
+   const resultsVisible = isSearching && searchResultCount > 0;
+   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
+@@ -139,21 +134,12 @@ export function SidebarThreadHeader({
+         ) : null}
+       </div>
+       <div className="flex shrink-0 items-center">
+-        {needsYouCount > 0 ? (
+-          <Button
+-            type="button"
+-            size="xs"
+-            variant="ghost-warning"
+-            data-pressed={needsYouOnly ? "" : undefined}
+-            aria-pressed={needsYouOnly}
+-            aria-label={needsYouText}
+-            onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
+-          >
+-            <BellDotIcon className="size-3.5" />
+-            <span className="tabular-nums">{needsYouCount}</span>
+-          </Button>
+-        ) : null}
+         {hasProjects ? projectScope : null}
++        <ActivityCenterButton
++          needsYouCount={needsYouCount}
++          needsYouOnly={needsYouOnly}
++          onNeedsYouOnlyChange={onNeedsYouOnlyChange}
++        />
+         <SidebarHeaderIconButton
+           label={gt`New thread`}
+           tooltip={
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From b44285b3d3681a85b332c11658c1c2e88ff8ee99 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Fri, 11 Dec 2026 10:19:41 +0800
-Subject: [PATCH 32/35] fix(web): exclude waiting time from average output
+Subject: [PATCH 32/40] fix(web): exclude waiting time from average output
  speed
 
 Divide output tokens by accounted working time (tools, reasoning, and assistant) instead of total turn elapsed time so idle waits do not skew the rate.

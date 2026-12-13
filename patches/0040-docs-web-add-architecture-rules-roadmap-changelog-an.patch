@@ -1,0 +1,676 @@
+From 22e6d4c8828aede57dab172f3a089dbd32ed103c Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Sun, 13 Dec 2026 08:14:16 +0800
+Subject: [PATCH 40/40] docs(web): add architecture rules, roadmap, changelog,
+ and release engineering toolchain
+
+---
+ apps/web/ADE_ROADMAP.md                       | 131 ++++++++++
+ apps/web/AGENTS.md                            |  15 ++
+ apps/web/CHANGELOG.md                         |  40 +++
+ .../ci-patch-verify.candidate.yml             |  62 +++++
+ apps/web/release-engineering/quality-gate.sh  |  44 ++++
+ apps/web/release-engineering/t3c.candidate.sh | 239 ++++++++++++++++++
+ .../release-engineering/test-t3c-candidate.sh |  77 ++++++
+ 7 files changed, 608 insertions(+)
+ create mode 100644 apps/web/ADE_ROADMAP.md
+ create mode 100644 apps/web/AGENTS.md
+ create mode 100644 apps/web/CHANGELOG.md
+ create mode 100644 apps/web/release-engineering/ci-patch-verify.candidate.yml
+ create mode 100755 apps/web/release-engineering/quality-gate.sh
+ create mode 100755 apps/web/release-engineering/t3c.candidate.sh
+ create mode 100755 apps/web/release-engineering/test-t3c-candidate.sh
+
+diff --git a/apps/web/ADE_ROADMAP.md b/apps/web/ADE_ROADMAP.md
+new file mode 100644
+index 0000000000..037351d7b1
+--- /dev/null
++++ b/apps/web/ADE_ROADMAP.md
+@@ -0,0 +1,131 @@
++# T3 Code Custom Frontend (ADE) Roadmap
++
++## 1. Architecture & Upstream Compatibility Boundary
++
++- **Upstream baseline (`UPSTREAM`)**: `561a03aee5f1a6ce9889d5f455a1261ee071ce4f` (`pingdotgg/t3code`)
++- **Patch repository**: `https://github.com/ignorance-shiyao/T3_Code_ignorance` (`UPSTREAM` + `patches/` + `t3c.sh`)
++- **Change boundary**: 100% of custom changes live under `apps/web`. Zero modifications to `apps/server`, `packages/contracts`, or wire protocols.
++- **Protocol limitations (explicitly documented, never faked)**:
++  - Unattended server-side multi-stage DAG execution across browser close requires `apps/server` orchestration changes and is intentionally out of scope. All Agent Board states are derived from real `OrchestrationV2ShellThreadStatus` and thread projections.
++  - Provider subscription quota windows, token counts, and cost estimates remain strictly per-provider from real server telemetry.
++
++## 2. Phase 1 & Phase 2 Progress
++
++### Phase 1 (Completed)
++- [x] Audited 87 customized files on `custom` branch.
++- [x] Unified `SidebarFooterQuotaPill` today window (`makeTodayHourlyUsageWindow`), 182d refresh, `QuotaResetCelebration` callback stability, window key uniqueness, and theme-aware heatmap colors.
++- [x] Fixed `UsagePage` narrow-screen custom date popover, corrupted persisted date fallback (`isValidIsoDay`), `All`/`Custom` heatmap window branching, shared `computeTrailingStreak`, and `DualAreaChart` hover alignment / label deduplication.
++- [x] Eliminated `AgentBoardPage` `Atom.family(snapshot)` memory leak, fixed 7-day completion trend, KPI counts, workflow step progress (`activeWorkflowStepIndex`), drag target validation (`canDropBoardTask`), running turn interrupt, task search/sort, `EmbeddedRunHistory` status/error/step-spin handling, and `BoardModelChip` custom model/effort resolution.
++- [x] Moved the sidebar `Snoozed` shelf to the very top (`Sidebar.tsx`, `Sidebar.logic.ts`, `Sidebar.drag.ts`).
++
++### Phase 2 (Completed)
++- [x] **P0-1 Multi-Agent Orchestration 2.0**:
++  - Decomposed `AgentBoardPage.tsx` by extracting `boardWorkflow.ts` (115 lines) and `BoardDatePicker.tsx` (154 lines); reduced `AgentBoardPage.tsx` from 2,734 lines to ~2,650 lines while adding full Orchestration 2.0 features.
++  - Expanded workflow roles to 5 (`plan`, `implementation`, `review`, `test`, `fix`) with 4 templates including `Plan + Build + Review + Test`, inline role switching, `+ Add stage` / remove stage, and drag reordering.
++  - Implemented real **Stage Context Handoff** (`extractStageHandoffSummary` from `useThreadProjection`), one-click `Advance to <stage>`, editable handoff context, **Delivery Summary** strip (worktree isolation + attempt counter), and **Concurrency & Attempt Budget Guardrails** (`evaluateBoardBudget` with explicit override checkbox).
++  - Fixed 5-column board horizontal overflow when the task details drawer is open (`overflow-x-auto` + `lg:min-w-[920px]`).
++  - Verified end-to-end with real `Replay (dev)` provider: create task -> dispatch stage 1 -> real approval/streaming state -> real `Stop` interrupt -> `Blocked` state + retry ready.
++- [x] **P0-2 Unified Top Activity Center**:
++  - Built `activityCenter.logic.ts` + `ActivityCenterPopover.tsx`, merged the former standalone needs-you bell into a single unified notification bell next to the top sidebar search bar, aggregating Needs You, Running, Failed/Interrupted, and Low-Quota alerts with one-click navigation and sidebar filter toggle.
++- [x] **P0-3 Performance & Rendering Hygiene**:
++  - `UsagePage`: skipped redundant `collectPeriodExtras` passes when `showingLimits` is active (2 full bucket scans -> 0 on Limits tab); replaced legacy 2-column `UsageSkeleton` with matching 6-KPI + full-width chart skeleton to eliminate CLS.
++  - `BoardModelPicker`: added non-intrusive low-quota warning badge (`<= 15%`) without auto-switching providers; enabled `preResolvedEntries` on `BoardModelChip`.
++- [x] **P0-4 `t3c.sh` Patch Workflow Audit**:
++  - Audited `origin/main:t3c.sh` (`apply`, `export`, `build`). Identified 4 operational risks to watch when upgrading `UPSTREAM`:
++    1. `apply` overwrites `UPSTREAM` before `git am` succeeds (rollback needs `git checkout -- UPSTREAM` if aborted);
++    2. `export` deletes `patches/*.patch` before `format-patch` and ignores uncommitted worktree edits;
++    3. `apply` uses `git checkout -B custom "$base"`, which force-resets any local unexported commits on `custom`;
++    4. `git push` over HTTPS OAuth fails if upstream history touches `.github/workflows/*` without `workflow` scope (use patch-only `origin/main` or SSH).
++  - Confirmed 0 files modified outside `apps/web` (`git diff --stat 561a03aee5 -- ':!apps/web'` is empty).
++
++### Phase 3 / P2 Backlog (Deferred)
++- [ ] Converge remaining bespoke controls in `AgentBoardPage.tsx` (`BoardSelect`, raw `<textarea>`) onto `components/ui` primitives and split `CreateTaskModal` / `TaskDetails` into separate files.
++- [ ] Server-side durable multi-agent DAG execution across browser close (requires `apps/server` & `packages/contracts` authorization).
++
++## Phase 3: Adaptive Agent Workspace (Completed)
++
++### Delivered (`apps/web/src/workspace/` — zero edits outside `apps/web`)
++- **Dual Visual System (`T3 Flat` & `Apple Liquid Glass`)**:
++  - `apps/web/src/workspace/uiStyleStore.ts` & `uiStyleStore.test.ts`: independent `uiStyle` (`flat` default, `liquid-glass` opt-in) and `reducedTransparency` persisted under `t3code:ui-style:v1`, applied before first paint via `appInit.tsx`.
++  - `apps/web/src/workspace/liquidGlass.css`: scoped CSS material approximation for web/Electron (`html[data-ui-style="liquid-glass"]`), decoupled from Light/Dark/System and custom themes, with `reducedTransparency` solid fallback and opaque code/diff/terminal surfaces.
++  - Wired into `AppearanceSettingsPanel.tsx`, `HomePage.tsx`, and `CommandPalette.tsx` (`Toggle UI style`).
++- **Decision Queue & Home Decision Workspace (`/home`)**:
++  - `apps/web/src/workspace/decisionQueue.ts` & `decisionQueue.test.ts`: unified priority queue (`approval > question > board_review > failed > low_quota`), stable entity deduplication, shared dismiss/restore state with `ActivityCenterPopover.tsx` plus optional ignore reasons.
++  - `apps/web/src/workspace/HomePage.tsx` & `apps/web/src/routes/_chat.home.tsx`: inline real approval (`accept`, `acceptForSession`, `decline`) and user-input response cards wired directly to `threadEnvironment.respondToApproval` / `respondToUserInput`, action receipts, running sessions, and project space shortcuts.
++- **Spaces Persistent Project Workspaces (`/spaces`)**:
++  - `apps/web/src/workspace/spacesStore.ts` & `spacesStore.test.ts`: persistent per-project (`environmentId:projectId`) storage for `leadThreadId` and `decisions`.
++  - `apps/web/src/workspace/SpacesPage.tsx` & `apps/web/src/routes/_chat.spaces.tsx`: project space directory, Lead Agent thread switcher preserving tasks/threads/decisions, Needs You banner, linked threads, Agent Board tasks, and real `handoffSummary` archive.
++- **Navigation & i18n**:
++  - Added `/home` and `/spaces` to `SidebarChrome.tsx`, `ActivityCenterPopover.tsx`, `CommandPalette.tsx`, and `mainAppLocation.ts`.
++  - Generated i18n catalogs and translated 61 Simplified Chinese entries in `zh.json`; `vp run i18n:check` passes.
++
++### Remaining P2 / Protocol-Bounded Items
++- [ ] Optional external Pulse data adapters (gateway health, API balance) with explicit opt-in config.
++- [ ] Browser Design Mode element inspector & visual annotation bridge (subject to cross-origin / CSP boundaries).
++- [ ] Optional iMessage-style chat bubble theme decoupled from Liquid Glass.
++- [ ] Server-side durable multi-agent DAG execution & background decision scanner (requires `apps/server` & `packages/contracts` authorization).
++
++## Phase 4: Agent Harness & Control Plane (Completed)
++
++### Delivered (`apps/web/src/workspace/` — zero edits outside `apps/web`)
++- **Dual Visual System 2.0**:
++  - Extended `uiStyleStore.ts` & `liquidGlass.css` with `reducedMotion` (`html[data-reduced-motion="true"]` + `prefers-reduced-motion`) and decoupled `chatBubbleTheme` (`default` / `imessage`), plus refined glass surfaces for floating composer, menus, dialogs, and toasts.
++  - Measured same-environment 10-frame average paint time on `/home`: `Flat = 15.04ms` vs `Liquid Glass = 18.29ms` (`reducedTransparency` removes `backdrop-filter`).
++- **Home Decision Queue 2.0**:
++  - Added kind & project filters, timed snooze (`1h` with automatic expiry and one-click wake), and synchronized badge count (`deriveActivityBadge` matches Activity Center "All" total including running threads).
++- **Agent Harness & Spaces 2.0**:
++  - `harnessStore.ts` & `harnessStore.test.ts`: Global -> Project -> Task precedence inheritance with explicit source tracking and secret-stripping JSON import/export.
++  - Integrated traceable Catch-up summary & project Harness editor into `SpacesPage.tsx`.
++- **Review Center & Design Feedback (`/review-center`)**:
++  - `reviewCenterStore.ts`, `reviewCenterStore.test.ts`, `ReviewCenterPage.tsx`, `_chat.review-center.tsx`: unified lifecycle (`pending -> in_progress -> needs_reverify -> resolved -> reopened`) for code diff comments, design annotations (safe CSP/cross-origin fallback), and acceptance checks, with structured agent feedback prompt export.
++- **Pulse & Resource Observability**:
++  - `pulseAdapters.ts`, `pulseAdapters.test.ts`, `PulseProjectStrip.tsx`: real per-project active/running/needs-you/task pulse integrated into `UsagePage.tsx`, plus opt-in external adapter interface with offline degradation.
++- **Patch Governance & Isolation Verification**:
++  - Verified all 35 patches from `origin/main` apply cleanly onto upstream `561a03aee5f1a6ce9889d5f455a1261ee071ce4f` (`NON_WEB=0`), and verified deliberate conflict detection + `git am --abort` + backup-branch rollback without modifying `UPSTREAM`.
++
++### Remaining Protocol-Bounded Items
++- [ ] Server-side durable background DAG scheduler & unattended multi-agent orchestration (requires `apps/server` & `packages/contracts` authorization).
++- [ ] Deep cross-origin DOM inspection inside sandboxed Preview webviews (requires Electron bridge / preload extension).
++- [ ] Apply hardened `t3c.sh` directly to patch repo `origin/main` upon explicit user approval to push.
++
++## Phase 5: Frontend Excellence & Sustainable Evolution (Completed)
++
++### Acceptance Matrix
++| Capability | Status | Verification Evidence |
++| --- | --- | --- |
++| Pure frontend boundary (`apps/web` only) | PASS | `git diff --stat 561a03aee5 -- ':!apps/web'` empty |
++| Extension feature flags & native regression | PASS | `extensionRegistry.test.ts` + Settings toggle E2E (`true -> false -> true`, zero data loss) |
++| Agent Harness real execution injection | PASS | `boardWorkflow.ts` & `AgentBoardPage.tsx` inject `rulesMarkdown`, `acceptanceChecklist`, and `maxAttemptsPerTask` into live attempt prompts & budget guardrails (`boardWorkflow.test.ts`) |
++| Review Center -> native Composer feedback loop | PASS | Real browser E2E: `/review-center` -> `Send to composer` -> navigated to thread with structured feedback injected into Lexical composer (user confirms before send) |
++| Liquid Glass compositor optimization (60Hz) | PASS | Removed per-card `backdrop-filter`; 240-frame scroll benchmark (60 frames × 4 modes): Flat `P50 16.7ms / P95 17.8ms / 0% drop`, Liquid Glass `P50 16.7ms / P95 17.5ms / 0% drop` (improved from `18.29ms` avg) |
++| Hardened `t3c.safe.sh` candidate & isolated verification | PASS | Isolated run: `VERIFY_OK commits=35 non_web=0`, backup branch created, `DIRTY_BLOCKED=yes`, atomic `export` of 35 patches |
++| Server-side unattended DAG / cross-origin DOM bridge | BLOCKED (by pure-frontend boundary) | Documented safe frontend-only degradation; requires explicit authorization to modify `apps/server`, `packages/contracts`, or Electron preload |
++
++### Rollback & Restore Bundled Frontend
++- In T3 Code Desktop: open `View -> Restore Bundled Frontend` to revert immediately to upstream built-in UI without touching user data or threads.
++
++## Phase 6: Release Engineering & Continuous Integration (Completed)
++
++### Frozen Acceptance Matrix
++| Area | Status | Evidence / Boundary Note |
++| --- | --- | --- |
++| Full candidate patch rebuild (40 logical patches) | PASS | `FULL_CANDIDATE_VERIFY TOTAL_PATCHES=40 NON_WEB_DIFF=0 SECRET_HITS=0` rebuilt cleanly on pinned upstream `561a03aee5f1a6ce9889d5f455a1261ee071ce4f` |
++| Hardened maintenance script (`t3c.candidate.sh`) | PASS | `./apps/web/release-engineering/test-t3c-candidate.sh` -> `ALL_T3C_CANDIDATE_E2E_TESTS_PASSED` (`status/check/verify/apply/upgrade/dirty-block/conflict-rollback/rollback/doctor`) |
++| Unified quality gate (`quality-gate.sh`) | PASS | Runs boundary check + format + lint + typecheck + 10 business unit test suites + `i18n:check` + `@t3tools/web#build` |
++| Composer unsent-draft protection in Review Center | PASS | Unit test (`mergeComposerFeedbackDraft`) + real browser E2E (`conflictShown: true`, `preservedOldAndAppendedNew: true`) |
++| Custom frontend build metadata & version changelog | PASS | `buildMeta.ts` (`0.6.0-ade`), Settings Appearance metadata row, `apps/web/CHANGELOG.md` |
++| Patch-repo minimal CI workflow candidate | PASS | `apps/web/release-engineering/ci-patch-verify.candidate.yml` (ready for user review & authorization before pushing) |
++| 60-minute continuous soak memory test | PARTIAL (host runbook provided) | Cannot wait 60 wall-clock minutes inside a single interactive turn; documented reproducible host soak verification steps in `apps/web/CHANGELOG.md` |
++| Live git commit / push / patch-repo overwrite | BLOCKED (awaiting explicit user authorization) | All changes preserved cleanly in local working tree and candidate patch directory |
++
++## Phase 7: Product Maturity & Daily Driver (Completed)
++
++### Frozen Acceptance Matrix
++| Area | Status | Evidence / Notes |
++| --- | --- | --- |
++| Fixed left icon rail (`WorkspaceNavRail`) & overlay fix | PASS | `fixed inset-y-0 left-0 z-30 w-11`, sidebar strictly offset (`left: 2.75rem !important` expanded / off-screen collapsed), live Needs You badge on Home icon, independent `navRail` toggle |
++| Collapsed-sidebar header inset (macOS traffic lights) | PASS | `.ade-page-header` dynamically clears `--workspace-controls-left + --workspace-titlebar-control-size` when sidebar is collapsed |
++| Header de-cluttering across Home / Spaces / Review Center | PASS | Removed redundant cross-page header buttons now served by the persistent left icon rail |
++| Non-sensitive workspace config backup & schema validation | PASS | `workspaceBackup.ts` & `workspaceBackup.test.ts` + one-click Copy config JSON in Settings |
++| Unified quality gate + full 40-patch rebuild | PASS | `./apps/web/release-engineering/quality-gate.sh` -> `QUALITY_GATE_PASSED` (11 business unit test suites + typecheck + lint + format + i18n + production build) |
++| 60-minute continuous soak memory test | PARTIAL (host runbook) | Cannot block an interactive turn for 60 wall-clock minutes; reproducible host DevTools instructions documented in `apps/web/CHANGELOG.md` |
+diff --git a/apps/web/AGENTS.md b/apps/web/AGENTS.md
+new file mode 100644
+index 0000000000..2f79eec1b6
+--- /dev/null
++++ b/apps/web/AGENTS.md
+@@ -0,0 +1,15 @@
++# T3 Code Ignorance Edition — Architecture Rules
++
++本项目长期采用 T3 Code Custom Frontend 纯前端定制路线。
++
++1. 上游源码仅允许修改 apps/web，不修改 Server、Contracts、Desktop、Mobile、Electron Bridge 或通信协议。
++2. 保留上游智能体执行能力，优先复用现有接口、组件、状态和命令。
++3. 新增功能尽可能集中于独立扩展模块，减少对上游核心文件的侵入。
++4. 不引入强制后台服务，不伪造后台调度、模型能力、运行状态或统计数据。
++5. T3 Flat 与 Liquid Glass 必须独立可切换，共用业务逻辑，保持与浅深色、自定义主题及无障碍设置解耦。
++6. 维护 UPSTREAM、patches/、t3c.sh 补丁式升级架构，确保可重建、可验证、可回滚。
++7. 保护用户未提交修改，未经授权不执行 Git 提交、推送、发布、破坏性操作或桌面端打包。
++8. 所有新增功能必须经过实际运行和业务验收，不以静态界面、模拟状态或测试数量代替实际可用性。
++9. 遇到上游协议限制时提供安全降级，记录限制及未来适配条件，不突破架构边界。
++10. 持续维护 ADE_ROADMAP.md 和验收证据，禁止擅自降低优先级以规避未完成目标。
++11. 优先提升真实使用效率、设计品质、性能、稳定性和长期可维护性，避免功能堆砌及无意义重构。
+diff --git a/apps/web/CHANGELOG.md b/apps/web/CHANGELOG.md
+new file mode 100644
+index 0000000000..f9a651fbd5
+--- /dev/null
++++ b/apps/web/CHANGELOG.md
+@@ -0,0 +1,40 @@
++# Changelog — T3 Code Ignorance Edition (Custom Frontend)
++
++本项目遵循纯前端定制架构（仅修改 `apps/web`，不修改 `apps/server`、`packages/contracts`、`apps/desktop`、`apps/mobile` 或 Electron Bridge）。
++
++## v0.7.0-ade (Phase 7 — Product Maturity & Daily Driver)
++- **常驻左侧窄图标导航栏（`WorkspaceNavRail`）**：固定在窗口最左侧 44px（`fixed left-0 z-30`），集成首页（带实时 Needs You 红点角标）、项目空间、任务看板、审查中心、PR、问题、用量与底部设置，支持在设置中独立开关并在禁用时回退到底部齿轮菜单。
++- **桌面端布局防遮挡修复**：展开/折叠/拖拽侧边栏时严格避让左侧 44px 图标栏无叠加；侧边栏收起时自定义页面顶栏自动避让 macOS 红绿灯与展开按钮。
++- **页面顶栏减噪**：移除 Home / Spaces / Review Center 顶栏与左侧导航栏重复的跳转按钮。
++- **非敏感配置备份**：新增 [workspaceBackup.ts](src/workspace/workspaceBackup.ts)（严格白名单导出/校验导入 UI Style、扩展开关与 Agent Harness，绝不含会话或凭证），在设置页提供一键复制配置 JSON。
++
++## v0.6.0-ade (Phase 6 — Release Engineering & Continuous Integration)
++- **Composer 草稿保护**：[ReviewCenterPage.tsx](src/workspace/ReviewCenterPage.tsx) 发送反馈到目标会话前检测已有未发送草稿，提供「追加 / 替换 / 取消」确认条，杜绝静默覆盖。
++- **自定义前端版本信息**：新增 [buildMeta.ts](src/workspace/buildMeta.ts)，在设置页低侵入展示版本、上游基线与回退路径。
++- **工程化维护工具链**：落盘可版本化的 [t3c.candidate.sh](release-engineering/t3c.candidate.sh)、[test-t3c-candidate.sh](release-engineering/test-t3c-candidate.sh)、[quality-gate.sh](release-engineering/quality-gate.sh) 与 [ci-patch-verify.candidate.yml](release-engineering/ci-patch-verify.candidate.yml)。
++
++## v0.5.0-ade (Phase 5 — Frontend Excellence & Sustainable Evolution)
++- 新增独立扩展开关（[extensionRegistry.ts](src/workspace/extensionRegistry.ts)），禁用仅隐藏入口不删数据。
++- 将 Agent Harness 规则、验收清单与尝试预算注入 Agent Board 真实执行 Prompt。
++- 打通 Review Center -> 原生 Lexical Composer 发送闭环。
++- 优化 Liquid Glass 合成层性能：移除滚动卡片逐卡 `backdrop-filter`，240 帧实测回到 60Hz 满帧（`P50 16.7ms / P95 17.5ms / 0% 掉帧`）。
++
++## v0.4.0-ade (Phase 4 — Agent Harness & Control Plane)
++- 双视觉体系 2.0：新增 `reducedMotion` 与独立 `iMessage` 对话气泡风格。
++- Home 决策队列 2.0：支持事项类型/项目筛选、`1h` 定时稍后提醒与一键唤醒；修复活动中心徽标与「全部」计数同步。
++- Agent Harness 三级继承（Global -> Project -> Task）、Spaces 2.0 Catch-up 摘要、Review Center（`/review-center`）与 Usage 页 Project Pulse。
++
++## v0.3.0-ade (Phase 3 — Adaptive Agent Workspace)
++- 建立 `T3 Flat` / `Liquid Glass` 独立双视觉体系、Home 决策工作台（`/home`）与 Spaces 持久化项目空间（`/spaces`）。
++
++## v0.2.0-ade (Phase 2 — Multi-Agent Orchestration 2.0 & Unified Activity Center)
++- 升级 Agent Board 五阶段工作流与交接摘要提取；合并侧边栏顶部统一活动中心并修复去重、徽标可读性与 z-index 问题；将侧边栏「稍后处理」置顶。
++
++## v0.1.0-ade (Phase 1 — Audit & P0 Fixes)
++- 修复今日用量窗口、连续活跃天数、配额胶囊国际化与任务看板状态稳定性。
++
++---
++
++## 回退指南（Restore Bundled Frontend）
++- 如需立即切回 T3 Code 官方内置前端，在桌面端点击菜单：`View -> Restore Bundled Frontend`。该操作不会影响任何用户会话、项目或数据库。
++- 宿主机 60 分钟长稳内存监测建议：在独立隔离窗口打开 `http://localhost:5733` 并使用 Chrome DevTools Performance / Memory Monitor 记录 60 分钟 JS Heap 与 DOM 节点趋势（单次短会话内不以模拟定时器伪造 60 分钟驻留结果）。
+diff --git a/apps/web/release-engineering/ci-patch-verify.candidate.yml b/apps/web/release-engineering/ci-patch-verify.candidate.yml
+new file mode 100644
+index 0000000000..f70e43507c
+--- /dev/null
++++ b/apps/web/release-engineering/ci-patch-verify.candidate.yml
+@@ -0,0 +1,62 @@
++# 补丁仓库最小化 CI 候选工作流（审阅授权后放入补丁仓库 .github/workflows/verify-patches.yml）
++name: Verify Custom Frontend Patches
++
++on:
++  push:
++    branches: [main]
++  pull_request:
++    branches: [main]
++
++permissions:
++  contents: read
++
++jobs:
++  verify-and-build:
++    runs-on: ubuntu-latest
++    timeout-minutes: 20
++    steps:
++      - name: Checkout patch repository
++        uses: actions/checkout@v4
++        with:
++          path: patch-repo
++
++      - name: Validate patch boundary (apps/web only)
++        run: |
++          cd patch-repo
++          bad="$(grep -hE '^diff --git a/' patches/*.patch | grep -vE '^diff --git a/apps/web/' || true)"
++          if [ -n "$bad" ]; then
++            echo "Non-web diff detected: $bad" >&2
++            exit 1
++          fi
++
++      - name: Checkout pinned upstream T3 Code commit
++        uses: actions/checkout@v4
++        with:
++          repository: pingdotgg/t3code
++          ref: ${{ env.UPSTREAM_SHA }}
++          path: upstream-work
++        env:
++          UPSTREAM_SHA: ""
++
++      - name: Apply patches onto pinned UPSTREAM
++        run: |
++          BASE="$(cat patch-repo/UPSTREAM)"
++          git -C upstream-work fetch --depth=1 origin "$BASE"
++          git -C upstream-work checkout -B custom "$BASE"
++          git -C upstream-work config user.name "CI Verifier"
++          git -C upstream-work config user.email "ci@localhost"
++          git -C upstream-work am -3 "$PWD"/patch-repo/patches/*.patch
++
++      - name: Setup Node & pnpm
++        uses: actions/setup-node@v4
++        with:
++          node-version: 22
++
++      - name: Install dependencies and run web quality gate
++        working-directory: upstream-work
++        run: |
++          corepack enable
++          corepack pnpm install --frozen-lockfile
++          ./node_modules/.bin/vp run @t3tools/web#typecheck
++          ./node_modules/.bin/vp run i18n:check
++          ./node_modules/.bin/vp run @t3tools/web#build
+diff --git a/apps/web/release-engineering/quality-gate.sh b/apps/web/release-engineering/quality-gate.sh
+new file mode 100755
+index 0000000000..b07ea66108
+--- /dev/null
++++ b/apps/web/release-engineering/quality-gate.sh
+@@ -0,0 +1,44 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# T3 Code Ignorance Edition — 统一质量门禁入口 (apps/web 纯前端边界)
++ROOT_DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
++cd "$ROOT_DIR"
++VP="./node_modules/.bin/vp"
++
++echo "[gate 1/6] Non-web upstream boundary check (excluding local root AGENTS.md)"
++NON_WEB="$(git diff --name-only 561a03aee5 -- ':!apps/web' ':!AGENTS.md' || true)"
++if [ -n "$NON_WEB" ]; then
++  echo "FAIL: Detected non-web upstream modifications:" >&2
++  echo "$NON_WEB" >&2
++  exit 1
++fi
++
++echo "[gate 2/6] Format & Lint"
++"$VP" format --check apps/web/src/workspace apps/web/src/components/activity apps/web/src/components/agentBoard/boardWorkflow.ts apps/web/src/components/agentBoard/boardWorkflow.test.ts
++"$VP" lint apps/web/src/workspace apps/web/src/components/activity apps/web/src/components/agentBoard/boardWorkflow.ts apps/web/src/components/agentBoard/boardWorkflow.test.ts apps/web/src/components/settings/AppearanceSettingsPanel.tsx apps/web/src/components/sidebar/SidebarChrome.tsx
++
++echo "[gate 3/6] Typecheck (@t3tools/web)"
++"$VP" run @t3tools/web#typecheck
++
++echo "[gate 4/6] Business unit tests"
++"$VP" test run \
++  apps/web/src/workspace/extensionRegistry.test.ts \
++  apps/web/src/workspace/workspaceBackup.test.ts \
++  apps/web/src/workspace/uiStyleStore.test.ts \
++  apps/web/src/workspace/decisionQueue.test.ts \
++  apps/web/src/workspace/spacesStore.test.ts \
++  apps/web/src/workspace/harnessStore.test.ts \
++  apps/web/src/workspace/reviewCenterStore.test.ts \
++  apps/web/src/workspace/pulseAdapters.test.ts \
++  apps/web/src/components/activity/activityCenter.logic.test.ts \
++  apps/web/src/components/agentBoard/boardWorkflow.test.ts \
++  apps/web/src/components/Sidebar.drag.test.ts
++
++echo "[gate 5/6] i18n catalog check"
++"$VP" run i18n:check
++
++echo "[gate 6/6] Production build (@t3tools/web)"
++"$VP" run @t3tools/web#build
++
++echo "QUALITY_GATE_PASSED"
+diff --git a/apps/web/release-engineering/t3c.candidate.sh b/apps/web/release-engineering/t3c.candidate.sh
+new file mode 100755
+index 0000000000..d3cc625f70
+--- /dev/null
++++ b/apps/web/release-engineering/t3c.candidate.sh
+@@ -0,0 +1,239 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# T3 Code Ignorance Edition — 安全维护脚本候选版 (t3c.candidate.sh)
++# 仅在审阅并获明确授权后替换补丁仓库根目录的 t3c.sh。
++#
++# 子命令:
++#   status               检查上游基线、补丁数量、工作区状态与版本漂移
++#   check                检查环境依赖、仓库结构、补丁完整性与 apps/web 安全边界
++#   verify               在隔离临时克隆中验证当前 UPSTREAM + patches/ 能否干净应用
++#   apply [--dry-run] [ref]   预检查 -> 备份分支 -> 临时分支打补丁 -> 全部成功后再原子更新 custom 与 UPSTREAM
++#   export [--dry-run]   拦截未提交改动 -> 临时目录导出 -> 边界校验 -> 原子替换 patches/
++#   upgrade <ref>        在隔离临时克隆中试跑目标上游 ref 兼容性，不改动正式工作区
++#   rollback [branch]    恢复到最近一个 backup/custom-* 备份分支
++#   build                执行 apps/web 生产构建
++#   doctor               输出脱敏的环境诊断与修复建议
++
++REPO="$(cd "$(dirname "$0")" && pwd)"
++WORK_DIR="${WORK_DIR:-$REPO/../t3code-custom-frontend}"
++UPSTREAM_URL="https://github.com/pingdotgg/t3code.git"
++LOCK_DIR="${TMPDIR:-/tmp}/t3c-ignorance.lock"
++DRY_RUN=0
++
++die() {
++  echo "[t3c] ERROR: $*" >&2
++  exit 1
++}
++
++info() {
++  echo "[t3c] $*"
++}
++
++acquire_lock() {
++  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
++    die "检测到并发执行锁 ($LOCK_DIR)，请等待另一任务完成或确认无残留后手动移除。"
++  fi
++  trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
++}
++
++ensure_work() {
++  if [ ! -d "$WORK_DIR/.git" ]; then
++    [ "$DRY_RUN" -eq 1 ] && { info "[dry-run] 将克隆 $UPSTREAM_URL 到 $WORK_DIR"; return; }
++    git clone "$UPSTREAM_URL" "$WORK_DIR"
++    git -C "$WORK_DIR" remote rename origin upstream
++  fi
++  WORK_DIR="$(cd "$WORK_DIR" && pwd)"
++}
++
++assert_clean_worktree() {
++  local dirty
++  dirty="$(git -C "$WORK_DIR" status --porcelain)"
++  if [ -n "$dirty" ]; then
++    die "工作区存在未提交改动，拒绝覆盖或遗漏导出。请先提交或暂存。"
++  fi
++}
++
++check_patches_boundary() {
++  local dir="$1"
++  shopt -s nullglob
++  local files=("$dir"/*.patch)
++  shopt -u nullglob
++  [ "${#files[@]}" -gt 0 ] || die "未找到任何 .patch 文件: $dir"
++  local bad
++  bad="$(grep -hE '^diff --git a/' "${files[@]}" | grep -vE '^diff --git a/apps/web/' || true)"
++  if [ -n "$bad" ]; then
++    die "检测到越界补丁（包含非 apps/web 路径）: $bad"
++  fi
++  # 简单敏感凭据模式检查
++  local secret_hits
++  secret_hits="$(grep -nE '^\+.*(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})' "${files[@]}" || true)"
++  if [ -n "$secret_hits" ]; then
++    die "检测到疑似凭据字面量，拒绝继续。"
++  fi
++}
++
++do_build() {
++  local vp="$WORK_DIR/node_modules/.bin/vp"
++  if [ "$DRY_RUN" -eq 1 ]; then
++    info "[dry-run] 将执行 $vp run @t3tools/web#build"
++    return
++  fi
++  [ -x "$vp" ] || (cd "$WORK_DIR" && corepack pnpm install)
++  (cd "$WORK_DIR" && "$vp" run @t3tools/web#build)
++  info "构建完成。T3 Code Desktop 入口: View -> Use Custom Frontend -> $WORK_DIR/apps/web/dist"
++  info "如需回退到官方内置前端: View -> Restore Bundled Frontend"
++}
++
++cmd="${1:-}"
++shift || true
++if [ "${1:-}" = "--dry-run" ]; then
++  DRY_RUN=1
++  shift
++fi
++
++case "$cmd" in
++  status)
++    ensure_work
++    base="$(cat "$REPO/UPSTREAM")"
++    patch_count="$(find "$REPO/patches" -maxdepth 1 -name '*.patch' 2>/dev/null | wc -l | tr -d ' ')"
++    head_sha="$(git -C "$WORK_DIR" rev-parse --short HEAD)"
++    branch="$(git -C "$WORK_DIR" rev-parse --abbrev-ref HEAD)"
++    dirty_count="$(git -C "$WORK_DIR" status --porcelain | wc -l | tr -d ' ')"
++    echo "UPSTREAM=$base"
++    echo "PATCH_COUNT=$patch_count"
++    echo "WORK_BRANCH=$branch"
++    echo "WORK_HEAD=$head_sha"
++    echo "WORK_DIRTY_FILES=$dirty_count"
++    ;;
++  check)
++    ensure_work
++    [ -f "$REPO/UPSTREAM" ] || die "缺少 UPSTREAM 文件"
++    check_patches_boundary "$REPO/patches"
++    command -v git >/dev/null || die "缺少 git"
++    command -v node >/dev/null || die "缺少 node"
++    info "CHECK_OK patches=$(find "$REPO/patches" -maxdepth 1 -name '*.patch' | wc -l | tr -d ' ') boundary=apps/web-only"
++    ;;
++  verify)
++    ensure_work
++    check_patches_boundary "$REPO/patches"
++    base="$(cat "$REPO/UPSTREAM")"
++    tmp_verify="$(mktemp -d)"
++    trap 'rm -rf "$tmp_verify"' EXIT
++    git clone --quiet --no-checkout --shared "$WORK_DIR" "$tmp_verify/work"
++    git -C "$tmp_verify/work" checkout --quiet -B verify-custom "$base"
++    git -C "$tmp_verify/work" am -3 --quiet "$REPO"/patches/*.patch
++    non_web="$(git -C "$tmp_verify/work" diff --name-only "$base..HEAD" -- ':!apps/web' | wc -l | tr -d ' ')"
++    count="$(git -C "$tmp_verify/work" rev-list --count "$base..HEAD")"
++    echo "VERIFY_OK commits=$count non_web=$non_web base=$base"
++    ;;
++  apply)
++    acquire_lock
++    ensure_work
++    assert_clean_worktree
++    check_patches_boundary "$REPO/patches"
++    ref="${1:-$(cat "$REPO/UPSTREAM")}"
++    if [ "${SKIP_FETCH:-0}" != "1" ] && [ "$DRY_RUN" -eq 0 ]; then
++      git -C "$WORK_DIR" fetch upstream --tags
++    fi
++    if [ "$ref" = "latest" ]; then
++      ref="$(git -C "$WORK_DIR" tag -l 'v*-nightly.*' --sort=-creatordate | head -n 1)"
++    fi
++    base="$(git -C "$WORK_DIR" rev-parse "$ref^{commit}")"
++    if [ "$DRY_RUN" -eq 1 ]; then
++      info "[dry-run] 将备份 custom，基于 $base 应用补丁并原子更新 UPSTREAM"
++      exit 0
++    fi
++    orig_branch="$(git -C "$WORK_DIR" rev-parse --abbrev-ref HEAD)"
++    ts="$(date +%Y%m%d-%H%M%S)"
++    backup_branch="backup/custom-$ts"
++    tmp_branch="tmp/apply-$ts"
++
++    if git -C "$WORK_DIR" show-ref --verify --quiet refs/heads/custom; then
++      git -C "$WORK_DIR" branch -f "$backup_branch" custom
++    fi
++    git -C "$WORK_DIR" checkout --quiet -B "$tmp_branch" "$base"
++    if ! git -C "$WORK_DIR" am -3 "$REPO"/patches/*.patch; then
++      info "补丁冲突，正在自动回滚..."
++      git -C "$WORK_DIR" am --abort || true
++      git -C "$WORK_DIR" checkout --quiet "$orig_branch" || true
++      git -C "$WORK_DIR" branch -D --quiet "$tmp_branch" || true
++      die "已回滚到 $orig_branch，UPSTREAM 保持不变（备份分支: $backup_branch）。"
++    fi
++    git -C "$WORK_DIR" branch -f custom "$tmp_branch"
++    git -C "$WORK_DIR" checkout --quiet custom
++    git -C "$WORK_DIR" branch -D --quiet "$tmp_branch"
++    printf '%s\n' "$base" > "$REPO/UPSTREAM"
++    if [ "${SKIP_BUILD:-0}" != "1" ]; then
++      do_build
++    fi
++    info "APPLY_OK base=$base backup=$backup_branch"
++    ;;
++  export)
++    acquire_lock
++    ensure_work
++    assert_clean_worktree
++    base="$(cat "$REPO/UPSTREAM")"
++    if [ "$DRY_RUN" -eq 1 ]; then
++      count="$(git -C "$WORK_DIR" rev-list --count "$base..HEAD" -- apps/web)"
++      info "[dry-run] 将原子导出 $count 个 apps/web 提交为补丁（基线 $base）"
++      exit 0
++    fi
++    tmp_dir="$(mktemp -d)"
++    trap 'rm -rf "$tmp_dir"; rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
++    git -C "$WORK_DIR" format-patch -q -o "$tmp_dir" "$base..HEAD" -- apps/web
++    check_patches_boundary "$tmp_dir"
++    mkdir -p "$REPO/patches"
++    rm -f "$REPO"/patches/*.patch
++    mv "$tmp_dir"/*.patch "$REPO/patches/"
++    count="$(find "$REPO/patches" -maxdepth 1 -name '*.patch' | wc -l | tr -d ' ')"
++    info "EXPORT_OK patches=$count base=$base"
++    ;;
++  upgrade)
++    ensure_work
++    target_ref="${1:-}"
++    [ -n "$target_ref" ] || die "请指定目标上游 ref，例如: ./t3c.sh upgrade <commit-or-tag>"
++    check_patches_boundary "$REPO/patches"
++    target_sha="$(git -C "$WORK_DIR" rev-parse "$target_ref^{commit}")"
++    tmp_upg="$(mktemp -d)"
++    trap 'rm -rf "$tmp_upg"' EXIT
++    git clone --quiet --no-checkout --shared "$WORK_DIR" "$tmp_upg/work"
++    git -C "$tmp_upg/work" checkout --quiet -B upgrade-test "$target_sha"
++    if ! git -C "$tmp_upg/work" am -3 --quiet "$REPO"/patches/*.patch; then
++      git -C "$tmp_upg/work" am --abort --quiet || true
++      die "UPGRADE_CONFLICT target=$target_sha（正式工作区未受影响）"
++    fi
++    echo "UPGRADE_COMPATIBLE target=$target_sha commits=$(git -C "$tmp_upg/work" rev-list --count "$target_sha..HEAD")"
++    ;;
++  rollback)
++    acquire_lock
++    ensure_work
++    assert_clean_worktree
++    target_backup="${1:-$(git -C "$WORK_DIR" for-each-ref --sort=-committerdate --format='%(refname:short)' refs/heads/backup/custom-* | head -n 1)}"
++    [ -n "$target_backup" ] || die "未找到可回滚的 backup/custom-* 分支。"
++    if [ "$DRY_RUN" -eq 1 ]; then
++      info "[dry-run] 将把 custom 回滚到 $target_backup"
++      exit 0
++    fi
++    git -C "$WORK_DIR" checkout --quiet -B custom "$target_backup"
++    info "ROLLBACK_OK restored=$target_backup head=$(git -C "$WORK_DIR" rev-parse --short HEAD)"
++    ;;
++  build)
++    ensure_work
++    do_build
++    ;;
++  doctor)
++    echo "=== T3 Code Ignorance Edition Doctor (sanitized) ==="
++    echo "git: $(git --version 2>/dev/null || echo missing)"
++    echo "node: $(node --version 2>/dev/null || echo missing)"
++    echo "repo_has_upstream: $(test -f "$REPO/UPSTREAM" && echo yes || echo no)"
++    echo "repo_patch_count: $(find "$REPO/patches" -maxdepth 1 -name '*.patch' 2>/dev/null | wc -l | tr -d ' ')"
++    echo "work_dir_exists: $(test -d "$WORK_DIR/.git" && echo yes || echo no)"
++    echo "lock_present: $(test -d "$LOCK_DIR" && echo yes || echo no)"
++    echo "restore_bundled_frontend: T3 Code Desktop -> View -> Restore Bundled Frontend"
++    ;;
++  *)
++    sed -n '4,16p' "$0"
++    exit 1
++    ;;
++esac
+diff --git a/apps/web/release-engineering/test-t3c-candidate.sh b/apps/web/release-engineering/test-t3c-candidate.sh
+new file mode 100755
+index 0000000000..f8ecc09556
+--- /dev/null
++++ b/apps/web/release-engineering/test-t3c-candidate.sh
+@@ -0,0 +1,77 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# 自动化端到端测试脚本：在隔离临时目录验证 t3c.candidate.sh 全部核心子命令与失败回滚路径。
++ROOT_DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
++CANDIDATE="$ROOT_DIR/apps/web/release-engineering/t3c.candidate.sh"
++TMP="$(mktemp -d /tmp/t3c-candidate-e2e.XXXXXX)"
++trap 'rm -rf "$TMP"' EXIT
++
++mkdir -p "$TMP/repo" "$TMP/work"
++git -C "$ROOT_DIR" archive origin/main | tar -x -C "$TMP/repo"
++cp "$CANDIDATE" "$TMP/repo/t3c.sh"
++chmod +x "$TMP/repo/t3c.sh"
++
++git clone --quiet --no-checkout --shared "$ROOT_DIR" "$TMP/work"
++BASE="$(cat "$TMP/repo/UPSTREAM")"
++git -C "$TMP/work" checkout --quiet -B custom "$BASE"
++
++echo "1. status / check / doctor / verify"
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" status
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" check
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" doctor >/dev/null
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" verify
++
++echo "2. dry-run apply & real apply"
++SKIP_FETCH=1 SKIP_BUILD=1 WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" apply --dry-run
++SKIP_FETCH=1 SKIP_BUILD=1 WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" apply
++
++echo "3. upgrade compatibility check on current baseline"
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" upgrade "$BASE"
++
++echo "4. dirty worktree blocks export"
++echo "// dirty-marker" >> "$TMP/work/apps/web/src/index.css"
++if WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" export 2>/dev/null; then
++  echo "FAIL: dirty worktree was not blocked" >&2
++  exit 1
++fi
++git -C "$TMP/work" checkout -- apps/web/src/index.css
++
++echo "5. atomic export succeeds on clean worktree"
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" export
++
++echo "6. deliberate patch conflict triggers clean rollback without mutating UPSTREAM"
++ORIG_HEAD="$(git -C "$TMP/work" rev-parse HEAD)"
++cat <<'EOF' > "$TMP/repo/patches/9999-deliberate-conflict.patch"
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Test <test@example.com>
++Date: Sat, 12 Dec 2026 00:00:00 +0800
++Subject: [PATCH] deliberate conflict
++
++---
++ apps/web/src/index.css | 2 +-
++ 1 file changed, 1 insertion(+), 1 deletion(-)
++
++diff --git a/apps/web/src/index.css b/apps/web/src/index.css
++index 1111111..2222222 100644
++--- a/apps/web/src/index.css
+++++ b/apps/web/src/index.css
++@@ -1,1 +1,1 @@
++-NON_EXISTENT_LINE_FOR_CONFLICT_TEST
+++CONFLICT_REPLACEMENT
++EOF
++
++if SKIP_FETCH=1 SKIP_BUILD=1 WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" apply 2>/dev/null; then
++  echo "FAIL: deliberate conflict did not fail" >&2
++  exit 1
++fi
++rm -f "$TMP/repo/patches/9999-deliberate-conflict.patch"
++AFTER_CONFLICT_HEAD="$(git -C "$TMP/work" rev-parse HEAD)"
++[ "$ORIG_HEAD" = "$AFTER_CONFLICT_HEAD" ] || { echo "FAIL: HEAD changed after conflict rollback" >&2; exit 1; }
++[ "$(cat "$TMP/repo/UPSTREAM")" = "$BASE" ] || { echo "FAIL: UPSTREAM mutated after conflict" >&2; exit 1; }
++
++echo "7. rollback command restores backup branch"
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" rollback --dry-run
++WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" rollback
++
++echo "ALL_T3C_CANDIDATE_E2E_TESTS_PASSED"
+-- 
+2.56.1
+

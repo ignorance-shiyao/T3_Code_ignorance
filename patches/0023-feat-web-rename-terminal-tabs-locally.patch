@@ -1,7 +1,7 @@
 From dd1e3ce5e1c84c6395a976a5fec781b035f3f30f Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:05 +0800
-Subject: [PATCH 23/35] feat(web): rename terminal tabs locally
+Subject: [PATCH 23/40] feat(web): rename terminal tabs locally
 
 Keep custom terminal labels consistent across the drawer and right panel without changing the server.
 ---

@@ -1,7 +1,7 @@
 From 2401dabc04b801d841d21653c0f4827571184e1d Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sat, 12 Dec 2026 23:02:09 +0800
-Subject: [PATCH 34/35] fix(web): harden agent board state, controls, and run
+Subject: [PATCH 34/40] fix(web): harden agent board state, controls, and run
  history
 
 Replace snapshot-keyed Atom.family with a singleton snapshot atom to prevent leaks, compute 7-day completions and workflow step progress from real state, add task search/sort and running turn interrupt controls, validate drag-and-drop targets, fix EmbeddedRunHistory error/status/animation handling, align BoardModelChip with custom models and effort display, and migrate UI strings to gt-react.

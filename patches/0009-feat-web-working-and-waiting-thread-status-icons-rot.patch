@@ -1,7 +1,7 @@
 From 384e8833e84340df40efcacf45892818d8d2b6fc Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:27:39 +0800
-Subject: [PATCH 09/35] feat(web): working and waiting thread status icons
+Subject: [PATCH 09/40] feat(web): working and waiting thread status icons
  rotate
 
 A static dashed circle did not read as in progress. The icon turns in 12 discrete steps per 3s, so the compositor paints 4 frames a second instead of every vsync, and it stays still under reduced motion.

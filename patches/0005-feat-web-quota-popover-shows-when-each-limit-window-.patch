@@ -1,7 +1,7 @@
 From 6546c2a78915da53047c652103acac0d1d7b0f23 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 14:11:25 +0800
-Subject: [PATCH 05/35] feat(web): quota popover shows when each limit window
+Subject: [PATCH 05/40] feat(web): quota popover shows when each limit window
  resets
 
 The thread details card already shows reset times; the sidebar popover rows did not, so users had to open a thread to see when quota comes back.

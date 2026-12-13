@@ -1,7 +1,7 @@
 From ea4804d63d284e09061f1296bd44a982aaf8cfa3 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sat, 12 Dec 2026 23:02:01 +0800
-Subject: [PATCH 33/35] fix(web): align today usage window, streak logic, and
+Subject: [PATCH 33/40] fix(web): align today usage window, streak logic, and
  quota pill i18n
 
 Align SidebarFooterQuotaPill with UsagePage's today hourly window, refresh 182d history alongside today and limits, stabilize QuotaResetCelebration callback, guard corrupted custom dates, fix narrow-screen custom date popover and heatmap window branching, unify trailing streak calculation, and migrate hardcoded Chinese strings to gt-react.

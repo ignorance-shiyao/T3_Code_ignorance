@@ -1,7 +1,7 @@
 From ccfc4626ae3fdfeaea40210cf52836042a8c1485 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 17:42:30 +0800
-Subject: [PATCH 10/35] feat(web): status spin uses 24 steps for smoother
+Subject: [PATCH 10/40] feat(web): status spin uses 24 steps for smoother
  rotation
 
 12 steps per 3s looked choppy; 24 steps is 8 frames a second.

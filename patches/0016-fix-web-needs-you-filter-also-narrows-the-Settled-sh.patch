@@ -1,7 +1,7 @@
 From ce71e2c35171bb657a73f3adf27756b01cb15429 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 20:57:25 +0800
-Subject: [PATCH 16/35] fix(web): needs-you filter also narrows the Settled
+Subject: [PATCH 16/40] fix(web): needs-you filter also narrows the Settled
  shelf
 
 With the filter on, the Settled shelf still counted older settled threads
