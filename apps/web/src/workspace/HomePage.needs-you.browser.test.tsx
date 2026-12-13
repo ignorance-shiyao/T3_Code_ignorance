@@ -148,3 +148,47 @@ it("keeps keyboard focus in the category strip when the focused category disappe
   await screen.rerender(<HomePage />);
   await expect.element(screen.getByRole("heading", { name: "Needs You" })).toHaveFocus();
 });
+
+it("uses arrow keys to move and choose the next visible Needs You filter", async () => {
+  fixture.items = [
+    {
+      id: "failed",
+      dismissKey: "failed",
+      title: "Synthetic failure",
+      subtitle: "Synthetic",
+      kind: "failed",
+      priority: 70,
+    },
+    {
+      id: "quota",
+      dismissKey: "quota",
+      title: "Synthetic quota",
+      subtitle: "Synthetic",
+      kind: "low_quota",
+      priority: 50,
+    },
+  ];
+  await page.viewport(390, 844);
+  await using screen = await render(<HomePage />);
+  const group = screen.getByRole("radiogroup", { name: "Needs You filter" });
+  const all = group.getByRole("radio", { name: /^All/ });
+  const failure = group.getByRole("radio", { name: /^Failed/ });
+  const quota = group.getByRole("radio", { name: /^Quotas/ });
+  await expect.element(all).toHaveAttribute("tabindex", "0");
+  await expect.element(failure).toHaveAttribute("tabindex", "-1");
+  (all.element() as HTMLButtonElement).focus();
+  await expect.element(all).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  expect(document.activeElement === failure.element()).toBe(true);
+  await expect.element(failure).toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByText("Synthetic quota")).not.toBeInTheDocument();
+  await expect.element(failure).toHaveAttribute("tabindex", "0");
+  await expect.element(all).toHaveAttribute("tabindex", "-1");
+  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+  await expect.element(quota).toHaveFocus();
+  await expect.element(quota).toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByText("Synthetic failure")).not.toBeInTheDocument();
+  await all.click();
+  await expect.element(all).toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByText("Synthetic failure")).toBeVisible();
+});

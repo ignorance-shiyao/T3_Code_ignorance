@@ -1,3 +1,5 @@
+import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -409,10 +411,10 @@ export function HomePage() {
 
   const [receipts, setReceipts] = useState<readonly ActionReceipt[]>([]);
   const [kindFilter, setKindFilter] = useState<DecisionKind | "all">("all");
-  const allKindsRadio = useRef<HTMLButtonElement | null>(null);
-  const lastFocusedKindRadio = useRef<HTMLButtonElement | null>(null);
+  const allKindsRadio = useRef<HTMLElement | null>(null);
+  const lastFocusedKindRadio = useRef<HTMLElement | null>(null);
   const needsYouHeading = useRef<HTMLHeadingElement | null>(null);
-  const bindKindRadio = useStableCallback((node: HTMLButtonElement | null) => {
+  const bindKindRadio = useStableCallback((node: HTMLElement | null) => {
     if (!node) return;
     if (node.dataset.queueKind === "all") allKindsRadio.current = node;
     return () => {
@@ -640,8 +642,9 @@ export function HomePage() {
                 data-workspace-filters=""
                 className="flex flex-wrap items-center justify-between gap-2"
               >
-                <div
-                  role="radiogroup"
+                <RadioGroupPrimitive
+                  value={visibleKindFilter}
+                  onValueChange={setKindFilter}
                   aria-label={gt`Needs You filter`}
                   onBlur={(event) => {
                     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
@@ -664,17 +667,16 @@ export function HomePage() {
                   )
                     .filter((tab) => tab.id === "all" || tab.count > 0)
                     .map((tab) => (
-                      <button
+                      <RadioPrimitive.Root
                         key={tab.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={visibleKindFilter === tab.id}
+                        render={<button type="button" />}
+                        nativeButton
+                        value={tab.id}
                         data-queue-kind={tab.id}
                         ref={bindKindRadio}
                         onFocus={(event) => {
                           lastFocusedKindRadio.current = event.currentTarget;
                         }}
-                        onClick={() => setKindFilter(tab.id)}
                         className={
                           visibleKindFilter === tab.id
                             ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary"
@@ -692,9 +694,9 @@ export function HomePage() {
                           <span>{tab.label}</span>
                           <span className="tabular-nums opacity-75">{tab.count}</span>
                         </span>
-                      </button>
+                      </RadioPrimitive.Root>
                     ))}
-                </div>
+                </RadioGroupPrimitive>
                 {projects.length > 1 ? (
                   <select
                     aria-label={gt`Filter by project`}
