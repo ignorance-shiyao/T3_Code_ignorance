@@ -1,7 +1,11 @@
 import type { ProviderOptionChoice } from "@t3tools/contracts";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import {
+  T3GlassLayer,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 
 // Spots inside the top-level fill, as [left %, top %, delay ms].
 const SPARKLES = [
@@ -33,6 +37,8 @@ export function ModelEffortSlider({
   readonly valueLabel: string | null;
 }) {
   const sliderRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const webglGlassActive = useWebGL2GlassActive();
   const selected = choices.findIndex((choice) => choice.id === value);
   const defaultIndex = choices.findIndex((choice) => choice.isDefault);
   const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
@@ -93,9 +99,14 @@ export function ModelEffortSlider({
         ))}
         <span
           aria-hidden
-          className="pointer-events-none absolute top-1/2 z-20 size-(--thumb) -translate-x-1/2 -translate-y-1/2 motion-safe:transition-[left] motion-safe:duration-300 motion-safe:ease-out"
+          data-glass-host={webglGlassActive ? "" : undefined}
+          className={cn(
+            "pointer-events-none absolute top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 motion-safe:transition-[left,width,height] motion-safe:duration-200 motion-safe:ease-out",
+            webglGlassActive && dragging ? "h-6 w-9" : "size-(--thumb)",
+          )}
           style={{ left: at(fraction) }}
         >
+          {webglGlassActive ? <T3GlassLayer material="clear" swell={false} pull={false} /> : null}
           {atMax ? (
             <span className="absolute -inset-1.5 motion-reduce:hidden">
               {BURST_ANGLES.map((angle) => (
@@ -125,6 +136,10 @@ export function ModelEffortSlider({
           data-effort-slider
           data-effort-row
           className="absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-transparent opacity-0 disabled:cursor-default [&::-moz-range-thumb]:size-5 [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none"
+          onPointerDown={() => setDragging(true)}
+          onPointerUp={() => setDragging(false)}
+          onPointerCancel={() => setDragging(false)}
+          onBlur={() => setDragging(false)}
           onChange={(event) => {
             const option = choices[event.currentTarget.valueAsNumber];
             if (option) onChange(option.id);

@@ -1,4 +1,8 @@
 import { copySnapshot } from "./copySnapshot";
+import {
+  T3GlassPanelLayer,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -620,6 +624,7 @@ function createPromptCursorClamper() {
 }
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
+  const webglGlassActive = useWebGL2GlassActive();
   const gt = useGT();
   const m = useMessages();
   const {
@@ -4299,10 +4304,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <div className="relative">
         <div
           data-chat-composer-main-surface="true"
+          data-glass-host={webglGlassActive ? "" : undefined}
           className={composerMainSurfaceClassName(composerProviderState.composerFrameClassName)}
           ref={composerMainSurfaceRef}
           data-inline-resting-controls="true"
         >
+          <T3GlassPanelLayer tint={0.82} blur={5} />
           <div
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"

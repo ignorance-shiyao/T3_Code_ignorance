@@ -16,6 +16,10 @@ import {
 import { useEnvironments } from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
+import {
+  T3GlassToolbarLayer,
+  useWebGL2GlassActive,
+} from "../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
 import { useRenderedSettingsPathname } from "../components/settings/useRenderedSettingsPathname";
 import {
@@ -142,6 +146,7 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
 }
 
 function SettingsContentLayout() {
+  const glass = useWebGL2GlassActive();
   const gt = useGT();
   const contentArea = workspaceAreaProps("settings", 1, gt`Settings content`);
   const navPathname = useLocation({ select: (location) => location.pathname });
@@ -160,7 +165,12 @@ function SettingsContentLayout() {
       <div className="relative flex min-h-0 flex-1">
         <SettingsSidebarNav pathname={navPathname} />
         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
+          <header
+            data-workspace-toolbar=""
+            data-glass-host={glass ? "" : undefined}
+            className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2"
+          >
+            {glass ? <T3GlassToolbarLayer /> : null}
             <SettingsBreadcrumb pathname={pathname} />
             <div className="ms-auto flex shrink-0 items-center gap-1">
               {pathname === "/settings/general" ? (

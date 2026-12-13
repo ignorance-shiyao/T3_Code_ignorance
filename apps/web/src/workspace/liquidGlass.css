@@ -1,62 +1,146 @@
 /*
- * Adaptive Agent Workspace — Liquid Glass 2.0 material layer & optional chat themes.
- * Scoped strictly to `html[data-ui-style="liquid-glass"]` so T3 Code Flat stays untouched.
- * CSS material approximation inspired by Apple HIG Materials for web/Electron; respects
- * reduced-transparency and reduced-motion preferences and keeps code/terminal/diff opaque.
+ * T3 Code Ignorance Edition — Apple Liquid Glass 4.0 Optical Material System
+ *
+ * Strictly scoped to `html[data-ui-style="liquid-glass"]` so T3 Flat remains 100% untouched
+ * with zero optical filter, layout margin, or backdrop-filter overhead.
+ *
+ * Unified Concentric Radius Hierarchy (inspired by Optical Material Study):
+ *   --lg-radius-shell:    22px  (Left rail, Project sidebar, Main workspace island, Inspector)
+ *   --lg-radius-composer: 24px  (Floating Chat Composer capsule)
+ *   --lg-radius-modal:    22px  (Settings dialog, Command palette, Alert dialogs)
+ *   --lg-radius-overlay:  18px  (Popovers, Menus, Selects, Comboboxes, Toasts)
+ *   --lg-radius-card:     14px  (Overview, Spaces, Board, Review, Usage, Settings, Inspector cards)
+ *   --lg-radius-control:  10px  (Buttons, Inputs, Segmented controls, Sidebar rows)
+ *
+ * 5-Tier Material Architecture:
+ *   1. Optical Glass (Chromium/Electron SVG SDF feDisplacementMap + Fresnel double-rim):
+ *      Floating Composer, Left Icon Rail, Popovers, Menus, Dialogs, Command Palette, Toasts, Optical Pill.
+ *   2. Navigation Glass (Floating frosted shell panels & top bars):
+ *      Project Sidebar, Main Workspace Island, Chat/Page Headers, Preview/Diff/Terminal subheaders, Context panel.
+ *   3. Interactive Glass (Tactile specular pills & spring transitions):
+ *      Switches, Segmented Controls, Toggle Groups, Tooltips, Range sliders.
+ *   4. Tinted Specular Cards (Unified 14px cards without per-card backdrop-filter to stay 60Hz):
+ *      Overview, Spaces, Agent Board, Review Center, Usage, Settings groups.
+ *   5. Crisp Solid Content Layer (Zero blur / zero refraction):
+ *      Chat prose, code blocks, terminal (.xterm), diff viewer, charts (.recharts-wrapper).
  */
 
 html[data-ui-style="liquid-glass"] {
-  --glass-surface: color-mix(in oklab, var(--card) 74%, transparent);
-  --glass-surface-hover: color-mix(in oklab, var(--card) 84%, transparent);
-  --glass-surface-strong: color-mix(in oklab, var(--popover) 82%, transparent);
-  --glass-sidebar: color-mix(in oklab, var(--sidebar) 76%, transparent);
-  --glass-border: color-mix(in oklab, var(--foreground) 12%, transparent);
-  --glass-border-strong: color-mix(in oklab, var(--foreground) 18%, transparent);
-  --glass-highlight: inset 0 1px 0 color-mix(in oklab, #ffffff 48%, transparent);
-  --glass-shadow:
-    0 1px 2px color-mix(in oklab, #000000 6%, transparent),
-    0 12px 32px -12px color-mix(in oklab, #000000 14%, transparent);
-  --glass-shadow-float:
-    0 2px 6px color-mix(in oklab, #000000 8%, transparent),
-    0 20px 44px -16px color-mix(in oklab, #000000 18%, transparent);
-  --glass-blur: blur(14px) saturate(150%);
-  --glass-transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* Concentric radius scale */
+  --lg-radius-shell: 22px;
+  --lg-radius-composer: 24px;
+  --lg-radius-modal: 22px;
+  --lg-radius-overlay: 18px;
+  --lg-radius-card: 14px;
+  --lg-radius-nav-item: 13px;
+  --lg-radius-control: 10px;
+  --lg-shell-gap: 8px;
+
+  /* Light mode optical palette */
+  --lg-canvas: #e9eef4;
+  --lg-solid-data: #fdfefe;
+  --lg-paper-translucent: rgba(249, 250, 252, 0.88);
+  --lg-surface-subtle: rgba(245, 249, 255, 0.44);
+  --lg-surface-standard: rgba(245, 249, 255, 0.48);
+  --lg-surface-floating: rgba(245, 249, 255, 0.56);
+  --lg-surface-optical: rgba(245, 249, 255, 0.3);
+  --lg-surface-rail: rgba(245, 249, 255, 0.46);
+  --lg-surface-card: rgba(255, 255, 255, 0.86);
+  --lg-surface-pill-active: rgba(255, 255, 255, 0.84);
+
+  --lg-line: rgba(203, 212, 224, 0.42);
+  --lg-highlight: rgba(255, 255, 255, 0.88);
+  --lg-rim: rgba(139, 158, 179, 0.28);
+  --lg-border-outer: rgba(139, 158, 179, 0.3);
+
+  --lg-specular-top: inset 0 1px 0 0 var(--lg-highlight);
+  --lg-specular-ring: inset 0 0 0 1px rgba(255, 255, 255, 0.54);
+  --lg-specular-bottom: inset 0 -1px 0 0 var(--lg-rim);
+  --lg-specular-bezel:
+    inset 0 1.5px 1px var(--lg-highlight), inset 1.5px 0 2px var(--lg-highlight),
+    inset 0 -1.5px 2.5px var(--lg-rim), inset -1.5px 0 2.5px var(--lg-rim),
+    inset 0 0 10px 2px color-mix(in srgb, var(--lg-highlight) 24%, transparent);
+
+  --lg-shadow-shell: 0 8px 28px rgba(52, 67, 93, 0.08);
+  --lg-shadow-standard: 0 1px 2px rgba(52, 67, 93, 0.05), 0 8px 24px -8px rgba(52, 67, 93, 0.11);
+  --lg-shadow-floating: 0 2px 6px rgba(52, 67, 93, 0.06), 0 12px 34px -8px rgba(52, 67, 93, 0.16);
+  --lg-shadow-pill: 0 1px 3px rgba(52, 67, 93, 0.08), 0 3px 8px -2px rgba(52, 67, 93, 0.1);
+
+  --lg-blur-standard: blur(17px) saturate(155%);
+  --lg-blur-floating: blur(20px) saturate(165%);
+  --lg-transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  --lg-ambient-bg:
+    radial-gradient(ellipse 46% 42% at 6% 24%, rgba(168, 187, 209, 0.28) 0%, transparent 65%),
+    radial-gradient(ellipse 44% 40% at 86% 78%, rgba(145, 175, 209, 0.26) 0%, transparent 65%),
+    var(--lg-canvas);
 }
 
-@variant dark {
-  html[data-ui-style="liquid-glass"] {
-    --glass-surface: color-mix(in oklab, var(--card) 68%, transparent);
-    --glass-surface-hover: color-mix(in oklab, var(--card) 78%, transparent);
-    --glass-surface-strong: color-mix(in oklab, var(--popover) 78%, transparent);
-    --glass-sidebar: color-mix(in oklab, var(--sidebar) 72%, transparent);
-    --glass-border: color-mix(in oklab, #ffffff 13%, transparent);
-    --glass-border-strong: color-mix(in oklab, #ffffff 20%, transparent);
-    --glass-highlight: inset 0 1px 0 color-mix(in oklab, #ffffff 16%, transparent);
-    --glass-shadow:
-      0 1px 2px color-mix(in oklab, #000000 32%, transparent),
-      0 16px 36px -12px color-mix(in oklab, #000000 52%, transparent);
-    --glass-shadow-float:
-      0 2px 8px color-mix(in oklab, #000000 40%, transparent),
-      0 24px 48px -14px color-mix(in oklab, #000000 62%, transparent);
-  }
+html.dark[data-ui-style="liquid-glass"] {
+  --lg-canvas: #141a23;
+  --lg-solid-data: #202833;
+  --lg-paper-translucent: rgba(21, 25, 33, 0.88);
+  --lg-surface-subtle: rgba(32, 39, 53, 0.44);
+  --lg-surface-standard: rgba(32, 40, 54, 0.48);
+  --lg-surface-floating: rgba(34, 42, 58, 0.62);
+  --lg-surface-optical: rgba(30, 38, 52, 0.36);
+  --lg-surface-rail: rgba(33, 41, 55, 0.48);
+  --lg-surface-card: rgba(27, 32, 43, 0.85);
+  --lg-surface-pill-active: rgba(228, 238, 255, 0.16);
+
+  --lg-line: rgba(178, 196, 224, 0.12);
+  --lg-highlight: rgba(228, 238, 255, 0.28);
+  --lg-rim: rgba(1, 7, 16, 0.62);
+  --lg-border-outer: rgba(228, 238, 255, 0.13);
+
+  --lg-specular-top: inset 0 1px 0 0 var(--lg-highlight);
+  --lg-specular-ring: inset 0 0 0 1px rgba(228, 238, 255, 0.08);
+  --lg-specular-bottom: inset 0 -1px 0 0 var(--lg-rim);
+  --lg-specular-bezel:
+    inset 0 1.5px 1px var(--lg-highlight), inset 1.5px 0 2px var(--lg-highlight),
+    inset 0 -1.5px 3px var(--lg-rim), inset -1.5px 0 3px var(--lg-rim),
+    inset 0 0 10px 2px color-mix(in srgb, var(--lg-highlight) 18%, transparent);
+
+  --lg-shadow-shell: 0 10px 30px rgba(0, 0, 0, 0.36);
+  --lg-shadow-standard: 0 1px 2px rgba(0, 0, 0, 0.32), 0 10px 28px -8px rgba(0, 0, 0, 0.54);
+  --lg-shadow-floating: 0 2px 8px rgba(0, 0, 0, 0.42), 0 16px 40px -10px rgba(0, 0, 0, 0.66);
+  --lg-shadow-pill: 0 1px 3px rgba(0, 0, 0, 0.4), 0 5px 12px -4px rgba(0, 0, 0, 0.5);
+
+  --lg-blur-standard: blur(18px) saturate(155%);
+  --lg-blur-floating: blur(22px) saturate(165%);
+
+  --lg-ambient-bg:
+    radial-gradient(ellipse 46% 42% at 8% 24%, rgba(82, 109, 165, 0.22) 0%, transparent 65%),
+    radial-gradient(ellipse 44% 40% at 90% 82%, rgba(68, 91, 146, 0.24) 0%, transparent 65%),
+    var(--lg-canvas);
 }
 
-/* Reduced transparency fallback: solid high-contrast surfaces, zero backdrop-filter cost. */
+/* Reduced transparency fallback: solid high-contrast surfaces, zero backdrop-filter or SVG cost. */
 html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
-  --glass-surface: var(--card);
-  --glass-surface-hover: var(--card);
-  --glass-surface-strong: var(--popover);
-  --glass-sidebar: var(--sidebar);
-  --glass-blur: none;
+  --lg-paper-translucent: var(--background);
+  --lg-surface-subtle: var(--card);
+  --lg-surface-standard: var(--sidebar);
+  --lg-surface-floating: var(--popover);
+  --lg-surface-optical: var(--popover);
+  --lg-surface-rail: var(--sidebar);
+  --lg-surface-card: var(--card);
+  --lg-blur-standard: none;
+  --lg-blur-floating: none;
+  --lg-ambient-bg: var(--background);
 }
 
 @media (prefers-reduced-transparency: reduce) {
   html[data-ui-style="liquid-glass"] {
-    --glass-surface: var(--card);
-    --glass-surface-hover: var(--card);
-    --glass-surface-strong: var(--popover);
-    --glass-sidebar: var(--sidebar);
-    --glass-blur: none;
+    --lg-paper-translucent: var(--background);
+    --lg-surface-subtle: var(--card);
+    --lg-surface-standard: var(--sidebar);
+    --lg-surface-floating: var(--popover);
+    --lg-surface-optical: var(--popover);
+    --lg-surface-rail: var(--sidebar);
+    --lg-surface-card: var(--card);
+    --lg-blur-standard: none;
+    --lg-blur-floating: none;
+    --lg-ambient-bg: var(--background);
   }
 }
 
@@ -70,80 +154,452 @@ html[data-reduced-motion="true"] *::after {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-ui-style="liquid-glass"] {
-    --glass-transition: 0ms linear;
+    --lg-transition: 0ms linear;
   }
 }
 
-/* Sidebar & primary icon rail floating glass surface */
-html[data-ui-style="liquid-glass"] [data-sidebar="sidebar"],
-html[data-ui-style="liquid-glass"] .ade-glass-rail {
-  background-color: var(--glass-sidebar);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-highlight);
+/* ============================================================================
+ * 1. Ambient Canvas & Unified Floating Island Shell
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-slot="sidebar-wrapper"] {
+  background: var(--lg-ambient-bg) !important;
 }
 
-/* Floating popovers, menus, selects, dialogs, command palette, toasts */
+/* Main workspace island: matches rail & sidebar 22px radius and 8px breathing inset */
+html[data-ui-style="liquid-glass"] :is([data-slot="sidebar-inset"], .ade-workspace-canvas) {
+  margin: var(--lg-shell-gap);
+  height: calc(100dvh - (var(--lg-shell-gap) * 2)) !important;
+  min-height: 0 !important;
+  border-radius: var(--lg-radius-shell);
+  overflow: hidden;
+  background: var(--lg-paper-translucent) !important;
+  border: 1px solid var(--lg-line);
+  box-shadow: var(--lg-shadow-shell);
+}
+
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas {
+  min-width: 0;
+  background: color-mix(in oklab, var(--background) 42%, var(--lg-surface-standard)) !important;
+}
+
+/* ============================================================================
+ * 1b. WebGL2 GlassLayer Host Mutex (Never stack WebGL2 + SVG + CSS filters)
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-glass-host][data-glass-ready] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ============================================================================
+ * 2. Dynamic ResizeObserver Optical Surfaces & Verification Lens
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"][data-optical-glass="svg"] .ade-optic-dynamic,
+html[data-ui-style="liquid-glass"][data-optical-glass="webgl2"]
+  .ade-optic-dynamic:not([data-glass-host]) {
+  backdrop-filter: var(--lg-optics, var(--lg-blur-floating)) !important;
+  -webkit-backdrop-filter: var(--lg-optics, var(--lg-blur-floating)) !important;
+}
+
+html[data-ui-style="liquid-glass"] .ade-optical-pill {
+  background-color: var(--lg-surface-optical);
+  border: 1px solid var(--lg-border-outer);
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating);
+}
+
+html[data-ui-style="liquid-glass"][data-optical-glass="svg"] .ade-optical-pill {
+  backdrop-filter: url(#lg-optical-pill);
+  -webkit-backdrop-filter: url(#lg-optical-pill);
+}
+
+html[data-ui-style="liquid-glass"] .ade-optical-lens {
+  background-color: color-mix(in srgb, var(--lg-surface-optical) 34%, transparent);
+  border: 1px solid var(--lg-highlight);
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating);
+}
+
+/* ============================================================================
+ * 3. Floating Left Icon Rail — Lifted Optical Capsule (22px)
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] .ade-glass-rail {
+  top: var(--lg-shell-gap);
+  bottom: var(--lg-shell-gap);
+  left: var(--lg-shell-gap);
+  height: calc(100dvh - (var(--lg-shell-gap) * 2));
+  border-radius: var(--lg-radius-shell);
+  background-color: var(--lg-surface-rail) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating);
+  transition:
+    background-color var(--lg-transition),
+    box-shadow var(--lg-transition);
+}
+
+html[data-ui-style="liquid-glass"][data-optical-glass="svg"] .ade-glass-rail {
+  backdrop-filter: blur(4px) saturate(150%) url(#lg-optical-rail);
+  -webkit-backdrop-filter: blur(4px) saturate(150%) url(#lg-optical-rail);
+}
+
+html[data-ui-style="liquid-glass"] .ade-glass-rail button {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--lg-radius-nav-item);
+  transition:
+    color var(--lg-transition),
+    background-color var(--lg-transition),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-ui-style="liquid-glass"]
+  .ade-rail-pages:has(.ade-rail-active-pill)
+  button[aria-current="page"] {
+  background-color: transparent !important;
+  box-shadow: none;
+}
+
+.ade-rail-active-pill {
+  display: none;
+}
+
+html[data-ui-style="liquid-glass"] .ade-rail-active-pill {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--lg-radius-nav-item);
+  background-color: var(--lg-surface-pill-active);
+  border: 1px solid var(--lg-border-outer);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-pill);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease;
+}
+
+html[data-ui-style="liquid-glass"] .ade-glass-rail button:active {
+  transform: scale(0.93);
+}
+
+/* ============================================================================
+ * 4. Project & Thread Sidebar — Floating Frosted Pane (22px)
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-slot="sidebar-container"][data-app-sidebar] {
+  padding: var(--lg-shell-gap) 0 var(--lg-shell-gap) 4px;
+  border-right: none !important;
+}
+
+html[data-ui-style="liquid-glass"] [data-slot="sidebar-inner"][data-sidebar="sidebar"] {
+  border-radius: var(--lg-radius-shell);
+  background-color: var(--lg-surface-standard) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-standard);
+  -webkit-backdrop-filter: var(--lg-blur-standard);
+  box-shadow:
+    var(--lg-specular-top), var(--lg-specular-ring), var(--lg-specular-bottom),
+    var(--lg-shadow-standard);
+}
+
+/* ============================================================================
+ * 5. Navigation & Toolbars: Chat Header, Page Headers, Preview/Diff/Terminal
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] header[data-chat-header],
+html[data-ui-style="liquid-glass"] .ade-glass-bar,
+html[data-ui-style="liquid-glass"] [data-surface-subheader],
+html[data-ui-style="liquid-glass"] [data-diffs-header] {
+  background-color: var(--lg-surface-subtle) !important;
+  border-bottom: 1px solid var(--lg-line) !important;
+  backdrop-filter: var(--lg-blur-standard);
+  -webkit-backdrop-filter: var(--lg-blur-standard);
+  box-shadow: var(--lg-specular-top);
+}
+
+html[data-ui-style="liquid-glass"] [data-preview-url-input] {
+  border-radius: 9999px;
+  background-color: var(--lg-surface-floating) !important;
+  border-color: var(--lg-border-outer) !important;
+  box-shadow: var(--lg-specular-top);
+}
+
+html[data-ui-style="liquid-glass"] [data-preview-mini-player] {
+  border-radius: var(--lg-radius-overlay);
+  background-color: var(--lg-surface-floating) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating);
+}
+
+/* ============================================================================
+ * 6. Floating Chat Composer — Signature Optical Bezel Capsule (24px)
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-chat-composer-main-surface="true"] {
+  border-radius: var(--lg-radius-composer) !important;
+  background-color: var(--lg-surface-floating) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating) !important;
+  transition:
+    background-color var(--lg-transition),
+    border-color var(--lg-transition),
+    box-shadow var(--lg-transition),
+    transform var(--lg-transition);
+}
+
+html[data-ui-style="liquid-glass"][data-optical-glass="svg"]
+  [data-chat-composer-main-surface="true"]:not([data-glass-host]),
+html[data-ui-style="liquid-glass"][data-optical-glass="webgl2"]
+  [data-chat-composer-main-surface="true"]:not([data-glass-host]) {
+  background-color: var(--lg-surface-optical) !important;
+  backdrop-filter: var(--lg-optics, url(#lg-optical-composer) blur(2px) saturate(1.52));
+  -webkit-backdrop-filter: var(--lg-optics, url(#lg-optical-composer) blur(2px) saturate(1.52));
+}
+
+html[data-ui-style="liquid-glass"] [data-chat-composer-main-surface="true"]:focus-within {
+  box-shadow:
+    var(--lg-specular-bezel),
+    inset 0 0 0 1px color-mix(in oklab, var(--primary) 38%, transparent),
+    var(--lg-shadow-floating) !important;
+}
+
+html[data-ui-style="liquid-glass"] [data-chat-composer-surface="true"] {
+  background-color: transparent !important;
+}
+
+/* ============================================================================
+ * 7. Floating Overlays: Modals (22px), Popovers / Menus / Selects / Toasts (18px)
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-slot="dialog-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="alert-dialog-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="command-dialog-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="sheet-popup"] {
+  border-radius: var(--lg-radius-modal);
+  background-color: var(--lg-surface-floating) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating) !important;
+}
+
+@keyframes lg-surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 html[data-ui-style="liquid-glass"] [data-slot="popover-popup"],
 html[data-ui-style="liquid-glass"] [data-slot="menu-popup"],
 html[data-ui-style="liquid-glass"] [data-slot="select-popup"],
-html[data-ui-style="liquid-glass"] [data-slot="dialog-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="combobox-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="autocomplete-popup"],
+html[data-ui-style="liquid-glass"] [data-slot="toast-popup"],
 html[data-ui-style="liquid-glass"] [data-slot="toast"] {
-  background-color: var(--glass-surface-strong);
-  border-color: var(--glass-border);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-highlight), var(--glass-shadow-float);
+  border-radius: var(--lg-radius-overlay);
+  background-color: var(--lg-surface-floating) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating) !important;
+  animation: lg-surface-enter 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Floating chat composer shell */
-html[data-ui-style="liquid-glass"] [data-chat-composer-shell],
-html[data-ui-style="liquid-glass"] [data-slot="composer-surface"] {
-  background-color: var(--glass-surface-strong);
-  border-color: var(--glass-border-strong);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-highlight), var(--glass-shadow);
-  transition:
-    border-color var(--glass-transition),
-    box-shadow var(--glass-transition),
-    background-color var(--glass-transition);
+html[data-ui-style="liquid-glass"]:is([data-optical-glass="svg"], [data-optical-glass="webgl2"])
+  [data-preview-mini-player]:not([data-glass-host]) {
+  backdrop-filter: var(--lg-optics, url(#lg-optical-popover) blur(2.5px) saturate(1.5));
+  -webkit-backdrop-filter: var(--lg-optics, url(#lg-optical-popover) blur(2.5px) saturate(1.5));
 }
 
-/* Adaptive workspace cards: translucent tinted surface with specular top highlight.
-   Avoid per-card backdrop-filter to keep scrolling within the 60Hz 16.67ms frame budget. */
-html[data-ui-style="liquid-glass"] .ade-glass-surface {
-  background-color: var(--glass-surface);
-  border-color: var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow);
+html[data-ui-style="liquid-glass"] [data-slot="tooltip-popup"] {
+  border-radius: var(--lg-radius-control);
+  background-color: var(--lg-surface-floating) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-standard);
+  -webkit-backdrop-filter: var(--lg-blur-standard);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-pill) !important;
+}
+
+/* ============================================================================
+ * 8. Right Panel (Context Insights & Thread Details) + Settings Shell
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-thread-details-panel="inline"] [data-thread-details-card] {
+  background-color: var(--lg-surface-floating) !important;
+  border: 1px solid var(--lg-border-outer);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+}
+
+html[data-ui-style="liquid-glass"] [data-thread-details-card],
+html[data-ui-style="liquid-glass"] [data-thread-details-context-panel] {
+  border-radius: var(--lg-radius-card);
+  background-color: var(--lg-surface-card) !important;
+  border-color: var(--lg-line) !important;
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+}
+
+html[data-ui-style="liquid-glass"] [data-slot="settings-group"].border {
+  border-radius: var(--lg-radius-card);
+  background-color: var(--lg-surface-card);
+  border-color: var(--lg-line);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+}
+
+html[data-ui-style="liquid-glass"] [data-settings-section] {
+  border-radius: var(--lg-radius-control);
+}
+
+html[data-ui-style="liquid-glass"] [data-settings-section][aria-current="page"],
+html[data-ui-style="liquid-glass"] [data-settings-section][data-active="true"] {
+  background-color: var(--lg-surface-pill-active) !important;
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-pill);
+}
+
+/* ============================================================================
+ * 9. Interactive Glass Controls: Switches, Toggle Groups, Segmented Radiogroups
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] [data-slot="toggle-group"],
+html[data-ui-style="liquid-glass"] [role="radiogroup"] {
+  border-radius: 12px;
+  background-color: var(--lg-surface-subtle) !important;
+  border-color: var(--lg-line) !important;
+  box-shadow:
+    var(--lg-specular-top),
+    inset 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+html[data-ui-style="liquid-glass"] [role="radiogroup"] [role="radio"],
+html[data-ui-style="liquid-glass"] [data-slot="toggle"] {
+  border-radius: 8px;
   transition:
-    background-color var(--glass-transition),
-    border-color var(--glass-transition),
-    box-shadow var(--glass-transition);
+    background-color var(--lg-transition),
+    color var(--lg-transition),
+    box-shadow var(--lg-transition),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-ui-style="liquid-glass"] [role="radiogroup"] [role="radio"]:active,
+html[data-ui-style="liquid-glass"] [data-slot="toggle"]:active {
+  transform: scale(0.96);
+}
+
+html[data-ui-style="liquid-glass"] input[type="range"]::-webkit-slider-thumb {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-ui-style="liquid-glass"] input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.14);
+}
+
+html[data-ui-style="liquid-glass"] [role="radiogroup"] [role="radio"][aria-checked="true"],
+html[data-ui-style="liquid-glass"] [data-slot="toggle"][data-pressed],
+html[data-ui-style="liquid-glass"] [data-slot="toggle"][aria-pressed="true"] {
+  background-color: var(--lg-surface-pill-active) !important;
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-pill);
+}
+
+html[data-ui-style="liquid-glass"] [data-slot="switch"] {
+  box-shadow:
+    inset 0 1px 2px rgba(15, 23, 42, 0.14),
+    var(--lg-specular-bottom);
+  transition:
+    background-color var(--lg-transition),
+    box-shadow var(--lg-transition);
+}
+
+html[data-ui-style="liquid-glass"] [data-slot="switch-thumb"] {
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* ============================================================================
+ * 10. Unified 14px Content Cards across ALL Workspace Modules
+ *     (Overview, Spaces, Agent Board, Review Center, Usage — no per-card blur)
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] .ade-glass-surface,
+html[data-ui-style="liquid-glass"] [data-agent-board-page] section.rounded-xl,
+html[data-ui-style="liquid-glass"] [data-agent-board-page] div.rounded-xl.bg-card,
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas section.rounded-xl,
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas div.rounded-xl.border {
+  border-radius: var(--lg-radius-card);
+  background-color: var(--lg-surface-card) !important;
+  border-color: var(--lg-line) !important;
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+  transition:
+    background-color var(--lg-transition),
+    border-color var(--lg-transition),
+    box-shadow var(--lg-transition),
+    transform var(--lg-transition);
 }
 
 html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
-  border-color: var(--glass-border-strong);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-floating);
 }
 
-html[data-ui-style="liquid-glass"] .ade-glass-bar {
-  background-color: var(--glass-surface);
-  border-color: var(--glass-border);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-highlight);
+/* ============================================================================
+ * 10b. Usage Page Dedicated Floating Optical Toolbar, Chart Tooltip & Solid Data Cards
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] :is(.ade-page-header, [data-workspace-toolbar]) {
+  margin: 10px 14px 2px;
+  border-radius: var(--lg-radius-overlay);
+  border: 1px solid var(--lg-border-outer) !important;
+  background-color: var(--lg-surface-optical) !important;
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
 }
 
-/* Subtle ambient canvas depth behind floating workspace chrome (never on code/diff/terminal). */
-html[data-ui-style="liquid-glass"] .ade-workspace-canvas {
-  background-image: radial-gradient(
-    ellipse 80% 55% at 50% -10%,
-    color-mix(in oklab, var(--primary) 7%, transparent),
-    transparent 70%
-  );
+html[data-ui-style="liquid-glass"] [data-usage-chart-tooltip="true"] {
+  border-radius: 15px !important;
+  background-color: var(--lg-surface-floating) !important;
+  border: 1px solid var(--lg-border-outer) !important;
+  backdrop-filter: var(--lg-blur-floating);
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating) !important;
 }
 
-/* Optional decoupled iMessage-style user bubble theme */
+/* Keep Usage KPI cards, trend chart, donut & breakdown tables strictly crisp solid surfaces */
+html[data-ui-style="liquid-glass"] [data-usage-page="true"] section.rounded-xl,
+html[data-ui-style="liquid-glass"] [data-usage-page="true"] div.rounded-xl.border {
+  border-radius: 16px;
+  background-color: var(--lg-solid-data) !important;
+  border: 1px solid var(--lg-line) !important;
+  box-shadow: 0 2px 8px rgba(23, 44, 70, 0.06);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.dark[data-ui-style="liquid-glass"] [data-usage-page="true"] section.rounded-xl,
+html.dark[data-ui-style="liquid-glass"] [data-usage-page="true"] div.rounded-xl.border {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* ============================================================================
+ * 11. Crisp Solid Content Layer: Code, Diffs, Terminals & Charts
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"] pre,
+html[data-ui-style="liquid-glass"] .xterm,
+html[data-ui-style="liquid-glass"] .recharts-wrapper {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ============================================================================
+ * 12. Optional Decoupled iMessage-style User Bubble Theme
+ * ============================================================================ */
 html[data-chat-bubble-theme="imessage"] [data-message-role="user"] [data-message-bubble] {
   border-radius: 1.125rem 1.125rem 0.375rem 1.125rem;
   background-color: color-mix(in oklab, var(--primary) 90%, transparent);
@@ -151,14 +607,29 @@ html[data-chat-bubble-theme="imessage"] [data-message-role="user"] [data-message
   border-color: transparent;
 }
 
-/* Primary left icon rail offset: keep fixed left sidebar strictly beside the 44px fixed rail
-   across expand/collapse/resize states, and keep custom page headers clear of macOS traffic lights
-   and the floating sidebar toggle when the sidebar is collapsed. */
+/* ============================================================================
+ * 13. Primary Left Icon Rail Offset & Traffic Lights Clearance
+ * ============================================================================ */
 @media (min-width: 768px) {
   [data-slot="sidebar-wrapper"]:has([data-workspace-nav-rail])
     [data-slot="sidebar"][data-state="expanded"]
     > [data-slot="sidebar-container"][data-app-sidebar] {
     left: 2.75rem !important;
+  }
+
+  html[data-ui-style="liquid-glass"] [data-slot="sidebar-wrapper"]:has([data-workspace-nav-rail]) {
+    --lg-rail-width: 3.35rem;
+  }
+
+  html[data-ui-style="liquid-glass"] .ade-rail-spacer {
+    width: var(--lg-rail-width);
+  }
+
+  html[data-ui-style="liquid-glass"]
+    [data-slot="sidebar-wrapper"]:has([data-workspace-nav-rail])
+    [data-slot="sidebar"][data-state="expanded"]
+    > [data-slot="sidebar-container"][data-app-sidebar] {
+    left: var(--lg-rail-width) !important;
   }
 
   [data-slot="sidebar-wrapper"]:has([data-workspace-nav-rail])
@@ -176,5 +647,204 @@ html[data-chat-bubble-theme="imessage"] [data-message-role="user"] [data-message
           2.75rem + 1rem
       )
     );
+  }
+}
+
+html[data-ui-style="liquid-glass"]
+  :is(
+    [data-board-inspector],
+    [data-settings-navigation],
+    [data-right-panel-tabbar],
+    [data-terminal-actions],
+    [data-board-dialog]
+  ) {
+  background-color: var(--lg-surface-floating) !important;
+  border-color: var(--lg-line);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+}
+
+html[data-ui-style="liquid-glass"] :is([data-board-dialog], [data-board-inspector]) {
+  border-radius: var(--lg-radius-overlay);
+  background-color: var(--lg-paper-translucent) !important;
+}
+
+html[data-ui-style="liquid-glass"] [data-board-inspector] {
+  margin: var(--lg-shell-gap);
+  width: auto;
+  border: 1px solid var(--lg-line);
+}
+
+@media (min-width: 64rem) {
+  html[data-ui-style="liquid-glass"] [data-board-inspector] {
+    width: min(36%, 32.5rem);
+    min-width: min(22rem, 45%);
+  }
+}
+
+html[data-ui-style="liquid-glass"] [data-app-modal]:has([data-settings-navigation]) {
+  background-color: var(--lg-paper-translucent) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-ui-style="liquid-glass"]
+  :is(
+    [data-workspace-toolbar],
+    [data-workspace-filters],
+    [data-spaces-navigation],
+    .ade-glass-bar,
+    [data-chat-header],
+    [data-surface-subheader],
+    [data-right-panel-tabbar],
+    [data-terminal-actions],
+    [data-board-dialog],
+    [data-settings-navigation],
+    [data-thread-details-card],
+    [data-slot="sidebar-inner"][data-sidebar="sidebar"]
+  ):not([data-glass-host]) {
+  backdrop-filter: var(--lg-optics, var(--lg-blur-standard));
+  -webkit-backdrop-filter: var(--lg-optics, var(--lg-blur-standard));
+}
+
+html[data-ui-style="liquid-glass"]
+  :is(.ade-page-header, [data-workspace-toolbar])[data-glass-ready] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas .ade-glass-surface.border-dashed {
+  border-style: solid;
+  border-color: var(--lg-border-outer) !important;
+  background-color: var(--lg-surface-standard) !important;
+  box-shadow: var(--lg-specular-top), var(--lg-specular-bottom), var(--lg-shadow-standard);
+}
+
+@media (max-width: 767px) {
+  html[data-ui-style="liquid-glass"] :is(.ade-page-header, [data-workspace-toolbar]) {
+    margin: 6px 6px 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui-style="liquid-glass"] .ade-rail-active-pill {
+    transition: none;
+  }
+}
+
+html[data-ui-style="liquid-glass"] :is([data-workspace-filters], [data-spaces-navigation]) {
+  border: 1px solid var(--lg-border-outer);
+  border-radius: var(--lg-radius-overlay);
+  background-color: var(--lg-surface-standard);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+}
+
+html[data-ui-style="liquid-glass"] [data-workspace-filters] {
+  padding: 0.5rem 0.625rem;
+}
+
+html[data-ui-style="liquid-glass"] [data-spaces-navigation] {
+  margin: 0.75rem 0 0.75rem 0.875rem;
+}
+
+html[data-ui-style="liquid-glass"] [data-spaces-navigation] [aria-current] {
+  background-color: var(--lg-surface-pill-active);
+  box-shadow: var(--lg-specular-top), var(--lg-shadow-pill);
+}
+
+@media (max-width: 767px) {
+  html[data-ui-style="liquid-glass"] [data-spaces-navigation] {
+    margin: 0.5rem;
+    width: auto;
+    max-height: 32dvh;
+  }
+}
+
+html[data-ui-style="liquid-glass"]
+  [data-slot="sidebar-inset"]
+  .bg-background:has(> [data-workspace-toolbar]) {
+  background-color: var(--lg-surface-standard);
+}
+
+/* The rail sits on a layered canvas whose sampled background can retain the previous tone. */
+html[data-ui-style="liquid-glass"] .ade-glass-rail {
+  --glass-tint: #f5f9ff;
+}
+
+html.dark[data-ui-style="liquid-glass"] .ade-glass-rail {
+  --glass-tint: #212937;
+}
+
+/* A popup may paint before its portal has settled. Start protected and only
+   expose the backdrop after the overlay has been measured in its final lane. */
+html[data-ui-style="liquid-glass"]
+  :is(
+    [data-slot="popover-popup"],
+    [data-slot="menu-popup"],
+    [data-slot="select-popup"],
+    [data-slot="combobox-popup"],
+    [data-slot="autocomplete-popup"],
+    [data-slot="tooltip-popup"],
+    [data-slot="toast-popup"],
+    [data-slot="toast"],
+    [data-slot="toast-viewport"] > [data-position],
+    [data-usage-chart-tooltip="true"],
+    [data-slot="dialog-popup"]:not([data-app-modal]),
+    [data-slot="command-dialog-popup"],
+    [data-slot="sheet-popup"],
+    [data-slot="alert-dialog-popup"],
+    [data-board-dialog]
+  ) {
+  background-color: var(--popover) !important;
+  background-color: rgb(from var(--popover) r g b / 1) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"]) [data-glass-quiet] {
+    background-color: color-mix(in srgb, var(--popover) 80%, transparent) !important;
+    -webkit-backdrop-filter: var(--lg-optics, var(--lg-blur-standard)) !important;
+    backdrop-filter: var(--lg-optics, var(--lg-blur-standard)) !important;
+  }
+}
+
+/* Native traffic lights stay fixed in screen points while the web UI zooms. */
+@media (min-width: 768px) {
+  html[data-ui-style="liquid-glass"] [data-macos-window-controls] {
+    --lg-titlebar-clearance: max(
+      var(--workspace-topbar-height),
+      calc(var(--desktop-window-controls-inset, 90px) / 2)
+    );
+  }
+
+  html[data-ui-style="liquid-glass"] [data-macos-window-controls] .ade-glass-rail {
+    top: var(--lg-titlebar-clearance);
+    height: calc(100dvh - var(--lg-titlebar-clearance) - var(--lg-shell-gap));
+  }
+
+  html[data-ui-style="liquid-glass"] [data-macos-window-controls] [data-rail-titlebar] {
+    height: var(--lg-shell-gap);
+  }
+
+  html[data-ui-style="liquid-glass"]
+    [data-macos-window-controls]
+    [data-slot="sidebar-container"][data-app-sidebar] {
+    padding-top: var(--lg-titlebar-clearance);
+  }
+
+  html[data-ui-style="liquid-glass"] [data-macos-window-controls] [data-sidebar-titlebar] {
+    margin-top: calc(-1px - var(--lg-titlebar-clearance));
+    margin-bottom: calc(
+      var(--lg-titlebar-clearance) - var(--workspace-topbar-height) + var(--lg-shell-gap)
+    );
+  }
+
+  html[data-ui-style="liquid-glass"]
+    [data-macos-window-controls]
+    [data-sidebar-titlebar]
+    .sidebar-stage-backdrop {
+    left: max(0px, calc(var(--workspace-controls-left) - var(--lg-rail-width, 0px) - 4px));
+    border-start-start-radius: var(--lg-radius-control);
   }
 }

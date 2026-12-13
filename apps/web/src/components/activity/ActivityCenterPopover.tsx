@@ -38,6 +38,10 @@ import {
   useDismissedDecisionKeys,
 } from "../../workspace/decisionQueue";
 import {
+  T3GlassLens,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
+import {
   type ActivityCategory,
   type ActivityItem,
   collectActivityItems,
@@ -57,6 +61,7 @@ export function ActivityCenterButton({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<ActivityCategory | "all">("all");
+  const webglGlassActive = useWebGL2GlassActive();
   const dismissedKeys = useDismissedDecisionKeys();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
@@ -196,11 +201,17 @@ export function ActivityCenterButton({
                 }}
               >
                 <PanelsTopLeftIcon aria-hidden="true" className="size-3" />
-                {gt`Task board`}
+                {gt`Task orchestration`}
               </Button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-1 border-b border-border/50 pb-2 text-3xs">
+          <div
+            role="radiogroup"
+            aria-label={gt`Activity filter`}
+            data-glass-host={webglGlassActive ? "" : undefined}
+            className="relative isolate flex flex-wrap gap-1 border-b border-border/50 pb-2 text-3xs"
+          >
+            <T3GlassLens value={filter} />
             {(
               [
                 { id: "all", label: gt`All`, count: items.length },
@@ -213,16 +224,27 @@ export function ActivityCenterButton({
               <button
                 key={tab.id}
                 type="button"
+                role="radio"
+                aria-checked={filter === tab.id}
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors",
+                  "relative inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors",
                   filter === tab.id
-                    ? "bg-primary/12 text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    ? "text-primary"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span>{tab.label}</span>
-                {tab.count > 0 ? <span className="tabular-nums">{tab.count}</span> : null}
+                {filter === tab.id ? (
+                  <span
+                    data-glass-highlight=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-md bg-primary/12 [[data-glass-moving]_&]:opacity-0"
+                  />
+                ) : null}
+                <span className="relative z-20 inline-flex items-center gap-1">
+                  <span>{tab.label}</span>
+                  {tab.count > 0 ? <span className="tabular-nums">{tab.count}</span> : null}
+                </span>
               </button>
             ))}
           </div>

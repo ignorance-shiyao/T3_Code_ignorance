@@ -9,6 +9,8 @@ import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
+import { useRightPanelStore } from "~/rightPanelStore";
+import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -17,6 +19,7 @@ import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/compo
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
@@ -817,4 +820,147 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+});
+
+it("keeps chat and navigation aligned across layout and material changes", async () => {
+  await import("~/index.css");
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height),
+  };
+  await page.viewport(1700, 960);
+  const thread = threadWithHistory("alignment", 3);
+  const style = readUiStylePreferences();
+  const visibility = useRightPanelStore.getState().threadPanelVisibilityByThreadKey;
+  using _restore = {
+    [Symbol.dispose]() {
+      updateUiStylePreferences(style);
+      useRightPanelStore.setState({ threadPanelVisibilityByThreadKey: visibility });
+    },
+  };
+  updateUiStylePreferences({ uiStyle: "liquid-glass" });
+  useRightPanelStore
+    .getState()
+    .setThreadPanelOpen(scopeThreadRef(ENVIRONMENT_ID, thread.id), "inline", true);
+  using _environment = installFakeEnvironment([thread], {
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        usageLimits: {
+          checkedAt: CODEX_PROVIDER.checkedAt,
+          windows: [
+            {
+              id: "five_hour",
+              kind: "session",
+              label: "Session",
+              usedPercent: 54,
+              windowDurationMins: 300,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const answer = page.getByText(`Answer 2 for ${thread.id}.`);
+  await expect.element(answer).toBeVisible();
+  const checkColumn = (inline: boolean) => {
+    const canvas = document.querySelector("[data-chat-canvas]")!.getBoundingClientRect();
+    const details = document.querySelector('[data-thread-details-panel="inline"]');
+    expect(Boolean(details)).toBe(inline);
+    const end = details?.getBoundingClientRect().left ?? canvas.right;
+    const composer = document.querySelector("[data-chat-composer-stack]")!.getBoundingClientRect();
+    const message = answer.element().closest(".chat-content-lane")!.getBoundingClientRect();
+    expect(Math.abs(message.left - composer.left)).toBeLessThan(1);
+    expect(Math.abs(message.right - composer.right)).toBeLessThan(1);
+    expect(Math.abs(message.left - canvas.left - (end - message.right))).toBeLessThan(1);
+  };
+  await vi.waitFor(() => checkColumn(true));
+  await userEvent.click(page.getByRole("button", { name: "Activity center", exact: true }));
+  const popup = document.querySelector<HTMLElement>('[data-slot="popover-popup"]')!;
+  await expect.element(page.getByRole("radiogroup", { name: "Activity filter" })).toBeVisible();
+  await Promise.all(popup.getAnimations().map((animation) => animation.finished));
+  const context = document.createElement("canvas").getContext("2d")!;
+  context.fillStyle = getComputedStyle(popup).backgroundColor;
+  context.fillRect(0, 0, 1, 1);
+  expect(context.getImageData(0, 0, 1, 1).data[3]).toBe(255);
+  expect(getComputedStyle(popup).backdropFilter).toBe("none");
+  await userEvent.keyboard("{Escape}");
+  act(() =>
+    useRightPanelStore
+      .getState()
+      .setThreadPanelOpen(scopeThreadRef(ENVIRONMENT_ID, thread.id), "inline", false),
+  );
+  await vi.waitFor(() => checkColumn(false));
+  act(() => updateUiStylePreferences({ uiStyle: "flat" }));
+  await page.viewport(820, 900);
+  await vi.waitFor(() => checkColumn(false));
+
+  await page.viewport(1500, 900);
+  act(() => updateUiStylePreferences({ uiStyle: "liquid-glass", reducedMotion: true }));
+  const rail = document.querySelector("[data-workspace-nav-rail]")!;
+  const shell = rail.closest<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
+  const control = shell.querySelector("[data-sidebar-control]")!;
+  const originalLeft = shell.style.getPropertyValue("--workspace-controls-left");
+  shell.style.setProperty("--workspace-controls-left", "90px");
+  shell.setAttribute("data-macos-window-controls", "");
+  const safeBottom = control.getBoundingClientRect().bottom;
+  expect(rail.getBoundingClientRect().top).toBeGreaterThanOrEqual(safeBottom);
+  await vi.waitFor(() => {
+    const sidebar = shell.querySelector('[data-app-sidebar] [data-slot="sidebar-inner"]')!;
+    expect(sidebar.getBoundingClientRect().top).toBeGreaterThanOrEqual(safeBottom);
+    const stage = sidebar.querySelector(".sidebar-stage-backdrop");
+    if (stage) expect(stage.getBoundingClientRect().left).toBeGreaterThanOrEqual(90);
+  });
+  shell.style.setProperty("--workspace-controls-left", originalLeft);
+  shell.removeAttribute("data-macos-window-controls");
+  expect(rail.getBoundingClientRect().top).toBeLessThan(safeBottom);
+  expect(rail.querySelector('.ade-rail-pages [aria-label="Usage"]')).toBeNull();
+  const usage = page.getByRole("button", { name: "Open usage details", exact: true });
+  await expect.element(usage).toBeVisible();
+  await expect.element(usage).toHaveTextContent("46%");
+  await userEvent.click(usage);
+  await vi.waitFor(() => expect(document.querySelector("[data-usage-page]")).not.toBeNull());
+  expect(usage.element().getAttribute("aria-current")).toBe("page");
+  expect(document.querySelector('[data-slot="popover-popup"]')).toBeNull();
+  await userEvent.click(rail.querySelector<HTMLButtonElement>('button[aria-label="Overview"]')!);
+  await expect.element(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  const checkRail = () => {
+    const pill = rail.querySelector("[data-rail-active-pill]")!.getBoundingClientRect();
+    const icon = rail.querySelector('button[aria-current="page"] svg')!.getBoundingClientRect();
+    expect(Math.abs(icon.left + icon.width / 2 - pill.left - pill.width / 2)).toBeLessThan(0.5);
+    expect(Math.abs(icon.top + icon.height / 2 - pill.top - pill.height / 2)).toBeLessThan(0.5);
+  };
+  await vi.waitFor(checkRail);
+
+  await userEvent.click(rail.querySelector<HTMLButtonElement>('button[aria-label="Spaces"]')!);
+  await vi.waitFor(() => {
+    expect(rail.querySelector('[aria-current="page"]')?.getAttribute("aria-label")).toBe("Spaces");
+    checkRail();
+  });
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
+  try {
+    root.classList.add("dark");
+    if (rail.hasAttribute("data-glass-host")) {
+      await vi.waitFor(() => expect(rail.getAttribute("data-glass-tone")).toBe("dark"));
+    }
+    act(() => updateUiStylePreferences({ reducedTransparency: true }));
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-glass-host], #lg-dynamic-optical-defs")).toBeNull(),
+    );
+    checkRail();
+    act(() => updateUiStylePreferences({ uiStyle: "flat" }));
+    await vi.waitFor(() => expect(rail.querySelector("[data-rail-active-pill]")).toBeNull());
+  } finally {
+    root.classList.toggle("dark", wasDark);
+  }
 });

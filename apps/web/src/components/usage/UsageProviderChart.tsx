@@ -250,6 +250,7 @@ function UsageChartTooltip({
   return (
     <div
       ref={tooltipRef}
+      data-usage-chart-tooltip="true"
       className="surface-glass pointer-events-none absolute z-10 min-w-36 max-w-full rounded-xl border border-border/50 px-2.5 py-2 text-xs shadow-lg"
       style={{
         left: "var(--usage-tooltip-left, 0px)",

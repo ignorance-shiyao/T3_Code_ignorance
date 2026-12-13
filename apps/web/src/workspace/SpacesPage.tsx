@@ -22,6 +22,7 @@ import { useProjects } from "../state/entities";
 import { environmentThreadShells } from "../state/threads";
 import { useBoardTasksSnapshot } from "./decisionQueue";
 import { resolveEffectiveHarness, updateProjectHarness, useHarnessStore } from "./harnessStore";
+import { T3GlassToolbarLayer, useWebGL2GlassActive } from "./liquid-glass-ui/T3LiquidGlassAdapter";
 import {
   addSpaceDecision,
   removeSpaceDecision,
@@ -32,6 +33,7 @@ import {
 export function SpacesPage() {
   const gt = useGT();
   const navigate = useNavigate();
+  const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
@@ -123,8 +125,12 @@ export function SpacesPage() {
 
   return (
     <div className="ade-workspace-canvas flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="ade-page-header ade-glass-bar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
-        <div className="flex items-center gap-3">
+      <header
+        data-glass-host={webglGlassActive ? "" : undefined}
+        className="ade-page-header ade-glass-bar relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4"
+      >
+        <T3GlassToolbarLayer />
+        <div className="relative z-10 flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <FolderKanbanIcon className="size-4" />
           </div>
@@ -139,14 +145,17 @@ export function SpacesPage() {
           <Link to="/agent-board">
             <Button type="button" size="xs" variant="outline">
               <PanelsTopLeftIcon className="size-3.5" />
-              <span>{gt`Task board`}</span>
+              <span>{gt`Task orchestration`}</span>
             </Button>
           </Link>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="flex w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:w-72 md:border-r md:border-b-0">
+        <aside
+          data-spaces-navigation=""
+          className="flex w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:w-72 md:border-r md:border-b-0"
+        >
           <div className="p-3">
             <Input
               size="sm"
@@ -178,6 +187,7 @@ export function SpacesPage() {
                   return (
                     <button
                       key={key}
+                      aria-current={isSelected ? "true" : undefined}
                       type="button"
                       onClick={() => {
                         setSelectedSpaceKey(key);

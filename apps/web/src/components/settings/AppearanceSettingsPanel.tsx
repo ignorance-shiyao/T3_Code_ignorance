@@ -23,6 +23,11 @@ import {
 import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { CUSTOM_FRONTEND_META } from "../../workspace/buildMeta";
 import { setExtensionEnabled, useExtensionFlags } from "../../workspace/extensionRegistry";
+import { OpticalRefractionBench } from "../../workspace/OpticalRefractionBench";
+import {
+  T3GlassLens,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 import { useUiStyle } from "../../workspace/uiStyleStore";
 import { exportWorkspaceConfigJson } from "../../workspace/workspaceBackup";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -123,6 +128,7 @@ export function AppearanceSettingsPanel() {
     setReducedMotion,
     setChatBubbleTheme,
   } = useUiStyle();
+  const webglGlassActive = useWebGL2GlassActive();
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -207,8 +213,14 @@ export function AppearanceSettingsPanel() {
             <div
               role="radiogroup"
               aria-label={gt`UI style`}
-              className="inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+              data-glass-host={webglGlassActive ? "" : undefined}
+              className={
+                webglGlassActive
+                  ? "relative isolate inline-flex items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
+                  : "relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+              }
             >
+              <T3GlassLens value={uiStyle} />
               <button
                 type="button"
                 role="radio"
@@ -216,11 +228,18 @@ export function AppearanceSettingsPanel() {
                 onClick={() => setUiStyle("flat")}
                 className={
                   uiStyle === "flat"
-                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
-                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    ? "relative rounded-full px-3 py-1 text-xs font-semibold text-foreground transition-colors"
+                    : "relative rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 }
               >
-                {gt`T3 Flat`}
+                {uiStyle === "flat" ? (
+                  <span
+                    data-glass-highlight=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-background shadow-xs dark:bg-card [[data-glass-moving]_&]:opacity-0"
+                  />
+                ) : null}
+                <span className="relative z-20">{gt`T3 Flat`}</span>
               </button>
               <button
                 type="button"
@@ -229,29 +248,39 @@ export function AppearanceSettingsPanel() {
                 onClick={() => setUiStyle("liquid-glass")}
                 className={
                   uiStyle === "liquid-glass"
-                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
-                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    ? "relative rounded-full px-3 py-1 text-xs font-semibold text-foreground transition-colors"
+                    : "relative rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 }
               >
-                {gt`Liquid Glass`}
+                {uiStyle === "liquid-glass" ? (
+                  <span
+                    data-glass-highlight=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-background shadow-xs dark:bg-card [[data-glass-moving]_&]:opacity-0"
+                  />
+                ) : null}
+                <span className="relative z-20">{gt`Liquid Glass`}</span>
               </button>
             </div>
           }
         />
 
         {uiStyle === "liquid-glass" ? (
-          <SettingsRow
-            id="setting-reduced-transparency"
-            title={gt`Reduce transparency`}
-            description={gt`Replace translucent glass surfaces with solid high-contrast surfaces to improve legibility and reduce GPU work.`}
-            control={
-              <Switch
-                aria-label={gt`Reduce transparency`}
-                checked={reducedTransparency}
-                onCheckedChange={setReducedTransparency}
-              />
-            }
-          />
+          <>
+            <SettingsRow
+              id="setting-reduced-transparency"
+              title={gt`Reduce transparency`}
+              description={gt`Replace translucent glass surfaces with solid high-contrast surfaces to improve legibility and reduce GPU work.`}
+              control={
+                <Switch
+                  aria-label={gt`Reduce transparency`}
+                  checked={reducedTransparency}
+                  onCheckedChange={setReducedTransparency}
+                />
+              }
+            />
+            <OpticalRefractionBench />
+          </>
         ) : null}
 
         <SettingsRow
@@ -275,8 +304,10 @@ export function AppearanceSettingsPanel() {
             <div
               role="radiogroup"
               aria-label={gt`Conversation bubble style`}
-              className="inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+              data-glass-host={webglGlassActive ? "" : undefined}
+              className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
             >
+              <T3GlassLens value={chatBubbleTheme} />
               <button
                 type="button"
                 role="radio"
@@ -284,11 +315,18 @@ export function AppearanceSettingsPanel() {
                 onClick={() => setChatBubbleTheme("default")}
                 className={
                   chatBubbleTheme === "default"
-                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
-                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    ? "relative rounded-md px-2.5 py-1 text-xs font-medium text-foreground transition-colors"
+                    : "relative rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 }
               >
-                {gt`Default`}
+                {chatBubbleTheme === "default" ? (
+                  <span
+                    data-glass-highlight=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-xs [[data-glass-moving]_&]:opacity-0"
+                  />
+                ) : null}
+                <span className="relative z-20">{gt`Default`}</span>
               </button>
               <button
                 type="button"
@@ -297,11 +335,18 @@ export function AppearanceSettingsPanel() {
                 onClick={() => setChatBubbleTheme("imessage")}
                 className={
                   chatBubbleTheme === "imessage"
-                    ? "rounded-md bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors"
-                    : "rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    ? "relative rounded-md px-2.5 py-1 text-xs font-medium text-foreground transition-colors"
+                    : "relative rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 }
               >
-                {gt`iMessage`}
+                {chatBubbleTheme === "imessage" ? (
+                  <span
+                    data-glass-highlight=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-xs [[data-glass-moving]_&]:opacity-0"
+                  />
+                ) : null}
+                <span className="relative z-20">{gt`iMessage`}</span>
               </button>
             </div>
           }

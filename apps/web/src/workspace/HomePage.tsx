@@ -61,9 +61,35 @@ import {
   useDismissedDecisionKeys,
   useSnoozedDecisions,
 } from "./decisionQueue";
+import {
+  T3GlassButton,
+  T3GlassLens,
+  T3GlassToolbarLayer,
+  useWebGL2GlassActive,
+} from "./liquid-glass-ui/T3LiquidGlassAdapter";
 import { useUiStyle } from "./uiStyleStore";
 
 const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+const OVERVIEW_PREFS_KEY = "t3code:overview-prefs:v1";
+
+interface OverviewPrefs {
+  readonly showRunning: boolean;
+  readonly showSpaces: boolean;
+}
+
+function readOverviewPrefs(): OverviewPrefs {
+  try {
+    const raw = localStorage.getItem(OVERVIEW_PREFS_KEY);
+    if (!raw) return { showRunning: true, showSpaces: true };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      showRunning: parsed.showRunning !== false,
+      showSpaces: parsed.showSpaces !== false,
+    };
+  } catch {
+    return { showRunning: true, showSpaces: true };
+  }
+}
 
 interface ActionReceipt {
   readonly id: string;
@@ -369,6 +395,7 @@ export function HomePage() {
   const gt = useGT();
   const navigate = useNavigate();
   const { uiStyle, setUiStyle } = useUiStyle();
+  const webglGlassActive = useWebGL2GlassActive();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
@@ -382,6 +409,19 @@ export function HomePage() {
   const [receipts, setReceipts] = useState<readonly ActionReceipt[]>([]);
   const [kindFilter, setKindFilter] = useState<DecisionKind | "all">("all");
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [overviewPrefs, setOverviewPrefs] = useState<OverviewPrefs>(() => readOverviewPrefs());
+
+  const toggleOverviewSection = (key: keyof OverviewPrefs) => {
+    setOverviewPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(OVERVIEW_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors.
+      }
+      return next;
+    });
+  };
 
   const projectMap = new Map(projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const));
 
@@ -453,8 +493,12 @@ export function HomePage() {
 
   return (
     <div className="ade-workspace-canvas flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="ade-page-header ade-glass-bar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
-        <div className="flex items-center gap-3">
+      <header
+        data-glass-host={webglGlassActive ? "" : undefined}
+        className="ade-page-header ade-glass-bar relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4"
+      >
+        <T3GlassToolbarLayer />
+        <div className="relative z-10 flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <HomeIcon className="size-4" />
           </div>
@@ -472,12 +516,26 @@ export function HomePage() {
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant={overviewPrefs.showRunning ? "secondary" : "ghost"}
+            onClick={() => toggleOverviewSection("showRunning")}
+          >
+            {gt`Running`}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant={overviewPrefs.showSpaces ? "secondary" : "ghost"}
+            onClick={() => toggleOverviewSection("showSpaces")}
+          >
+            {gt`Spaces`}
+          </Button>
+          <T3GlassButton
             onClick={() => setUiStyle(uiStyle === "liquid-glass" ? "flat" : "liquid-glass")}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-3.5 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:bg-accent"
           >
             <LayersIcon className="size-3.5" />
             <span>{uiStyle === "liquid-glass" ? gt`Liquid Glass` : gt`T3 Flat`}</span>
-          </Button>
+          </T3GlassButton>
         </div>
       </header>
 
@@ -547,8 +605,17 @@ export function HomePage() {
             </div>
 
             {queue.items.length > 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1 text-2xs">
+              <div
+                data-workspace-filters=""
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <div
+                  role="radiogroup"
+                  aria-label={gt`Needs You filter`}
+                  data-glass-host={webglGlassActive ? "" : undefined}
+                  className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
+                >
+                  <T3GlassLens value={kindFilter} />
                   {(
                     [
                       { id: "all", label: gt`All`, count: queue.items.length },
@@ -564,15 +631,26 @@ export function HomePage() {
                       <button
                         key={tab.id}
                         type="button"
+                        role="radio"
+                        aria-checked={kindFilter === tab.id}
                         onClick={() => setKindFilter(tab.id)}
                         className={
                           kindFilter === tab.id
-                            ? "inline-flex items-center gap-1 rounded-md bg-primary/12 px-2 py-1 font-medium text-primary"
-                            : "inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary"
+                            : "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
                         }
                       >
-                        <span>{tab.label}</span>
-                        <span className="tabular-nums opacity-75">{tab.count}</span>
+                        {kindFilter === tab.id ? (
+                          <span
+                            data-glass-highlight=""
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 rounded-md bg-primary/12 [[data-glass-moving]_&]:opacity-0"
+                          />
+                        ) : null}
+                        <span className="relative z-20 inline-flex items-center gap-1">
+                          <span>{tab.label}</span>
+                          <span className="tabular-nums opacity-75">{tab.count}</span>
+                        </span>
                       </button>
                     ))}
                 </div>
@@ -700,52 +778,54 @@ export function HomePage() {
             )}
           </section>
 
-          <section aria-labelledby="home-running-heading" className="space-y-3">
-            <div className="flex items-center gap-2">
-              <LoaderCircleIcon
-                className={
-                  runningThreads.length > 0
-                    ? "size-4 animate-spin text-primary"
-                    : "size-4 text-muted-foreground"
-                }
-              />
-              <h2 id="home-running-heading" className="text-sm font-semibold text-foreground">
-                {gt`Running now`}
-              </h2>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
-                {runningThreads.length}
-              </span>
-            </div>
-
-            {runningThreads.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {gt`No agents are actively running right now.`}
-              </p>
-            ) : (
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {runningThreads.map((thread) => (
-                  <button
-                    key={`${thread.environmentId}:${thread.id}`}
-                    type="button"
-                    onClick={() => openThread(thread.environmentId, thread.id)}
-                    className="ade-glass-surface flex items-center justify-between gap-2 rounded-xl border border-border/75 bg-card px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-medium text-foreground">
-                        {thread.title}
-                      </div>
-                      <div className="truncate text-2xs text-muted-foreground">
-                        {projectMap.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
-                      </div>
-                    </div>
-                    <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  </button>
-                ))}
+          {overviewPrefs.showRunning ? (
+            <section aria-labelledby="home-running-heading" className="space-y-3">
+              <div className="flex items-center gap-2">
+                <LoaderCircleIcon
+                  className={
+                    runningThreads.length > 0
+                      ? "size-4 animate-spin text-primary"
+                      : "size-4 text-muted-foreground"
+                  }
+                />
+                <h2 id="home-running-heading" className="text-sm font-semibold text-foreground">
+                  {gt`Running now`}
+                </h2>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+                  {runningThreads.length}
+                </span>
               </div>
-            )}
-          </section>
 
-          {activeProjects.length > 0 ? (
+              {runningThreads.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  {gt`No agents are actively running right now.`}
+                </p>
+              ) : (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {runningThreads.map((thread) => (
+                    <button
+                      key={`${thread.environmentId}:${thread.id}`}
+                      type="button"
+                      onClick={() => openThread(thread.environmentId, thread.id)}
+                      className="ade-glass-surface flex items-center justify-between gap-2 rounded-xl border border-border/75 bg-card px-3.5 py-2.5 text-left transition-colors hover:bg-accent/50"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-foreground">
+                          {thread.title}
+                        </div>
+                        <div className="truncate text-2xs text-muted-foreground">
+                          {projectMap.get(`${thread.environmentId}:${thread.projectId}`) ?? ""}
+                        </div>
+                      </div>
+                      <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {overviewPrefs.showSpaces && activeProjects.length > 0 ? (
             <section aria-labelledby="home-spaces-heading" className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 id="home-spaces-heading" className="text-sm font-semibold text-foreground">

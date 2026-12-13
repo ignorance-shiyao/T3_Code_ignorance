@@ -20,6 +20,11 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { useProjects } from "../state/entities";
 import { environmentThreadShells } from "../state/threads";
 import {
+  T3GlassLens,
+  T3GlassToolbarLayer,
+  useWebGL2GlassActive,
+} from "./liquid-glass-ui/T3LiquidGlassAdapter";
+import {
   addReviewItem,
   buildStructuredFeedbackPrompt,
   mergeComposerFeedbackDraft,
@@ -33,6 +38,7 @@ import {
 export function ReviewCenterPage() {
   const gt = useGT();
   const navigate = useNavigate();
+  const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
@@ -136,8 +142,12 @@ export function ReviewCenterPage() {
 
   return (
     <div className="ade-workspace-canvas flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="ade-page-header ade-glass-bar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
-        <div className="flex items-center gap-3">
+      <header
+        data-glass-host={webglGlassActive ? "" : undefined}
+        className="ade-page-header ade-glass-bar relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4"
+      >
+        <T3GlassToolbarLayer />
+        <div className="relative z-10 flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <ClipboardCheckIcon className="size-4" />
           </div>
@@ -327,8 +337,17 @@ export function ReviewCenterPage() {
             </div>
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1 text-2xs">
+          <div
+            data-workspace-filters=""
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <div
+              role="radiogroup"
+              aria-label={gt`Review category`}
+              data-glass-host={webglGlassActive ? "" : undefined}
+              className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
+            >
+              <T3GlassLens value={kindFilter} />
               {(
                 [
                   { id: "all", label: gt`All` },
@@ -340,14 +359,23 @@ export function ReviewCenterPage() {
                 <button
                   key={tab.id}
                   type="button"
+                  role="radio"
+                  aria-checked={kindFilter === tab.id}
                   onClick={() => setKindFilter(tab.id)}
                   className={
                     kindFilter === tab.id
-                      ? "rounded-md bg-primary/12 px-2 py-1 font-medium text-primary"
-                      : "rounded-md px-2 py-1 font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                      ? "relative rounded-md px-2 py-1 font-medium text-primary"
+                      : "relative rounded-md px-2 py-1 font-medium text-muted-foreground hover:text-foreground"
                   }
                 >
-                  {tab.label}
+                  {kindFilter === tab.id ? (
+                    <span
+                      data-glass-highlight=""
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-md bg-primary/12 [[data-glass-moving]_&]:opacity-0"
+                    />
+                  ) : null}
+                  <span className="relative z-20">{tab.label}</span>
                 </button>
               ))}
             </div>

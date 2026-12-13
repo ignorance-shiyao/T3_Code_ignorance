@@ -99,6 +99,12 @@ import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { PulseProjectStrip } from "../../workspace/PulseProjectStrip";
+import {
+  T3GlassToolbarLayer,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
+import { OpticalChartLens, useOpticalGlass } from "../../workspace/useOpticalGlass";
+import { useUiStyle } from "../../workspace/uiStyleStore";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import {
@@ -811,10 +817,24 @@ export function UsagePage() {
     </div>
   );
 
+  const webglGlassActive = useWebGL2GlassActive();
+  const usageToolbarRef = useOpticalGlass<HTMLElement>({
+    strength: 20,
+    blurPx: 2.5,
+    saturation: 1.5,
+    enabled: !webglGlassActive,
+  });
+
   return (
-    <SidebarInset className="ade-workspace-canvas flex h-dvh min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="ade-page-header ade-glass-bar @container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-4">
+    <SidebarInset data-usage-page="true" className="h-dvh min-h-0 overflow-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <header
+          ref={usageToolbarRef}
+          data-usage-toolbar="true"
+          data-glass-host={webglGlassActive ? "" : undefined}
+          className="ade-page-header ade-glass-bar ade-optic-dynamic @container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-4"
+        >
+          <T3GlassToolbarLayer />
           {topbarContent}
         </header>
 
@@ -981,6 +1001,11 @@ function UsageOverview({
     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
     0,
   );
+  const { uiStyle, reducedTransparency } = useUiStyle();
+  const [showOpticalLens, setShowOpticalLens] = useState(false);
+  const chartAreaRef = useRef<HTMLDivElement | null>(null);
+  const canShowOpticalLens = uiStyle === "liquid-glass" && !reducedTransparency;
+
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
   const totalInputTokens =
     merged.cachedInputTokens + merged.uncachedInputTokens + merged.cacheCreationTokens;
@@ -1115,34 +1140,51 @@ function UsageOverview({
                 ? gt`Daily processed tokens`
                 : gt`Daily cost`}
           </h2>
-          {rankedProviders.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
-              {rankedProviders.map((provider) => (
-                <span key={provider} className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden
-                    className="size-2 rounded-full"
-                    style={{ backgroundColor: PROVIDER_PRESENTATION[provider].color }}
-                  />
-                  <span>{PROVIDER_PRESENTATION[provider].label}</span>
-                </span>
-              ))}
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
+            {rankedProviders.map((provider) => (
+              <span key={provider} className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="size-2 rounded-full"
+                  style={{ backgroundColor: PROVIDER_PRESENTATION[provider].color }}
+                />
+                <span>{PROVIDER_PRESENTATION[provider].label}</span>
+              </span>
+            ))}
+            {canShowOpticalLens ? (
+              <button
+                type="button"
+                data-usage-optical-lens-toggle="true"
+                aria-pressed={showOpticalLens}
+                onClick={() => setShowOpticalLens((prev) => !prev)}
+                className={cn(
+                  "rounded-md border px-2 py-0.5 text-3xs font-medium transition-colors",
+                  showOpticalLens
+                    ? "border-primary/40 bg-primary/15 text-foreground"
+                    : "border-border/70 bg-background/60 text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {gt`Optical lens`}
+              </button>
+            ) : null}
+          </div>
         </div>
-        <UsageProviderChart
-          providers={activeProviders}
-          loadingProviders={chartLoadingProviders}
-          days={days}
-          daily={merged.daily}
-          hours={hours}
-          hourly={merged.hourly}
-          metric={metric}
-          referenceTime={shownWindow.untilTime}
-          resolution={shownHourly ? "hour" : "day"}
-          timeZone={shownWindow.timeZone}
-          hour12={hour12}
-        />
+        <div ref={chartAreaRef} className="relative">
+          <UsageProviderChart
+            providers={activeProviders}
+            loadingProviders={chartLoadingProviders}
+            days={days}
+            daily={merged.daily}
+            hours={hours}
+            hourly={merged.hourly}
+            metric={metric}
+            referenceTime={shownWindow.untilTime}
+            resolution={shownHourly ? "hour" : "day"}
+            timeZone={shownWindow.timeZone}
+            hour12={hour12}
+          />
+          <OpticalChartLens active={showOpticalLens} containerRef={chartAreaRef} />
+        </div>
       </section>
 
       {/* Row 3: Provider ranking (left) + Composition donut (right), naturally matched heights */}

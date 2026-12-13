@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { detectWebGL2Support } from "./liquid-glass-ui/T3LiquidGlassAdapter";
+import { resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
 
 export type UiStyle = "flat" | "liquid-glass";
 export type ChatBubbleTheme = "default" | "imessage";
@@ -64,6 +66,16 @@ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
     root.dataset.chatBubbleTheme = "imessage";
   } else {
     delete root.dataset.chatBubbleTheme;
+  }
+  if (prefs.uiStyle === "liquid-glass" && !prefs.reducedTransparency) {
+    if (detectWebGL2Support()) {
+      root.dataset.opticalGlass = "webgl2";
+    } else {
+      const opticalMode = resolveOpticalGlassEngineMode(prefs.uiStyle, prefs.reducedTransparency);
+      root.dataset.opticalGlass = opticalMode === "svg-optical" ? "svg" : "fallback";
+    }
+  } else {
+    delete root.dataset.opticalGlass;
   }
 }
 

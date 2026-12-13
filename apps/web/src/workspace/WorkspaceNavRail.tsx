@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
-  BarChart3Icon,
   ClipboardCheckIcon,
   FolderKanbanIcon,
   HomeIcon,
@@ -13,6 +13,7 @@ import {
 
 import { isElectron } from "../env";
 import { useHiddenNavigationEntries } from "../hooks/useHiddenNavigationEntries";
+import { observeResize } from "../lib/observeResize";
 import { cn } from "../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../state/environments";
 import { environmentThreadShells } from "../state/threads";
@@ -24,6 +25,9 @@ import { SidebarUpdatePill } from "../components/sidebar/SidebarUpdatePill";
 import { SidebarFooterQuotaPill } from "../components/usage/SidebarFooterQuotaPill";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useExtensionFlags } from "./extensionRegistry";
+import { T3GlassPanelLayer, useWebGL2GlassActive } from "./liquid-glass-ui/T3LiquidGlassAdapter";
+import { useUiStyle } from "./uiStyleStore";
+import { useOpticalGlass } from "./useOpticalGlass";
 
 interface RailButtonProps {
   readonly label: string;
@@ -78,6 +82,44 @@ export function WorkspaceNavRail() {
   const [hiddenEntries] = useHiddenNavigationEntries();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+  const webglGlassActive = useWebGL2GlassActive();
+  const railRef = useOpticalGlass<HTMLElement>({
+    strength: 16,
+    blurPx: 2.5,
+    saturation: 1.5,
+    enabled: extensionFlags.navRail && !webglGlassActive,
+  });
+  const { uiStyle } = useUiStyle();
+  const navGroupRef = useRef<HTMLDivElement | null>(null);
+  const [activePill, setActivePill] = useState<{ top: number; height: number } | null>(null);
+
+  const railLayoutKey = `${pathname}:${extensionFlags.home}:${extensionFlags.spaces}:${extensionFlags.reviewCenter}:${pullRequestsSupported}:${issuesSupported}:${hiddenEntries.join(",")}`;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the active rail icon position before paint to drive the sliding glass indicator pill
+  useLayoutEffect(() => {
+    const group = navGroupRef.current;
+    if (!group || uiStyle !== "liquid-glass" || !extensionFlags.navRail || !railLayoutKey) {
+      setActivePill(null);
+      return;
+    }
+    const activeButton = group.querySelector<HTMLElement>('button[aria-current="page"]');
+    if (!activeButton) {
+      setActivePill(null);
+      return;
+    }
+    const slot = activeButton.parentElement!;
+    const measure = () => {
+      const rect = slot.getBoundingClientRect();
+      const top = rect.top - group.getBoundingClientRect().top;
+      setActivePill((previous) =>
+        previous?.top === top && previous.height === rect.height
+          ? previous
+          : { top, height: rect.height },
+      );
+    };
+    measure();
+    return observeResize([group, slot], measure);
+  }, [extensionFlags.navRail, railLayoutKey, uiStyle]);
 
   if (!extensionFlags.navRail) return null;
 
@@ -94,22 +136,40 @@ export function WorkspaceNavRail() {
 
   return (
     <>
-      {/* Layout spacer reserving 44px so sidebar and main content always start to the right of the fixed rail. */}
-      <div aria-hidden="true" className="hidden h-dvh w-11 shrink-0 md:block" />
+      {/* Layout spacer reserving rail width so sidebar and main content always start to the right of the fixed rail. */}
+      <div aria-hidden="true" className="ade-rail-spacer hidden h-dvh w-11 shrink-0 md:block" />
       <nav
+        ref={railRef}
         aria-label={gt`Primary workspace navigation`}
         data-workspace-nav-rail=""
-        className="ade-glass-rail fixed inset-y-0 left-0 z-30 hidden h-dvh w-11 shrink-0 flex-col items-center border-r border-border/60 bg-sidebar pb-2.5 select-none md:flex"
+        data-glass-host={webglGlassActive ? "" : undefined}
+        className="ade-glass-rail ade-optic-dynamic fixed inset-y-0 left-0 z-30 hidden h-dvh w-11 shrink-0 flex-col items-center border-r border-border/60 bg-sidebar pb-2.5 select-none md:flex"
       >
+        <T3GlassPanelLayer tint={0.76} blur={4} optics={{ dark: { tint: 0.9 } }} />
         {/* Reserve topbar height so macOS traffic lights never overlap rail icons. */}
         <div
+          data-rail-titlebar=""
           className={cn(
             "h-[var(--workspace-topbar-height)] w-full shrink-0",
             isElectron && "drag-region",
           )}
         />
 
-        <div className="flex flex-1 flex-col items-center gap-1 pt-1">
+        <div
+          ref={navGroupRef}
+          className="ade-rail-pages relative flex flex-1 flex-col items-center gap-1 pt-1"
+        >
+          {activePill ? (
+            <div
+              aria-hidden="true"
+              data-rail-active-pill="true"
+              className="ade-rail-active-pill mx-auto w-8"
+              style={{
+                height: `${activePill.height}px`,
+                transform: `translateY(${activePill.top}px)`,
+              }}
+            />
+          ) : null}
           <RailIconButton
             label={gt`Home`}
             active={pathname === "/"}
@@ -140,7 +200,7 @@ export function WorkspaceNavRail() {
           ) : null}
 
           <RailIconButton
-            label={gt`Task board`}
+            label={gt`Task orchestration`}
             active={pathname === "/agent-board"}
             onClick={() => void navigate({ to: "/agent-board" })}
           >
@@ -186,18 +246,10 @@ export function WorkspaceNavRail() {
               <IssueGlyph.issue />
             </RailIconButton>
           ) : null}
-
-          <RailIconButton
-            label={gt`Usage`}
-            active={pathname === "/usage"}
-            onClick={() => void navigate({ to: "/usage" })}
-          >
-            <BarChart3Icon />
-          </RailIconButton>
         </div>
 
         <div className="flex shrink-0 flex-col items-center gap-1.5 pt-2">
-          <SidebarFooterQuotaPill layout="vertical" />
+          <SidebarFooterQuotaPill layout="vertical" active={pathname === "/usage"} />
           <ul className="flex list-none flex-col items-center p-0 m-0">
             <SidebarUpdatePill />
           </ul>

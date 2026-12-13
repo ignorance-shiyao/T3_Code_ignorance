@@ -10,6 +10,11 @@ import type { AppRouter } from "./router";
 export function AppRoot({ router }: { readonly router: AppRouter }) {
   return (
     <I18nProvider>
+      {/* React can hoist GlassStyles before index.css. Declare layers first so preflight
+          never overrides component spacing when switching to Liquid Glass. */}
+      <style href="t3-layer-order" precedence="default">
+        {"@layer theme, base, clerk, components, utilities;"}
+      </style>
       <AppAtomRegistryProvider>
         <RouterProvider router={router} />
         <ElectronBrowserHost />
