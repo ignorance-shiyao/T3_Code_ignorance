@@ -1,0 +1,211 @@
+From f3ed9afcc6e33339e191d85a18af1743e51703b7 Mon Sep 17 00:00:00 2001
+From: Frontend validation <frontend-validation@localhost>
+Date: Sun, 13 Dec 2026 12:21:49 -0500
+Subject: [PATCH] fix(web): support arrow keys in appearance radio controls
+
+---
+ ...nceSettingsPanel.keyboard.browser.test.tsx | 48 ++++++++++++
+ .../settings/AppearanceSettingsPanel.tsx      | 76 +++++++++----------
+ 2 files changed, 86 insertions(+), 38 deletions(-)
+ create mode 100644 apps/web/src/components/settings/AppearanceSettingsPanel.keyboard.browser.test.tsx
+
+diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.keyboard.browser.test.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.keyboard.browser.test.tsx
+new file mode 100644
+index 00000000..a136f9a5
+--- /dev/null
++++ b/apps/web/src/components/settings/AppearanceSettingsPanel.keyboard.browser.test.tsx
+@@ -0,0 +1,48 @@
++import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
++import { describe, expect, it, vi } from "vite-plus/test";
++import "~/index.css";
++import { userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++import { AppearanceSettingsPanel } from "./AppearanceSettingsPanel";
++
++vi.mock(import("./useScopedSettings"), async (original) => ({
++  ...(await original()),
++  useScopedSettings: (() => DEFAULT_UNIFIED_SETTINGS) as never,
++  useUpdateScopedSettings: () => () => {},
++}));
++vi.mock(import("./SettingsFontPreviews"), () => ({
++  CodeFontPreview: () => <div />,
++  PromptFontPreview: () => <div />,
++  TerminalFontPreview: () => <div />,
++}));
++
++describe("appearance keyboard navigation", () => {
++  it("selects both segmented radio groups with arrows and keeps a single tab stop", async () => {
++    await using screen = await render(<AppearanceSettingsPanel />);
++    const styles = screen.getByRole("radiogroup", { name: "UI style", exact: true });
++    const flat = styles.getByRole("radio", { name: "T3 Flat" });
++    const glass = styles.getByRole("radio", { name: "Liquid Glass" });
++    await flat.click();
++    await userEvent.keyboard("{ArrowRight}");
++    await expect.element(glass).toHaveAttribute("aria-checked", "true");
++    await expect.element(glass).toHaveFocus();
++    await expect.element(flat).toHaveAttribute("tabindex", "-1");
++    await userEvent.keyboard("{ArrowLeft}");
++    await expect.element(flat).toHaveFocus();
++    await expect.element(flat).toHaveAttribute("aria-checked", "true");
++    const bubbles = screen.getByRole("radiogroup", {
++      name: "Conversation bubble style",
++      exact: true,
++    });
++    const standard = bubbles.getByRole("radio", { name: "Default" });
++    const alternate = bubbles.getByRole("radio", { name: "iMessage" });
++    await standard.click();
++    await userEvent.keyboard("{ArrowRight}");
++    await expect.element(alternate).toHaveFocus();
++    await expect.element(alternate).toHaveAttribute("aria-checked", "true");
++    await expect.element(standard).toHaveAttribute("tabindex", "-1");
++    await userEvent.keyboard("{ArrowLeft}");
++    await expect.element(standard).toHaveFocus();
++    await expect.element(standard).toHaveAttribute("aria-checked", "true");
++  });
++});
+diff --git a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
+index ca903dad..042a91a1 100644
+--- a/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
++++ b/apps/web/src/components/settings/AppearanceSettingsPanel.tsx
+@@ -1,3 +1,5 @@
++import { Radio as RadioPrimitive } from "@base-ui/react/radio";
++import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
+ import type { CSSProperties } from "react";
+ import { useState } from "react";
+ import { msg, useGT, useMessages, type Msg } from "gt-react";
+@@ -210,8 +212,9 @@ export function AppearanceSettingsPanel() {
+             ) : null
+           }
+           control={
+-            <div
+-              role="radiogroup"
++            <RadioGroupPrimitive
++              value={uiStyle}
++              onValueChange={setUiStyle}
+               aria-label={gt`UI style`}
+               data-glass-host={webglGlassActive ? "" : undefined}
+               className={
+@@ -221,15 +224,14 @@ export function AppearanceSettingsPanel() {
+               }
+             >
+               <T3GlassLens value={uiStyle} />
+-              <button
+-                type="button"
+-                role="radio"
+-                aria-checked={uiStyle === "flat"}
+-                onClick={() => setUiStyle("flat")}
++              <RadioPrimitive.Root
++                render={<button type="button" />}
++                nativeButton
++                value="flat"
+                 className={
+                   uiStyle === "flat"
+-                    ? "relative rounded-full px-3 py-1 text-xs font-semibold text-foreground transition-colors"
+-                    : "relative rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
++                    ? "relative rounded-full px-3 py-1 text-xs font-semibold text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
++                    : "relative rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                 }
+               >
+                 {uiStyle === "flat" ? (
+@@ -240,16 +242,15 @@ export function AppearanceSettingsPanel() {
+                   />
+                 ) : null}
+                 <span className="relative z-20">{gt`T3 Flat`}</span>
+-              </button>
+-              <button
+-                type="button"
+-                role="radio"
+-                aria-checked={uiStyle === "liquid-glass"}
+-                onClick={() => setUiStyle("liquid-glass")}
++              </RadioPrimitive.Root>
++              <RadioPrimitive.Root
++                render={<button type="button" />}
++                nativeButton
++                value="liquid-glass"
+                 className={
+                   uiStyle === "liquid-glass"
+-                    ? "relative rounded-full px-3 py-1 text-xs font-semibold text-foreground transition-colors"
+-                    : "relative rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
++                    ? "relative rounded-full px-3 py-1 text-xs font-semibold text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
++                    : "relative rounded-full px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                 }
+               >
+                 {uiStyle === "liquid-glass" ? (
+@@ -260,8 +261,8 @@ export function AppearanceSettingsPanel() {
+                   />
+                 ) : null}
+                 <span className="relative z-20">{gt`Liquid Glass`}</span>
+-              </button>
+-            </div>
++              </RadioPrimitive.Root>
++            </RadioGroupPrimitive>
+           }
+         />
+ 
+@@ -301,22 +302,22 @@ export function AppearanceSettingsPanel() {
+           title={gt`Conversation bubble style`}
+           description={gt`Independent of UI style. Switch user message bubbles between T3 default and iMessage-inspired rounded bubbles.`}
+           control={
+-            <div
+-              role="radiogroup"
++            <RadioGroupPrimitive
++              value={chatBubbleTheme}
++              onValueChange={setChatBubbleTheme}
+               aria-label={gt`Conversation bubble style`}
+               data-glass-host={webglGlassActive ? "" : undefined}
+               className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+             >
+               <T3GlassLens value={chatBubbleTheme} />
+-              <button
+-                type="button"
+-                role="radio"
+-                aria-checked={chatBubbleTheme === "default"}
+-                onClick={() => setChatBubbleTheme("default")}
++              <RadioPrimitive.Root
++                render={<button type="button" />}
++                nativeButton
++                value="default"
+                 className={
+                   chatBubbleTheme === "default"
+-                    ? "relative rounded-md px-2.5 py-1 text-xs font-medium text-foreground transition-colors"
+-                    : "relative rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
++                    ? "relative rounded-md px-2.5 py-1 text-xs font-medium text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
++                    : "relative rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                 }
+               >
+                 {chatBubbleTheme === "default" ? (
+@@ -327,16 +328,15 @@ export function AppearanceSettingsPanel() {
+                   />
+                 ) : null}
+                 <span className="relative z-20">{gt`Default`}</span>
+-              </button>
+-              <button
+-                type="button"
+-                role="radio"
+-                aria-checked={chatBubbleTheme === "imessage"}
+-                onClick={() => setChatBubbleTheme("imessage")}
++              </RadioPrimitive.Root>
++              <RadioPrimitive.Root
++                render={<button type="button" />}
++                nativeButton
++                value="imessage"
+                 className={
+                   chatBubbleTheme === "imessage"
+-                    ? "relative rounded-md px-2.5 py-1 text-xs font-medium text-foreground transition-colors"
+-                    : "relative rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
++                    ? "relative rounded-md px-2.5 py-1 text-xs font-medium text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-ring"
++                    : "relative rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                 }
+               >
+                 {chatBubbleTheme === "imessage" ? (
+@@ -347,8 +347,8 @@ export function AppearanceSettingsPanel() {
+                   />
+                 ) : null}
+                 <span className="relative z-20">{gt`iMessage`}</span>
+-              </button>
+-            </div>
++              </RadioPrimitive.Root>
++            </RadioGroupPrimitive>
+           }
+         />
+ 
