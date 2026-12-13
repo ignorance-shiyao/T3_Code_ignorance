@@ -1,0 +1,116 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import { expect, it, vi } from "vite-plus/test";
+import "~/index.css";
+import { act, render } from "../../test/render";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { ReviewCenterPage } from "./ReviewCenterPage";
+
+const fixture = vi.hoisted(() => ({
+  navigate: vi.fn(async () => {}),
+  environmentId: "review-fixture-environment",
+}));
+vi.mock(import("@tanstack/react-router"), async (original) => ({
+  ...(await original()),
+  useNavigate: (() => fixture.navigate) as never,
+}));
+vi.mock(import("../state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: (() => []) as never,
+}));
+vi.mock("../state/threads", () => ({
+  environmentThreadShells: {
+    threadShellsAtom: Atom.make([
+      {
+        environmentId: fixture.environmentId,
+        id: "a",
+        title: "Alpha thread",
+        updatedAt: "2026-01-02",
+      },
+      {
+        environmentId: fixture.environmentId,
+        id: "b",
+        title: "Beta thread",
+        updatedAt: "2026-01-01",
+      },
+    ]),
+    quietThreadShellsAtom: Atom.make([]),
+  },
+}));
+vi.mock(import("./reviewCenterStore"), async (original) => ({
+  ...(await original()),
+  useReviewCenterItems: () => [
+    {
+      id: "review-item",
+      kind: "code_diff",
+      status: "pending",
+      title: "Check the result",
+      detail: "Verify the rendered state",
+      createdAt: "",
+      updatedAt: "",
+    },
+  ],
+}));
+
+const a = {
+  environmentId: EnvironmentId.make(fixture.environmentId),
+  threadId: ThreadId.make("a"),
+};
+const b = {
+  environmentId: EnvironmentId.make(fixture.environmentId),
+  threadId: ThreadId.make("b"),
+};
+const store = () => useComposerDraftStore.getState();
+
+it("cancels a replacement confirmation when the destination thread changes", async () => {
+  fixture.navigate.mockClear();
+  store().setPrompt(a, "Alpha unsent draft");
+  store().setPrompt(b, "Beta unsent draft");
+  try {
+    await using screen = await render(<ReviewCenterPage />);
+    const send = screen.getByRole("button", { name: /^Send to composer/ });
+    const replace = screen.getByRole("button", { name: "Replace draft" });
+    const thread = screen.getByRole("combobox", { name: "Target thread for feedback" });
+    await send.click();
+    await expect.element(screen.getByText("Alpha unsent draft")).toBeVisible();
+    await thread.selectOptions(`${fixture.environmentId}:b`);
+    await expect.element(replace).not.toBeInTheDocument();
+    expect(store().getComposerDraft(a)?.prompt).toBe("Alpha unsent draft");
+    expect(store().getComposerDraft(b)?.prompt).toBe("Beta unsent draft");
+    expect(fixture.navigate).not.toHaveBeenCalled();
+
+    await send.click();
+    await expect.element(screen.getByText("Beta unsent draft")).toBeVisible();
+    await replace.click();
+    expect(store().getComposerDraft(a)?.prompt).toBe("Alpha unsent draft");
+    expect(store().getComposerDraft(b)?.prompt).toContain("Check the result");
+    expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: fixture.environmentId, threadId: b.threadId },
+    });
+  } finally {
+    store().setPrompt(a, "");
+    store().setPrompt(b, "");
+  }
+});
+
+it("does not replace a draft that changed after its old content was shown", async () => {
+  fixture.navigate.mockClear();
+  store().setPrompt(a, "Alpha initial draft");
+  try {
+    await using screen = await render(<ReviewCenterPage />);
+    await screen.getByRole("button", { name: /^Send to composer/ }).click();
+    await expect.element(screen.getByText("Alpha initial draft")).toBeVisible();
+    await act(() => store().setPrompt(a, "Alpha edited in another view"));
+    await screen.getByRole("button", { name: "Replace draft" }).click();
+    expect(store().getComposerDraft(a)?.prompt).toBe("Alpha edited in another view");
+    expect(fixture.navigate).not.toHaveBeenCalled();
+    await expect.element(screen.getByText("Alpha edited in another view")).toBeVisible();
+    await screen.getByRole("button", { name: "Append to draft" }).click();
+    expect(store().getComposerDraft(a)?.prompt).toMatch(
+      /^Alpha edited in another view\n\nPlease address/,
+    );
+  } finally {
+    store().setPrompt(a, "");
+  }
+});

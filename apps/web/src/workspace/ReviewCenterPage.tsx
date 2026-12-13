@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   CheckCircle2Icon,
@@ -55,6 +56,7 @@ export function ReviewCenterPage() {
   const [targetThreadKey, setTargetThreadKey] = useState("");
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [draftConflict, setDraftConflict] = useState<{
+    readonly target: ScopedThreadRef;
     readonly existingPrompt: string;
     readonly feedbackPrompt: string;
   } | null>(null);
@@ -73,13 +75,19 @@ export function ReviewCenterPage() {
     availableThreads[0] ??
     null;
 
+  const activeConflict =
+    draftConflict?.target.environmentId === selectedThread?.environmentId &&
+    draftConflict?.target.threadId === selectedThread?.id
+      ? draftConflict
+      : null;
+
   const visibleItems = items.filter((item) => {
     if (kindFilter !== "all" && item.kind !== kindFilter) return false;
     if (statusFilter !== "all" && item.status !== statusFilter) return false;
     return true;
   });
 
-  const actionableCount = items.filter((item) => item.status !== "resolved").length;
+  const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -111,19 +119,18 @@ export function ReviewCenterPage() {
     }
   };
 
-  const applyFeedbackToComposer = (mode: "append" | "replace", feedbackPrompt: string) => {
-    if (!selectedThread) return;
-    const target = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
+  const applyFeedbackToComposer = (
+    target: ScopedThreadRef,
+    mode: "append" | "replace",
+    feedbackPrompt: string,
+  ) => {
     const existing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
     const merged = mergeComposerFeedbackDraft(existing, feedbackPrompt, mode);
     useComposerDraftStore.getState().setPrompt(target, merged);
     setDraftConflict(null);
     void navigate({
       to: "/$environmentId/$threadId",
-      params: {
-        environmentId: selectedThread.environmentId,
-        threadId: selectedThread.id,
-      },
+      params: { environmentId: target.environmentId, threadId: target.threadId },
     });
   };
 
@@ -134,10 +141,22 @@ export function ReviewCenterPage() {
     const target = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
     const existing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
     if (existing.trim().length > 0) {
-      setDraftConflict({ existingPrompt: existing.trim(), feedbackPrompt: prompt });
+      setDraftConflict({ target, existingPrompt: existing, feedbackPrompt: prompt });
       return;
     }
-    applyFeedbackToComposer("replace", prompt);
+    applyFeedbackToComposer(target, "replace", prompt);
+  };
+
+  const confirmDraftChange = (mode: "append" | "replace") => {
+    if (!activeConflict) return;
+    const { target, existingPrompt, feedbackPrompt } = activeConflict;
+    const current = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
+    if (current !== existingPrompt) {
+      // Another view can edit the same draft while the confirmation is visible.
+      setDraftConflict(current.trim() ? { target, existingPrompt: current, feedbackPrompt } : null);
+      return;
+    }
+    applyFeedbackToComposer(target, mode, feedbackPrompt);
   };
 
   return (
@@ -165,7 +184,10 @@ export function ReviewCenterPage() {
             <select
               aria-label={gt`Target thread for feedback`}
               value={selectedThread ? `${selectedThread.environmentId}:${selectedThread.id}` : ""}
-              onChange={(event) => setTargetThreadKey(event.currentTarget.value)}
+              onChange={(event) => {
+                setTargetThreadKey(event.currentTarget.value);
+                setDraftConflict(null);
+              }}
               className="h-7 max-w-44 rounded-md border border-border bg-background px-2 text-xs text-foreground"
             >
               {availableThreads.slice(0, 20).map((thread) => {
@@ -202,7 +224,7 @@ export function ReviewCenterPage() {
 
       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <div className="mx-auto max-w-4xl space-y-5">
-          {draftConflict ? (
+          {activeConflict ? (
             <div
               role="alert"
               className="ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-warning/10 p-3.5 text-xs"
@@ -212,22 +234,18 @@ export function ReviewCenterPage() {
                   {gt`Target thread already has an unsent draft`}
                 </div>
                 <p className="mt-0.5 truncate text-muted-foreground">
-                  {draftConflict.existingPrompt.slice(0, 120)}
+                  {activeConflict.existingPrompt.trim().slice(0, 120)}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="xs"
-                  onClick={() => applyFeedbackToComposer("append", draftConflict.feedbackPrompt)}
-                >
+                <Button type="button" size="xs" onClick={() => confirmDraftChange("append")}>
                   {gt`Append to draft`}
                 </Button>
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
-                  onClick={() => applyFeedbackToComposer("replace", draftConflict.feedbackPrompt)}
+                  onClick={() => confirmDraftChange("replace")}
                 >
                   {gt`Replace draft`}
                 </Button>
