@@ -1,0 +1,93 @@
+From eafb838cfdda963e7afc8958f929bc5392d089c9 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:14:25 -0500
+Subject: [PATCH] fix(web): improve selected filter contrast in dark themes
+
+Use the theme foreground for selected Needs You labels in dark mode while preserving the accent-driven light styling.
+---
+ .../HomePage.needs-you.browser.test.tsx       | 51 ++++++++++++++++++-
+ apps/web/src/workspace/HomePage.tsx           |  2 +-
+ 2 files changed, 51 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx b/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
+index 94d4eea1..b3ba970e 100644
+--- a/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
++++ b/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
+@@ -2,9 +2,11 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+ import { expect, it, vi } from "vite-plus/test";
+ import "~/index.css";
+ import { page, userEvent } from "vite-plus/test/browser";
+-import { render } from "../../test/render";
++import { act, render } from "../../test/render";
++import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
+ import { HomePage } from "./HomePage";
+ import type { DecisionQueueItem } from "./decisionQueue";
++import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
+ 
+ const fixture = vi.hoisted(() => ({
+   items: [] as DecisionQueueItem[],
+@@ -192,3 +194,50 @@ it("uses arrow keys to move and choose the next visible Needs You filter", async
+   await expect.element(all).toHaveAttribute("aria-checked", "true");
+   await expect.element(screen.getByText("Synthetic failure")).toBeVisible();
+ });
++
++it("uses readable selected filter foreground in dark themes without changing the light accent", async () => {
++  fixture.items = [
++    {
++      id: "fixture-quota",
++      dismissKey: "fixture-quota",
++      title: "Synthetic quota",
++      subtitle: "Synthetic item",
++      kind: "low_quota",
++      priority: 50,
++    },
++  ];
++  const appearance = getThemeSnapshot().appearanceMode;
++  const preferences = readUiStylePreferences();
++  const swatch = document.createElement("span");
++  document.body.append(swatch);
++  try {
++    await using screen = await render(<HomePage />);
++    const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
++    const quota = filters.getByRole("radio", { name: /^Quotas/ });
++    await quota.click();
++    await expect.element(quota).toHaveAttribute("aria-checked", "true");
++    const selected = quota.getByText("Quotas", { exact: true }).element();
++    for (const [mode, uiStyle, reducedTransparency] of [
++      ["light", "flat", false],
++      ["dark", "flat", false],
++      ["dark", "liquid-glass", false],
++      ["dark", "liquid-glass", true],
++    ] as const) {
++      await act(() => {
++        setAppearanceMode(mode);
++        updateUiStylePreferences({ uiStyle, reducedTransparency });
++      });
++      swatch.className = mode === "dark" ? "text-foreground" : "text-primary";
++      await expect
++        .poll(() => getComputedStyle(selected).color)
++        .toBe(getComputedStyle(swatch).color);
++    }
++  } finally {
++    swatch.remove();
++    fixture.items = [];
++    await act(() => {
++      setAppearanceMode(appearance);
++      updateUiStylePreferences(preferences);
++    });
++  }
++});
+diff --git a/apps/web/src/workspace/HomePage.tsx b/apps/web/src/workspace/HomePage.tsx
+index 05f7eaba..efdd5900 100644
+--- a/apps/web/src/workspace/HomePage.tsx
++++ b/apps/web/src/workspace/HomePage.tsx
+@@ -679,7 +679,7 @@ export function HomePage() {
+                         }}
+                         className={
+                           visibleKindFilter === tab.id
+-                            ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary"
++                            ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary dark:text-foreground"
+                             : "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
+                         }
+                       >
