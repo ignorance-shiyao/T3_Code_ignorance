@@ -138,3 +138,41 @@ it("changes only the reasoning option through the slider and keeps other traits 
     .toBeInTheDocument();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
 });
+
+it("selects boolean reasoning with arrow keys and keeps the selected value tabbable", async () => {
+  const toggleModels: ReadonlyArray<ServerProviderModel> = [
+    {
+      slug: "fusion",
+      name: "Fixture model",
+      isCustom: false,
+      capabilities: createModelCapabilities({
+        optionDescriptors: [
+          { id: "thinking", label: "Thinking", type: "boolean", currentValue: false },
+        ],
+      }),
+    },
+  ];
+  function ToggleColumn() {
+    const [selected, setSelected] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    return (
+      <ComposerEffortColumn
+        traits={{
+          ...traitsInput(selected, (next) => setSelected(next ?? [])),
+          models: toggleModels,
+        }}
+      />
+    );
+  }
+
+  await using screen = await render(<ToggleColumn />, { router: false });
+  const group = screen.getByRole("radiogroup", { name: "Thinking" });
+  const on = group.getByRole("radio", { name: "On" });
+  const off = group.getByRole("radio", { name: "Off" });
+  await off.click();
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(on).toHaveFocus();
+  await expect.element(on).toHaveAttribute("aria-checked", "true");
+  await expect.element(off).toHaveAttribute("tabindex", "-1");
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(off).toHaveAttribute("aria-checked", "true");
+});

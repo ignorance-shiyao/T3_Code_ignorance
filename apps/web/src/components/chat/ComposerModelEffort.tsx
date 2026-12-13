@@ -1,3 +1,5 @@
+import { Radio as RadioPrimitive } from "@base-ui/react/radio";
+import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import {
   buildTraitsTriggerDisplay,
   getDescriptorStringValue,
@@ -188,61 +190,6 @@ const COLUMN_ROW =
   "flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground outline-none hover:bg-foreground/[0.09] focus-visible:bg-foreground/[0.09] disabled:cursor-not-allowed disabled:opacity-64";
 const COLUMN_LABEL = "px-2 pt-1.5 pb-1 font-medium text-muted-foreground text-xs";
 
-function ColumnRow(props: {
-  label: string;
-  /** Shown on hover; the column is too narrow to print it under the label. */
-  description?: string | undefined;
-  selected: boolean;
-  /** The column's one tab stop: the selected level, else the first when none shows as selected. */
-  tabStop: boolean;
-  isDefault?: boolean | undefined;
-  disabled?: boolean;
-  onPick: () => void;
-}) {
-  const gt = useGT();
-  const rowProps = {
-    type: "button",
-    role: "radio",
-    "aria-checked": props.selected,
-    disabled: props.disabled,
-    "data-effort-row": true,
-    // Focus lands on a level after a model pick, and a typed letter finds one by its label.
-    "data-effort-level": props.label,
-    // Up and Down move between rows.
-    tabIndex: props.tabStop ? 0 : -1,
-    className: COLUMN_ROW,
-    onClick: props.onPick,
-  } as const;
-  const content = (
-    <>
-      <span className="min-w-0 flex-1 truncate">{props.label}</span>
-      {props.selected ? (
-        <>
-          {props.isDefault ? (
-            <span className="sr-only">{gt({ context: "marks the default option" })`Default`}</span>
-          ) : null}
-          <CheckIcon aria-hidden="true" className="size-3.5" />
-        </>
-      ) : props.isDefault ? (
-        <span className="text-muted-foreground/70 text-xs">
-          {gt({ context: "marks the default option" })`Default`}
-        </span>
-      ) : null}
-    </>
-  );
-  if (!props.description) return <button {...rowProps}>{content}</button>;
-  return (
-    <SharedTooltipTrigger
-      render={<button {...rowProps} />}
-      label={props.description}
-      side="right"
-      className="max-w-56"
-    >
-      {content}
-    </SharedTooltipTrigger>
-  );
-}
-
 function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
   if (
@@ -257,6 +204,13 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
     return;
   // An option's side menu is a React child here, but it moves through its own items.
   if (!event.currentTarget.contains(event.target as Node)) return;
+  if (
+    arrow &&
+    event.target instanceof HTMLElement &&
+    event.target.closest("[data-effort-boolean-group]")
+  )
+    return;
+
   if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-effort-slider"))
     return;
   const rows = Array.from(
@@ -333,20 +287,39 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
   const { control, traits } = props;
   const { descriptor } = control;
   if (control.kind === "boolean") {
+    const enabled = control.descriptor.currentValue === true;
     return (
-      <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
-        {([true, false] as const).map((value) => (
-          <ColumnRow
-            key={String(value)}
-            label={
-              value ? gt({ context: "option state" })`On` : gt({ context: "option state" })`Off`
-            }
-            selected={(control.descriptor.currentValue === true) === value}
-            tabStop={(control.descriptor.currentValue === true) === value}
-            onPick={() => traits.changeBoolean(descriptor.id, value)}
-          />
-        ))}
-      </div>
+      <RadioGroupPrimitive
+        aria-label={descriptor.label}
+        aria-orientation="vertical"
+        data-effort-boolean-group=""
+        value={enabled ? "on" : "off"}
+        onValueChange={(value) => traits.changeBoolean(descriptor.id, value === "on")}
+        className="flex flex-col gap-0.5"
+      >
+        {(["on", "off"] as const).map((value) => {
+          const label =
+            value === "on"
+              ? gt({ context: "option state" })`On`
+              : gt({ context: "option state" })`Off`;
+          return (
+            <RadioPrimitive.Root
+              key={value}
+              value={value}
+              render={<button type="button" />}
+              nativeButton
+              data-effort-row
+              data-effort-level={label}
+              className={COLUMN_ROW}
+            >
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              <RadioPrimitive.Indicator>
+                <CheckIcon aria-hidden="true" className="size-3.5" />
+              </RadioPrimitive.Indicator>
+            </RadioPrimitive.Root>
+          );
+        })}
+      </RadioGroupPrimitive>
     );
   }
   const { locked } = props;

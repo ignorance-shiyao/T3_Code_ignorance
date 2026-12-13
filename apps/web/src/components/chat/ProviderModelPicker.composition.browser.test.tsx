@@ -2,8 +2,10 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ResolvedKeybindingsConfig,
+  type ProviderOptionSelection,
 } from "@t3tools/contracts";
-import { useState } from "react";
+import { createModelCapabilities } from "@t3tools/shared/model";
+import { type ReactNode, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -17,6 +19,7 @@ import {
   setLocalStorageItem,
 } from "../../hooks/useLocalStorage";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ComposerEffortColumn } from "./ComposerModelEffort";
 import { MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema } from "./modelPickerTiles";
 import { cn } from "~/lib/utils";
 
@@ -26,9 +29,11 @@ const claudeId = ProviderInstanceId.make("claude");
 function Picker({
   keybindings = [],
   docked = false,
+  effortColumn,
 }: {
   keybindings?: ResolvedKeybindingsConfig;
   docked?: boolean;
+  effortColumn?: ReactNode;
 }) {
   const [model, setModel] = useState("original");
   const [activeInstanceId, setInstanceId] = useState(instanceId);
@@ -40,7 +45,7 @@ function Picker({
         activeInstanceId={activeInstanceId}
         model={model}
         lockedProvider={null}
-        {...(docked ? { effortColumn: <div /> } : {})}
+        {...(docked ? { effortColumn: effortColumn ?? <div /> } : {})}
         instanceEntries={deriveProviderInstanceEntries(
           [instanceId, claudeId].map((id) => ({
             instanceId: id,
@@ -164,4 +169,43 @@ it("shows older models directly in the docked provider list", async () => {
   await expect
     .element(screen.getByRole("status", { name: "Selected model" }))
     .toHaveTextContent("older");
+});
+
+it("keeps ArrowUp in the Boolean reasoning group when the docked picker is open", async () => {
+  function Reasoning() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    return (
+      <ComposerEffortColumn
+        traits={{
+          provider: ProviderDriverKind.make("acpRegistry"),
+          instanceId,
+          model: "original",
+          models: [
+            {
+              slug: "original",
+              name: "Original model",
+              isCustom: false,
+              capabilities: createModelCapabilities({
+                optionDescriptors: [
+                  { id: "thinking", label: "Thinking", type: "boolean", currentValue: false },
+                ],
+              }),
+            },
+          ],
+          modelOptions: options,
+          onModelOptionsChange: (value) => setOptions(value ?? []),
+        }}
+      />
+    );
+  }
+
+  await using screen = await render(<Picker docked effortColumn={<Reasoning />} />);
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  const radios = page.getByRole("radiogroup", { name: "Thinking" });
+  await radios.getByRole("radio", { name: "Off" }).click();
+  await userEvent.keyboard("{ArrowUp}");
+  const on = radios.getByRole("radio", { name: "On" });
+  await expect.element(on).toHaveFocus();
+  await expect.element(on).toHaveAttribute("aria-checked", "true");
+  await expect.element(page.getByPlaceholder("Search models...")).not.toHaveFocus();
 });

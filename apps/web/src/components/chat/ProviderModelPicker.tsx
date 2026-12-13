@@ -550,6 +550,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 className="flex h-16 shrink-0 items-center gap-6 px-4.5 max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-2 max-sm:py-3"
                 onKeyDown={(event) => {
                   if (
+                    event.defaultPrevented ||
+                    (event.target instanceof HTMLElement &&
+                      event.target.closest("[data-effort-boolean-group]")) ||
                     (event.target instanceof HTMLInputElement &&
                       event.target.hasAttribute("data-effort-slider")) ||
                     event.key !== "ArrowUp" ||
