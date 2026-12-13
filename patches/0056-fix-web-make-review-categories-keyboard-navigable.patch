@@ -1,0 +1,100 @@
+From 4e935f04f9a940d9119f93974b08fe72c3f6b3df Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 14:28:07 -0500
+Subject: [PATCH] fix(web): make review categories keyboard navigable
+
+---
+ .../ReviewCenterPage.browser.test.tsx         | 17 +++++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   | 24 ++++++++++---------
+ 2 files changed, 30 insertions(+), 11 deletions(-)
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+index 2dacdb70..286c5498 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+@@ -1,6 +1,7 @@
+ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+ import * as Atom from "effect/reactivity/Atom";
+ import { expect, it, vi } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
+ import "~/index.css";
+ import { act, render } from "../../test/render";
+ import { useComposerDraftStore } from "../composerDraftStore";
+@@ -114,3 +115,19 @@ it("does not replace a draft that changed after its old content was shown", asyn
+     store().setPrompt(a, "");
+   }
+ });
++
++it("changes the visible review category with radio-group arrow keys", async () => {
++  await using screen = await render(<ReviewCenterPage />);
++  const group = screen.getByRole("radiogroup", { name: "Review category" });
++  const all = group.getByRole("radio", { name: "All", exact: true });
++  const design = group.getByRole("radio", { name: "Design", exact: true });
++  await all.click();
++  await userEvent.keyboard("{ArrowRight}");
++  await expect.element(design).toHaveFocus();
++  await expect.element(design).toHaveAttribute("aria-checked", "true");
++  await expect.element(screen.getByText("Check the result")).not.toBeInTheDocument();
++  await expect.element(screen.getByRole("button", { name: "Copy prompt" })).toBeDisabled();
++  await userEvent.keyboard("{ArrowLeft}");
++  await expect.element(all).toHaveFocus();
++  await expect.element(screen.getByText("Check the result")).toBeVisible();
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index fb2eca2b..1a1b8e05 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -1,3 +1,5 @@
++import { Radio as RadioPrimitive } from "@base-ui/react/radio";
++import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
+ import { useAtomValue } from "@effect/atom-react";
+ import { useNavigate } from "@tanstack/react-router";
+ import type { ScopedThreadRef } from "@t3tools/contracts";
+@@ -359,8 +361,9 @@ export function ReviewCenterPage() {
+             data-workspace-filters=""
+             className="flex flex-wrap items-center justify-between gap-2"
+           >
+-            <div
+-              role="radiogroup"
++            <RadioGroupPrimitive
++              value={kindFilter}
++              onValueChange={setKindFilter}
+               aria-label={gt`Review category`}
+               data-glass-host={webglGlassActive ? "" : undefined}
+               className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
+@@ -374,16 +377,15 @@ export function ReviewCenterPage() {
+                   { id: "acceptance_check", label: gt`Acceptance` },
+                 ] as const
+               ).map((tab) => (
+-                <button
++                <RadioPrimitive.Root
+                   key={tab.id}
+-                  type="button"
+-                  role="radio"
+-                  aria-checked={kindFilter === tab.id}
+-                  onClick={() => setKindFilter(tab.id)}
++                  render={<button type="button" />}
++                  nativeButton
++                  value={tab.id}
+                   className={
+                     kindFilter === tab.id
+-                      ? "relative rounded-md px-2 py-1 font-medium text-primary"
+-                      : "relative rounded-md px-2 py-1 font-medium text-muted-foreground hover:text-foreground"
++                      ? "relative rounded-md px-2 py-1 font-medium text-primary focus-visible:outline-2 focus-visible:outline-ring"
++                      : "relative rounded-md px-2 py-1 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                   }
+                 >
+                   {kindFilter === tab.id ? (
+@@ -394,9 +396,9 @@ export function ReviewCenterPage() {
+                     />
+                   ) : null}
+                   <span className="relative z-20">{tab.label}</span>
+-                </button>
++                </RadioPrimitive.Root>
+               ))}
+-            </div>
++            </RadioGroupPrimitive>
+ 
+             <select
+               aria-label={gt`Filter by status`}
