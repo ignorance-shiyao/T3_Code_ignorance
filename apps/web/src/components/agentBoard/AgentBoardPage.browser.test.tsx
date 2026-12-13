@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { AgentBoardPage } from "./AgentBoardPage";
 import { boardSnapshot, parseBoard } from "./boardState";
 
@@ -123,4 +123,44 @@ it("navigates the Board and Topology tabs with the keyboard", async () => {
   await expect.element(board).toHaveFocus();
   await expect.element(board).toHaveAttribute("aria-selected", "true");
   await expect.element(screen.getByRole("tabpanel", { name: "Board" })).toBeVisible();
+});
+
+it("keeps the task draft open during an IME Escape without starting a task", async () => {
+  const key = "t3.agent-board.surface-tab.v1";
+  const previous = localStorage.getItem(key);
+  using _savedTab = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+  localStorage.setItem(key, "board");
+  startTurn.mockClear();
+  await page.viewport(390, 844);
+  await using screen = await render(<AgentBoardPage />);
+  await screen.getByText("New task", { exact: true }).click();
+  const form = screen.getByRole("dialog", { name: "New task" });
+  const title = form.getByRole("textbox", { name: /^Title/ });
+  await title.fill("合成任务");
+  await expect.element(title).toHaveFocus();
+  await act(() => {
+    title
+      .element()
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }),
+      );
+  });
+  expect(document.querySelector("[data-board-dialog]")).not.toBeNull();
+  await expect.element(title).toHaveValue("合成任务");
+  await expect.element(title).toHaveFocus();
+  await act(() => {
+    const legacy = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    Object.defineProperty(legacy, "keyCode", { value: 229 });
+    title.element().dispatchEvent(legacy);
+  });
+  expect(document.querySelector("[data-board-dialog]")).not.toBeNull();
+  await expect.element(title).toHaveValue("合成任务");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(form).not.toBeInTheDocument();
+  expect(startTurn).not.toHaveBeenCalled();
 });

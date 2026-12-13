@@ -2458,7 +2458,14 @@ function CreateTaskModal({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for Escape modal dismiss
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || openPickerStepId !== null) return;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        openPickerStepId !== null
+      )
+        return;
       onClose();
     }
     window.addEventListener("keydown", onKeyDown);
