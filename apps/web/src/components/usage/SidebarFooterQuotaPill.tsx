@@ -14,8 +14,8 @@ import {
 } from "@t3tools/shared/usageFormat";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import { part, plural, useGT, useLocale } from "gt-react";
-import { ExternalLinkIcon } from "lucide-react";
-import { useState } from "react";
+import { BarChart3Icon, ExternalLinkIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
@@ -36,7 +36,13 @@ import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { RefreshIcon } from "../ui/refresh-icon";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuItem } from "../ui/sidebar";
+import {
+  activeRingSegments,
+  clampQuotaPercent,
+  pickQuotaWindow,
+} from "./SidebarFooterQuotaPill.logic";
 import {
   PROVIDER_ORDER,
   PROVIDER_PRESENTATION,
@@ -92,6 +98,99 @@ function pctTextClass(percent: number): string {
   if (percent <= 15) return "text-destructive";
   if (percent <= 30) return "text-warning";
   return "text-sidebar-foreground";
+}
+
+function ringStrokeClass(percent: number): string {
+  if (percent <= 15) return "stroke-destructive";
+  if (percent <= 30) return "stroke-warning";
+  return "stroke-success";
+}
+
+const RING_SIZE = 36;
+const RING_CX = 18;
+const RING_CY = 17.5;
+const RING_STROKE = 2.2;
+const RING_RADIUS = 15.2;
+const RING_HALF_SEGMENTS = 5;
+const RING_SEGMENTS = RING_HALF_SEGMENTS * 2;
+const RING_TICK_ARC_DEG = 14;
+
+function buildTickArc(centerDeg: number): string {
+  const startRad = ((centerDeg - RING_TICK_ARC_DEG / 2) * Math.PI) / 180;
+  const endRad = ((centerDeg + RING_TICK_ARC_DEG / 2) * Math.PI) / 180;
+  const x1 = RING_CX + RING_RADIUS * Math.cos(startRad);
+  const y1 = RING_CY + RING_RADIUS * Math.sin(startRad);
+  const x2 = RING_CX + RING_RADIUS * Math.cos(endRad);
+  const y2 = RING_CY + RING_RADIUS * Math.sin(endRad);
+  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${RING_RADIUS} ${RING_RADIUS} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+
+// 10 clockwise ticks (10% each) starting at 12 o'clock, leaving an 84° gap at 6 o'clock for 2-3 digit values.
+const RING_SEGMENT_PATHS: readonly string[] = (() => {
+  const paths: string[] = [];
+  const rightStart = -78;
+  const rightEnd = 46;
+  const rightStep = (rightEnd - rightStart) / (RING_HALF_SEGMENTS - 1);
+  for (let i = 0; i < RING_HALF_SEGMENTS; i += 1) {
+    paths.push(buildTickArc(rightStart + i * rightStep));
+  }
+  const leftStart = 134;
+  const leftEnd = 258;
+  const leftStep = (leftEnd - leftStart) / (RING_HALF_SEGMENTS - 1);
+  for (let i = 0; i < RING_HALF_SEGMENTS; i += 1) {
+    paths.push(buildTickArc(leftStart + i * leftStep));
+  }
+  return paths;
+})();
+
+function QuotaSignalRing({
+  driverId,
+  percent,
+}: {
+  readonly driverId: string;
+  readonly percent: number;
+}) {
+  const clamped = clampQuotaPercent(percent);
+  const litCount = activeRingSegments(clamped, RING_SEGMENTS);
+  const activeStroke = ringStrokeClass(clamped);
+  return (
+    <span
+      className="relative inline-flex shrink-0 items-center justify-center"
+      style={{ width: RING_SIZE, height: RING_SIZE }}
+    >
+      <svg
+        width={RING_SIZE}
+        height={RING_SIZE}
+        viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+        aria-hidden="true"
+      >
+        {RING_SEGMENT_PATHS.map((d, index) => (
+          <path
+            key={d}
+            d={d}
+            fill="none"
+            strokeWidth={RING_STROKE}
+            strokeLinecap="round"
+            className={cn(
+              "transition-colors duration-200",
+              index < litCount ? activeStroke : "stroke-border/80",
+            )}
+          />
+        ))}
+      </svg>
+      <span className="pointer-events-none absolute inset-x-0 top-0 bottom-1.5 flex items-center justify-center">
+        <DriverLogo driverId={driverId} size={15} />
+      </span>
+      <span
+        className={cn(
+          "pointer-events-none absolute inset-x-0 bottom-0 text-center text-3xs font-bold tabular-nums leading-none tracking-tight",
+          pctTextClass(clamped),
+        )}
+      >
+        {clamped}
+      </span>
+    </span>
+  );
 }
 
 interface QuotaRowItem {
@@ -642,9 +741,75 @@ function findQuotaReset(
   return null;
 }
 
+function RailQuotaHoverCard({
+  quotas,
+  now,
+}: {
+  readonly quotas: readonly QuotaRowItem[];
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  return (
+    <div className="w-60 space-y-2.5 p-1">
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+        <span className="text-xs font-semibold text-foreground">{gt`Quota details`}</span>
+        <span className="text-3xs text-muted-foreground">{gt`Click for usage`}</span>
+      </div>
+      <div className="space-y-2.5">
+        {quotas.map((q) => (
+          <div key={q.id} className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <DriverLogo driverId={q.id} size={13} />
+              <span className="truncate text-xs font-medium text-foreground">{q.label}</span>
+            </div>
+            <div className="space-y-1 pl-4.5">
+              {q.windows.map((w) => {
+                const pct = clampQuotaPercent(w.remainingPercent);
+                const litCells = activeRingSegments(pct, 10);
+                const fillColor = limitHealthColor(pct);
+                return (
+                  <div key={w.key} className="flex items-center gap-2 text-2xs tabular-nums">
+                    <span className="w-6 shrink-0 text-3xs font-medium text-muted-foreground">
+                      {w.label}
+                    </span>
+                    <div className="grid flex-1 grid-cols-10 gap-0.5">
+                      {(["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9"] as const).map(
+                        (cellId, cellIndex) => (
+                          <span
+                            key={cellId}
+                            className="h-1.5 rounded-full bg-muted transition-colors"
+                            style={
+                              cellIndex < litCells ? { backgroundColor: fillColor } : undefined
+                            }
+                          />
+                        ),
+                      )}
+                    </div>
+                    <span
+                      className={cn("w-8 shrink-0 text-right font-semibold", pctTextClass(pct))}
+                    >
+                      {pct}%
+                    </span>
+                    <span className="w-10 shrink-0 text-right text-3xs text-muted-foreground">
+                      {w.resetsAt !== null ? formatResetAt(w.resetsAt, now, locale) : ""}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SidebarFooterQuotaPill({
   layout = "horizontal",
+  active = false,
 }: {
+  readonly active?: boolean;
   readonly layout?: "horizontal" | "vertical";
 } = {}) {
   const gt = useGT();
@@ -653,7 +818,34 @@ export function SidebarFooterQuotaPill({
   const now = Date.parse(`${nowMinute}:00Z`);
   const quotas = useAgentQuotas(now);
   const [open, setOpen] = useState(false);
+  const [hoverOpen, setHoverOpen] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
   const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
+
+  const cancelHoverClose = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleHoverClose = () => {
+    cancelHoverClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setHoverOpen(false);
+    }, 140);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending hover-close timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
   const quotaSignature = quotas
     .flatMap((q) => q.windows.map((w) => `${q.id}:${w.key}:${w.remainingPercent}`))
     .join("|");
@@ -667,11 +859,102 @@ export function SidebarFooterQuotaPill({
     if (reset !== null) setCelebration(reset);
   }
 
-  if (quotas.length === 0) {
-    return <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />;
-  }
+  const resetCelebration = (
+    <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />
+  );
+  if (layout === "vertical") {
+    const label = gt`Open usage details`;
+    if (quotas.length === 0) {
+      return (
+        <>
+          <SharedTooltipTrigger
+            label={label}
+            side="right"
+            render={
+              <button
+                type="button"
+                aria-label={label}
+                aria-current={active ? "page" : undefined}
+                onClick={() => void navigate({ to: "/usage" })}
+                className={cn(
+                  "flex min-h-8 w-10 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg py-1.5 transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+                  active
+                    ? "bg-accent text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <BarChart3Icon className="size-4" />
+              </button>
+            }
+          />
+          {resetCelebration}
+        </>
+      );
+    }
 
-  const isVertical = layout === "vertical";
+    return (
+      <>
+        <Popover open={hoverOpen} onOpenChange={setHoverOpen}>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                aria-label={label}
+                aria-current={active ? "page" : undefined}
+                onMouseEnter={() => {
+                  cancelHoverClose();
+                  setHoverOpen(true);
+                }}
+                onMouseLeave={scheduleHoverClose}
+                onFocus={() => {
+                  cancelHoverClose();
+                  setHoverOpen(true);
+                }}
+                onBlur={scheduleHoverClose}
+                onClick={() => {
+                  cancelHoverClose();
+                  setHoverOpen(false);
+                  void navigate({ to: "/usage" });
+                }}
+                className={cn(
+                  "flex min-h-8 w-10 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg py-1.5 transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+                  active || hoverOpen
+                    ? "bg-accent text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {quotas.map((q, index) => {
+                  const targetWindow = pickQuotaWindow(q.windows, "5h");
+                  if (!targetWindow) return null;
+                  const pct = clampQuotaPercent(targetWindow.remainingPercent);
+                  return (
+                    <span key={q.id} className="flex flex-col items-center gap-1.5">
+                      {index > 0 ? (
+                        <span aria-hidden="true" className="h-px w-6 bg-border/55" />
+                      ) : null}
+                      <QuotaSignalRing driverId={q.id} percent={pct} />
+                    </span>
+                  );
+                })}
+              </button>
+            }
+          />
+          <PopoverPopup
+            side="right"
+            align="end"
+            sideOffset={10}
+            onMouseEnter={cancelHoverClose}
+            onMouseLeave={scheduleHoverClose}
+          >
+            {hoverOpen ? <RailQuotaHoverCard quotas={quotas} now={now} /> : null}
+          </PopoverPopup>
+        </Popover>
+        {resetCelebration}
+      </>
+    );
+  }
+  if (quotas.length === 0) return resetCelebration;
+
   const content = (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -681,9 +964,7 @@ export function SidebarFooterQuotaPill({
               type="button"
               aria-label={gt`View agent quotas and usage summary`}
               className={cn(
-                isVertical
-                  ? "flex w-9 flex-col items-center gap-1.5 rounded-lg py-1.5 transition-colors"
-                  : "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
+                "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
                 "hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
                 open && "bg-accent/80",
               )}
@@ -692,24 +973,6 @@ export function SidebarFooterQuotaPill({
                 const top = q.windows[0];
                 const bottom = q.windows[1];
                 if (!top) return null;
-                if (isVertical) {
-                  const minPct = bottom
-                    ? Math.min(top.remainingPercent, bottom.remainingPercent)
-                    : top.remainingPercent;
-                  return (
-                    <span key={q.id} className="flex flex-col items-center gap-0.5 leading-none">
-                      <DriverLogo driverId={q.id} size={13} />
-                      <span
-                        className={cn(
-                          "text-3xs font-semibold tabular-nums leading-none",
-                          pctTextClass(minPct),
-                        )}
-                      >
-                        {minPct}%
-                      </span>
-                    </span>
-                  );
-                }
                 return (
                   <span key={q.id} className="inline-flex shrink-0 items-center gap-1">
                     <DriverLogo driverId={q.id} size={13} />
@@ -748,11 +1011,7 @@ export function SidebarFooterQuotaPill({
             </button>
           }
         />
-        <PopoverPopup
-          side={isVertical ? "right" : "top"}
-          align={isVertical ? "end" : "start"}
-          sideOffset={8}
-        >
+        <PopoverPopup side="top" align="start" sideOffset={8}>
           {open ? (
             <SidebarQuotaPopoverBody
               quotas={quotas}
@@ -765,13 +1024,9 @@ export function SidebarFooterQuotaPill({
           ) : null}
         </PopoverPopup>
       </Popover>
-      <QuotaResetCelebration event={celebration} onDone={() => setCelebration(null)} />
+      {resetCelebration}
     </>
   );
-
-  if (isVertical) {
-    return <div className="flex shrink-0 flex-col items-center">{content}</div>;
-  }
 
   return <SidebarMenuItem className="flex shrink-0 items-center">{content}</SidebarMenuItem>;
 }
