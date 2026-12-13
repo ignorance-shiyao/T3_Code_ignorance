@@ -200,6 +200,70 @@ function setup() {
 }
 
 describe("WorkflowInbox", () => {
+  it("keeps composing keys in the workflow filter and does not move queued selection", async () => {
+    setup();
+    await using _ = await desktop();
+    state.snapshot = {
+      workflows: [],
+      runs: [run("a", "Review A"), run("b", "Review B")],
+      questions: [question("a", 1), question("b", 2)],
+    };
+    await using screen = await render(
+      <WorkflowInbox
+        environmentId={environmentId}
+        scope="needs-you"
+        selectedRunId={null}
+        runOpen={false}
+        onOpenRunDetail={vi.fn()}
+        onCloseRunDetail={vi.fn()}
+        onOpenRun={vi.fn()}
+        shownTab={null}
+        onOpenReference={vi.fn()}
+        onCloseLinked={vi.fn()}
+        onOpenThread={vi.fn()}
+        onOpenDefinitions={vi.fn()}
+      />,
+    );
+    const filter = screen.getByRole("searchbox", { name: "Filter questions" });
+    await filter.click();
+    const composingEnter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    filter.element().dispatchEvent(composingEnter);
+    expect(composingEnter.defaultPrevented).toBe(false);
+    await expect.element(filter).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const list = screen.getByRole("listbox", { name: "Questions" });
+    await expect.element(list).toHaveFocus();
+    const first = selectedRow();
+    const composingNext = new KeyboardEvent("keydown", {
+      key: "j",
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    list.element().dispatchEvent(composingNext);
+    expect(composingNext.defaultPrevented).toBe(false);
+    expect(selectedRow()).toBe(first);
+    expect(state.commands).toEqual([]);
+
+    await userEvent.keyboard("1");
+    await expect.element(screen.getByText("Answer Bug? Press", { exact: false })).toBeVisible();
+    const composingConfirm = new KeyboardEvent("keydown", {
+      key: "Enter",
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    list.element().dispatchEvent(composingConfirm);
+    expect(composingConfirm.defaultPrevented).toBe(false);
+    expect(state.commands).toEqual([]);
+    expect(selectedRow()).toBe(first);
+  });
+
   it("answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
     setup();
     await using _ = await desktop();
