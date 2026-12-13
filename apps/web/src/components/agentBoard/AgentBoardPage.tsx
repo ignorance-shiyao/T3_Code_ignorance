@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
+import {
+  T3GlassLens,
+  T3GlassToolbarLayer,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
+import { FleetPage, type FleetLinkedBoardTask } from "../../workspace/fleet/FleetPage";
 import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts";
 import type {
   ModelSelection,
@@ -31,6 +37,7 @@ import {
   ListChecksIcon,
   ListIcon,
   LoaderCircleIcon,
+  NetworkIcon,
   PanelsTopLeftIcon,
   PencilIcon,
   PlayCircleIcon,
@@ -44,7 +51,7 @@ import {
 import { useGT } from "gt-react";
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from "react";
 
-import { randomUUID } from "../../lib/utils";
+import { cn, randomUUID } from "../../lib/utils";
 import { useProjects, useThreadProjection } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
 import {
@@ -319,6 +326,7 @@ const PRIORITY_RANK: Record<BoardPriority, number> = {
 };
 
 export function AgentBoardPage() {
+  const webglGlassActive = useWebGL2GlassActive();
   const gt = useGT();
   const snapshot = useSyncExternalStore(subscribeBoard, boardSnapshot, () => "[]");
   const tasks = readTasks(snapshot);
@@ -333,6 +341,23 @@ export function AgentBoardPage() {
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortMode, setSortMode] = useState<BoardSortMode>("manual");
+  const [surfaceTab, setSurfaceTab] = useState<"board" | "topology">(() => {
+    try {
+      return localStorage.getItem("t3.agent-board.surface-tab.v1") === "topology"
+        ? "topology"
+        : "board";
+    } catch {
+      return "board";
+    }
+  });
+  const setAndPersistSurfaceTab = (next: "board" | "topology") => {
+    setSurfaceTab(next);
+    try {
+      localStorage.setItem("t3.agent-board.surface-tab.v1", next);
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
   const [selected, setSelected] = useState<string | null>(null);
@@ -770,15 +795,66 @@ export function AgentBoardPage() {
     : null;
 
   return (
-    <main className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-5 py-3 backdrop-blur-xs sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <PanelsTopLeftIcon aria-hidden="true" className="size-4" />
-          </span>
-          <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
-            {gt`Task board`}
-          </h1>
+    <main
+      data-agent-board-page="true"
+      className="ade-workspace-canvas flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+    >
+      <header
+        data-glass-host={webglGlassActive ? "" : undefined}
+        className="ade-page-header ade-glass-bar relative flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-5 py-3 backdrop-blur-xs sm:px-6"
+      >
+        <T3GlassToolbarLayer />
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <PanelsTopLeftIcon aria-hidden="true" className="size-4" />
+            </span>
+            <h1 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+              {gt`Task orchestration`}
+            </h1>
+          </div>
+          <div
+            role="tablist"
+            aria-label={gt`Orchestration view`}
+            data-glass-host={webglGlassActive ? "" : undefined}
+            className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+          >
+            <T3GlassLens value={surfaceTab} />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={surfaceTab === "board"}
+              onClick={() => setAndPersistSurfaceTab("board")}
+              className={cn(
+                "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                surfaceTab === "board"
+                  ? webglGlassActive
+                    ? "text-foreground"
+                    : "bg-background text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <PanelsTopLeftIcon aria-hidden="true" className="size-3.5" />
+              {gt`Board`}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={surfaceTab === "topology"}
+              onClick={() => setAndPersistSurfaceTab("topology")}
+              className={cn(
+                "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                surfaceTab === "topology"
+                  ? webglGlassActive
+                    ? "text-foreground"
+                    : "bg-background text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <NetworkIcon aria-hidden="true" className="size-3.5" />
+              {gt`Topology`}
+            </button>
+          </div>
         </div>
         <Button
           disabled={!tasks || projects.length === 0}
@@ -799,512 +875,543 @@ export function AgentBoardPage() {
           {error || gt`Could not read the saved task board.`}
         </p>
       )}
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20 p-5 sm:p-6">
-          {/* KPI Summary Row */}
-          <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5">
-            <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{gt`Total`}</span>
-                <span className="inline-flex size-6 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <PanelsTopLeftIcon aria-hidden="true" className="size-3.5" />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {totalCount}
-              </div>
-            </div>
-            <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{labels.running}</span>
-                <span className="inline-flex size-6 items-center justify-center rounded-lg bg-info/12 text-info">
-                  <PlayCircleIcon aria-hidden="true" className="size-3.5" />
-                </span>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                  {inProgressCount}
-                </span>
-                {countsByStatus.review > 0 ? (
-                  <span className="text-2xs font-medium text-warning tabular-nums">
-                    +{countsByStatus.review} {labels.review}
+      {surfaceTab === "topology" ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <FleetPage
+            embedded
+            linkedBoardTasks={(() => {
+              const map = new Map<string, FleetLinkedBoardTask>();
+              for (const task of tasks ?? []) {
+                for (const attempt of task.attempts) {
+                  map.set(`${task.environmentId}::${attempt.threadId}`, {
+                    taskId: task.id,
+                    title: task.title,
+                    role: attempt.role,
+                  });
+                }
+              }
+              return map;
+            })()}
+            onOpenBoardTask={(taskId) => {
+              setSelected(taskId);
+              setAndPersistSurfaceTab("board");
+            }}
+          />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20 p-5 sm:p-6">
+            {/* KPI Summary Row */}
+            <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5">
+              <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">{gt`Total`}</span>
+                  <span className="inline-flex size-6 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <PanelsTopLeftIcon aria-hidden="true" className="size-3.5" />
                   </span>
-                ) : null}
-              </div>
-            </div>
-            <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{labels.todo}</span>
-                <span className="inline-flex size-6 items-center justify-center rounded-lg bg-warning/12 text-warning">
-                  <ClockIcon aria-hidden="true" className="size-3.5" />
-                </span>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                  {pendingCount}
-                </span>
-                {countsByStatus.blocked > 0 ? (
-                  <span className="text-2xs font-medium text-destructive tabular-nums">
-                    +{countsByStatus.blocked} {labels.blocked}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-            <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">{labels.done}</span>
-                <span className="inline-flex size-6 items-center justify-center rounded-lg bg-success/12 text-success">
-                  <CircleCheckIcon aria-hidden="true" className="size-3.5" />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {doneCount}
-              </div>
-            </div>
-            <div className="col-span-2 flex flex-col justify-between rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border xl:col-span-1">
-              <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>{gt`7-day completions`}</span>
-                <span className="font-semibold text-success tabular-nums">{completionRate}%</span>
-              </div>
-              <div className="mt-2 flex h-7 items-end gap-1">
-                {trendBars.map((bar) => (
-                  <div
-                    key={bar.id}
-                    aria-label={`${bar.label}: ${bar.count}`}
-                    className={`flex-1 rounded-t-xs transition-colors ${
-                      bar.count > 0 ? "bg-primary/75 hover:bg-primary" : "bg-muted"
-                    }`}
-                    style={{ height: `${bar.height}%` }}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Filter & View Toolbar */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="relative min-w-44 max-w-64 flex-1">
-                <SearchIcon
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder={gt`Search tasks...`}
-                  aria-label={gt`Search tasks`}
-                  className="h-8 w-full rounded-lg border border-input bg-card pr-3 pl-8 text-xs text-foreground shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none"
-                />
-              </div>
-              <BoardSelect
-                compact
-                className="min-w-36 max-w-56"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: "", label: gt`All projects` },
-                  ...projects.map((project) => ({
-                    value: projectKey(project),
-                    label: project.title,
-                  })),
-                ]}
-              />
-              <BoardSelect
-                compact
-                className="min-w-32"
-                value={priorityFilter}
-                onChange={(next) => setPriorityFilter(next as BoardPriority | "")}
-                options={[
-                  {
-                    value: "",
-                    label: gt`All priorities`,
-                  },
-                  {
-                    value: "high",
-                    label: `P0 · ${priorityLabels.high}`,
-                    dotClass: "bg-destructive",
-                  },
-                  {
-                    value: "medium",
-                    label: `P1 · ${priorityLabels.medium}`,
-                    dotClass: "bg-warning",
-                  },
-                  { value: "low", label: `P2 · ${priorityLabels.low}`, dotClass: "bg-primary" },
-                ]}
-              />
-              <BoardSelect
-                compact
-                className="min-w-32"
-                value={sortMode}
-                onChange={(next) => setSortMode(next as BoardSortMode)}
-                options={[
-                  { value: "manual", label: gt`Manual order` },
-                  { value: "priority", label: gt`Sort by priority` },
-                  { value: "scheduled", label: gt`Sort by schedule` },
-                ]}
-              />
-              {hasActiveFilters ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setFilter("");
-                    setPriorityFilter("");
-                    setSearchQuery("");
-                  }}
-                >
-                  {gt`Clear filters`}
-                </Button>
-              ) : null}
-            </div>
-            <div className="inline-flex items-center rounded-lg border border-border/80 bg-card p-0.5 shadow-xs">
-              <button
-                type="button"
-                aria-label={gt`List view`}
-                onClick={() => setViewMode("list")}
-                className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "list" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
-              >
-                <ListIcon aria-hidden="true" className="size-4" />
-              </button>
-              <button
-                type="button"
-                aria-label={gt`Board view`}
-                onClick={() => setViewMode("board")}
-                className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "board" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
-              >
-                <LayoutGridIcon aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-          </div>
-
-          {viewMode === "list" ? (
-            <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border/70 bg-muted/40 text-muted-foreground">
-                    <th className="px-3.5 py-2.5 font-medium">{gt`Priority`}</th>
-                    <th className="px-3.5 py-2.5 font-medium">{gt`Title`}</th>
-                    <th className="px-3.5 py-2.5 font-medium">{gt`Project`}</th>
-                    <th className="px-3.5 py-2.5 font-medium">{gt`Status`}</th>
-                    <th className="px-3.5 py-2.5 font-medium">{gt`Progress`}</th>
-                    <th className="px-3.5 py-2.5 font-medium">{gt`Scheduled`}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                        {gt`No tasks`}
-                      </td>
-                    </tr>
-                  ) : (
-                    filtered.map((task) => {
-                      const st = boardStatus(task, statuses.get(task.id));
-                      const pct = boardProgress(task, st);
-                      const prio = task.priority ?? "medium";
-                      return (
-                        <tr
-                          key={task.id}
-                          onClick={() => {
-                            setSelected(task.id);
-                            setError("");
-                          }}
-                          className={`cursor-pointer border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/35 ${selected === task.id ? "bg-primary/5" : ""}`}
-                        >
-                          <td className="px-3.5 py-2.5">
-                            <span
-                              className={`inline-flex rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
-                            >
-                              {priorityCode[prio]}
-                            </span>
-                          </td>
-                          <td className="px-3.5 py-2.5 font-medium text-foreground">
-                            {task.title}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-muted-foreground">
-                            {projectByKey.get(scopedKey(task.environmentId, task.projectId))
-                              ?.title ?? gt`Project unavailable`}
-                          </td>
-                          <td className="px-3.5 py-2.5">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium ${statusAppearance[st].pill}`}
-                            >
-                              {labels[st]}
-                            </span>
-                          </td>
-                          <td className="px-3.5 py-2.5 tabular-nums font-medium">{pct}%</td>
-                          <td className="px-3.5 py-2.5 tabular-nums text-muted-foreground">
-                            {task.scheduledAt ?? "-"}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <>
-              <select
-                aria-label={gt`Task status`}
-                className={control + " mb-4 lg:hidden"}
-                value={narrowStatus}
-                onChange={(event) => setNarrowStatus(event.target.value as BoardStatus)}
-              >
-                {boardStatuses.map((status) => (
-                  <option key={status} value={status}>
-                    {labels[status]} ({countsByStatus[status]})
-                  </option>
-                ))}
-              </select>
-              <div className="flex-1 overflow-x-auto pb-1">
-                <div className="grid min-h-full gap-3.5 lg:min-w-[920px] lg:grid-cols-5">
-                  {boardStatuses.map((status) => {
-                    const { Icon, color } = statusAppearance[status];
-                    const column = filtered.filter(
-                      (task) => boardStatus(task, statuses.get(task.id)) === status,
-                    );
-                    const canDropHere =
-                      draggingSourceStatus !== null &&
-                      (draggingSourceStatus === status ||
-                        canDropBoardTask(draggingSourceStatus, status));
-                    return (
-                      <section
-                        key={status}
-                        aria-label={labels[status]}
-                        onDragOver={(event) => {
-                          if (!draggingId || !canDropHere) return;
-                          event.preventDefault();
-                          if (dragOverStatus !== status) setDragOverStatus(status);
-                        }}
-                        onDragLeave={() => {
-                          if (dragOverStatus === status) setDragOverStatus(null);
-                        }}
-                        onDrop={(event) => {
-                          if (!canDropHere) return;
-                          event.preventDefault();
-                          void handleDrop(status);
-                        }}
-                        className={`group/col flex min-h-80 min-w-0 flex-col rounded-2xl border p-2.5 transition-colors ${
-                          dragOverStatus === status && canDropHere
-                            ? "border-primary bg-primary/5"
-                            : "border-border/60 bg-background/60"
-                        } ${narrowStatus === status ? "" : "hidden lg:flex"}`}
-                      >
-                        <h2 className="mb-2.5 flex min-h-7 items-center gap-2 px-1.5 text-xs font-semibold text-foreground">
-                          <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />
-                          <span className="min-w-0 flex-1 truncate">{labels[status]}</span>
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-semibold text-muted-foreground tabular-nums">
-                            {column.length}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={!tasks || projects.length === 0}
-                            onClick={() => {
-                              setCreating(true);
-                              setError("");
-                            }}
-                            aria-label={gt`New task`}
-                            className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground group-hover/col:opacity-100 disabled:opacity-30"
-                          >
-                            <PlusIcon aria-hidden="true" className="size-3.5" />
-                          </button>
-                        </h2>
-                        {column.length === 0 && (
-                          <div className="flex flex-1 items-center justify-center rounded-xl px-3 py-12 text-center text-xs text-muted-foreground/70">
-                            {gt`No tasks`}
-                          </div>
-                        )}
-                        <ul className="space-y-2.5">
-                          {column.map((task) => {
-                            const latestAttempt = task.attempts.at(-1);
-                            const taskShell = shell(task);
-                            const activeRole = task.nextRole ?? latestAttempt?.role ?? null;
-                            const prio = task.priority ?? "medium";
-                            const pct = boardProgress(task, status);
-                            const waitingForUser =
-                              status === "running" &&
-                              Boolean(
-                                taskShell?.hasPendingApprovals || taskShell?.hasPendingUserInput,
-                              );
-                            const isOverdue =
-                              Boolean(task.scheduledAt) &&
-                              status !== "done" &&
-                              (task.scheduledAt ?? "") < todayIsoDate();
-                            return (
-                              <li
-                                key={task.id}
-                                draggable
-                                onDragStart={(event) => {
-                                  event.dataTransfer.effectAllowed = "move";
-                                  event.dataTransfer.setData("text/plain", task.id);
-                                  setDraggingId(task.id);
-                                }}
-                                onDragEnd={() => {
-                                  setDraggingId(null);
-                                  setDragOverStatus(null);
-                                  setDragOverTaskId(null);
-                                }}
-                                onDragOver={(event) => {
-                                  if (!draggingId || draggingId === task.id) return;
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  if (dragOverStatus !== status) setDragOverStatus(status);
-                                  if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
-                                }}
-                                onDrop={(event) => {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                  void handleDrop(status, task.id);
-                                }}
-                                className={
-                                  dragOverTaskId === task.id && draggingId !== task.id
-                                    ? "rounded-xl ring-2 ring-primary/60"
-                                    : undefined
-                                }
-                              >
-                                <button
-                                  type="button"
-                                  aria-pressed={selected === task.id}
-                                  onClick={() => {
-                                    setSelected(task.id);
-                                    setError("");
-                                  }}
-                                  className={`w-full cursor-grab rounded-xl border bg-card p-3 text-left shadow-xs transition-all hover:border-ring/60 hover:shadow-sm active:cursor-grabbing ${focusButton} ${selected === task.id ? "border-primary ring-2 ring-primary/15" : "border-border/80"} ${draggingId === task.id ? "opacity-50" : ""}`}
-                                >
-                                  <div className="flex items-start gap-2">
-                                    <span
-                                      className={`mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
-                                    >
-                                      {priorityCode[prio]}
-                                    </span>
-                                    <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-snug break-words text-foreground">
-                                      {task.title}
-                                    </span>
-                                  </div>
-                                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs">
-                                    <span className="max-w-full truncate rounded-md bg-muted/70 px-1.5 py-0.5 text-muted-foreground">
-                                      {projectByKey.get(
-                                        scopedKey(task.environmentId, task.projectId),
-                                      )?.title ?? gt`Project unavailable`}
-                                    </span>
-                                    {activeRole && (
-                                      <span
-                                        className={`rounded-md px-1.5 py-0.5 font-medium ${roleBadgeClass[activeRole]}`}
-                                      >
-                                        {roleShortLabels[activeRole]}
-                                      </span>
-                                    )}
-                                    {task.attempts.length > 0 && (
-                                      <span className="rounded-md bg-muted/60 px-1.5 py-0.5 text-muted-foreground tabular-nums">
-                                        #{task.attempts.length}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {status === "todo" && task.goal && (
-                                    <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-                                      {task.goal}
-                                    </p>
-                                  )}
-                                  <div className="mt-2.5 flex items-center gap-2">
-                                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                                      <div
-                                        className={`h-full rounded-full transition-all ${pct === 100 ? "bg-success" : "bg-primary"}`}
-                                        style={{ width: `${pct}%` }}
-                                      />
-                                    </div>
-                                    <span
-                                      className={`text-2xs font-semibold tabular-nums ${pct === 100 ? "text-success" : "text-muted-foreground"}`}
-                                    >
-                                      {pct}%
-                                    </span>
-                                  </div>
-                                  <div className="mt-2.5 flex items-center justify-between gap-2">
-                                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                                      {latestAttempt ? (
-                                        <>
-                                          {latestAttempt.worktree && (
-                                            <GitBranchIcon
-                                              aria-hidden="true"
-                                              className="size-3 shrink-0 text-muted-foreground"
-                                            />
-                                          )}
-                                          <BoardModelChip
-                                            selection={latestAttempt.model}
-                                            providers={providers.get(task.environmentId)}
-                                            environmentId={task.environmentId}
-                                            className="text-2xs"
-                                          />
-                                        </>
-                                      ) : null}
-                                    </div>
-                                    {task.scheduledAt && (
-                                      <span
-                                        className={`inline-flex shrink-0 items-center gap-1 text-2xs tabular-nums ${isOverdue ? "font-medium text-destructive" : "text-muted-foreground"}`}
-                                      >
-                                        <CalendarIcon
-                                          aria-hidden="true"
-                                          className="size-3 shrink-0"
-                                        />
-                                        {task.scheduledAt.slice(5)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {waitingForUser && (
-                                    <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-warning/12 px-1.5 py-0.5 text-2xs font-medium text-warning">
-                                      {gt`Respond in thread`}
-                                    </span>
-                                  )}
-                                  {status === "blocked" && (
-                                    <span className="mt-2 block text-xs font-medium text-destructive">
-                                      {dispatchAction(task, statuses.get(task.id)) === "confirm"
-                                        ? gt`Confirm previous dispatch`
-                                        : gt`Assign again`}
-                                    </span>
-                                  )}
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </section>
-                    );
-                  })}
+                </div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                  {totalCount}
                 </div>
               </div>
-            </>
+              <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {labels.running}
+                  </span>
+                  <span className="inline-flex size-6 items-center justify-center rounded-lg bg-info/12 text-info">
+                    <PlayCircleIcon aria-hidden="true" className="size-3.5" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                    {inProgressCount}
+                  </span>
+                  {countsByStatus.review > 0 ? (
+                    <span className="text-2xs font-medium text-warning tabular-nums">
+                      +{countsByStatus.review} {labels.review}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">{labels.todo}</span>
+                  <span className="inline-flex size-6 items-center justify-center rounded-lg bg-warning/12 text-warning">
+                    <ClockIcon aria-hidden="true" className="size-3.5" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                    {pendingCount}
+                  </span>
+                  {countsByStatus.blocked > 0 ? (
+                    <span className="text-2xs font-medium text-destructive tabular-nums">
+                      +{countsByStatus.blocked} {labels.blocked}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">{labels.done}</span>
+                  <span className="inline-flex size-6 items-center justify-center rounded-lg bg-success/12 text-success">
+                    <CircleCheckIcon aria-hidden="true" className="size-3.5" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                  {doneCount}
+                </div>
+              </div>
+              <div className="col-span-2 flex flex-col justify-between rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border xl:col-span-1">
+                <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                  <span>{gt`7-day completions`}</span>
+                  <span className="font-semibold text-success tabular-nums">{completionRate}%</span>
+                </div>
+                <div className="mt-2 flex h-7 items-end gap-1">
+                  {trendBars.map((bar) => (
+                    <div
+                      key={bar.id}
+                      aria-label={`${bar.label}: ${bar.count}`}
+                      className={`flex-1 rounded-t-xs transition-colors ${
+                        bar.count > 0 ? "bg-primary/75 hover:bg-primary" : "bg-muted"
+                      }`}
+                      style={{ height: `${bar.height}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Filter & View Toolbar */}
+            <div
+              data-workspace-filters=""
+              className="mb-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative min-w-44 max-w-64 flex-1">
+                  <SearchIcon
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder={gt`Search tasks...`}
+                    aria-label={gt`Search tasks`}
+                    className="h-8 w-full rounded-lg border border-input bg-card pr-3 pl-8 text-xs text-foreground shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none"
+                  />
+                </div>
+                <BoardSelect
+                  compact
+                  className="min-w-36 max-w-56"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "", label: gt`All projects` },
+                    ...projects.map((project) => ({
+                      value: projectKey(project),
+                      label: project.title,
+                    })),
+                  ]}
+                />
+                <BoardSelect
+                  compact
+                  className="min-w-32"
+                  value={priorityFilter}
+                  onChange={(next) => setPriorityFilter(next as BoardPriority | "")}
+                  options={[
+                    {
+                      value: "",
+                      label: gt`All priorities`,
+                    },
+                    {
+                      value: "high",
+                      label: `P0 · ${priorityLabels.high}`,
+                      dotClass: "bg-destructive",
+                    },
+                    {
+                      value: "medium",
+                      label: `P1 · ${priorityLabels.medium}`,
+                      dotClass: "bg-warning",
+                    },
+                    { value: "low", label: `P2 · ${priorityLabels.low}`, dotClass: "bg-primary" },
+                  ]}
+                />
+                <BoardSelect
+                  compact
+                  className="min-w-32"
+                  value={sortMode}
+                  onChange={(next) => setSortMode(next as BoardSortMode)}
+                  options={[
+                    { value: "manual", label: gt`Manual order` },
+                    { value: "priority", label: gt`Sort by priority` },
+                    { value: "scheduled", label: gt`Sort by schedule` },
+                  ]}
+                />
+                {hasActiveFilters ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setFilter("");
+                      setPriorityFilter("");
+                      setSearchQuery("");
+                    }}
+                  >
+                    {gt`Clear filters`}
+                  </Button>
+                ) : null}
+              </div>
+              <div className="inline-flex items-center rounded-lg border border-border/80 bg-card p-0.5 shadow-xs">
+                <button
+                  type="button"
+                  aria-label={gt`List view`}
+                  onClick={() => setViewMode("list")}
+                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "list" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  <ListIcon aria-hidden="true" className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={gt`Board view`}
+                  onClick={() => setViewMode("board")}
+                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "board" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  <LayoutGridIcon aria-hidden="true" className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            {viewMode === "list" ? (
+              <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border/70 bg-muted/40 text-muted-foreground">
+                      <th className="px-3.5 py-2.5 font-medium">{gt`Priority`}</th>
+                      <th className="px-3.5 py-2.5 font-medium">{gt`Title`}</th>
+                      <th className="px-3.5 py-2.5 font-medium">{gt`Project`}</th>
+                      <th className="px-3.5 py-2.5 font-medium">{gt`Status`}</th>
+                      <th className="px-3.5 py-2.5 font-medium">{gt`Progress`}</th>
+                      <th className="px-3.5 py-2.5 font-medium">{gt`Scheduled`}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                          {gt`No tasks`}
+                        </td>
+                      </tr>
+                    ) : (
+                      filtered.map((task) => {
+                        const st = boardStatus(task, statuses.get(task.id));
+                        const pct = boardProgress(task, st);
+                        const prio = task.priority ?? "medium";
+                        return (
+                          <tr
+                            key={task.id}
+                            onClick={() => {
+                              setSelected(task.id);
+                              setError("");
+                            }}
+                            className={`cursor-pointer border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/35 ${selected === task.id ? "bg-primary/5" : ""}`}
+                          >
+                            <td className="px-3.5 py-2.5">
+                              <span
+                                className={`inline-flex rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
+                              >
+                                {priorityCode[prio]}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 font-medium text-foreground">
+                              {task.title}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-muted-foreground">
+                              {projectByKey.get(scopedKey(task.environmentId, task.projectId))
+                                ?.title ?? gt`Project unavailable`}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <span
+                                className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium ${statusAppearance[st].pill}`}
+                              >
+                                {labels[st]}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2.5 tabular-nums font-medium">{pct}%</td>
+                            <td className="px-3.5 py-2.5 tabular-nums text-muted-foreground">
+                              {task.scheduledAt ?? "-"}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <>
+                <select
+                  aria-label={gt`Task status`}
+                  className={control + " mb-4 lg:hidden"}
+                  value={narrowStatus}
+                  onChange={(event) => setNarrowStatus(event.target.value as BoardStatus)}
+                >
+                  {boardStatuses.map((status) => (
+                    <option key={status} value={status}>
+                      {labels[status]} ({countsByStatus[status]})
+                    </option>
+                  ))}
+                </select>
+                <div className="flex-1 overflow-x-auto pb-1">
+                  <div className="grid min-h-full gap-3.5 lg:min-w-[920px] lg:grid-cols-5">
+                    {boardStatuses.map((status) => {
+                      const { Icon, color } = statusAppearance[status];
+                      const column = filtered.filter(
+                        (task) => boardStatus(task, statuses.get(task.id)) === status,
+                      );
+                      const canDropHere =
+                        draggingSourceStatus !== null &&
+                        (draggingSourceStatus === status ||
+                          canDropBoardTask(draggingSourceStatus, status));
+                      return (
+                        <section
+                          key={status}
+                          aria-label={labels[status]}
+                          onDragOver={(event) => {
+                            if (!draggingId || !canDropHere) return;
+                            event.preventDefault();
+                            if (dragOverStatus !== status) setDragOverStatus(status);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverStatus === status) setDragOverStatus(null);
+                          }}
+                          onDrop={(event) => {
+                            if (!canDropHere) return;
+                            event.preventDefault();
+                            void handleDrop(status);
+                          }}
+                          className={`group/col flex min-h-80 min-w-0 flex-col rounded-2xl border p-2.5 transition-colors ${
+                            dragOverStatus === status && canDropHere
+                              ? "border-primary bg-primary/5"
+                              : "border-border/60 bg-background/60"
+                          } ${narrowStatus === status ? "" : "hidden lg:flex"}`}
+                        >
+                          <h2 className="mb-2.5 flex min-h-7 items-center gap-2 px-1.5 text-xs font-semibold text-foreground">
+                            <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />
+                            <span className="min-w-0 flex-1 truncate">{labels[status]}</span>
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-semibold text-muted-foreground tabular-nums">
+                              {column.length}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!tasks || projects.length === 0}
+                              onClick={() => {
+                                setCreating(true);
+                                setError("");
+                              }}
+                              aria-label={gt`New task`}
+                              className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground group-hover/col:opacity-100 disabled:opacity-30"
+                            >
+                              <PlusIcon aria-hidden="true" className="size-3.5" />
+                            </button>
+                          </h2>
+                          {column.length === 0 && (
+                            <div className="flex flex-1 items-center justify-center rounded-xl px-3 py-12 text-center text-xs text-muted-foreground/70">
+                              {gt`No tasks`}
+                            </div>
+                          )}
+                          <ul className="space-y-2.5">
+                            {column.map((task) => {
+                              const latestAttempt = task.attempts.at(-1);
+                              const taskShell = shell(task);
+                              const activeRole = task.nextRole ?? latestAttempt?.role ?? null;
+                              const prio = task.priority ?? "medium";
+                              const pct = boardProgress(task, status);
+                              const waitingForUser =
+                                status === "running" &&
+                                Boolean(
+                                  taskShell?.hasPendingApprovals || taskShell?.hasPendingUserInput,
+                                );
+                              const isOverdue =
+                                Boolean(task.scheduledAt) &&
+                                status !== "done" &&
+                                (task.scheduledAt ?? "") < todayIsoDate();
+                              return (
+                                <li
+                                  key={task.id}
+                                  draggable
+                                  onDragStart={(event) => {
+                                    event.dataTransfer.effectAllowed = "move";
+                                    event.dataTransfer.setData("text/plain", task.id);
+                                    setDraggingId(task.id);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggingId(null);
+                                    setDragOverStatus(null);
+                                    setDragOverTaskId(null);
+                                  }}
+                                  onDragOver={(event) => {
+                                    if (!draggingId || draggingId === task.id) return;
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    if (dragOverStatus !== status) setDragOverStatus(status);
+                                    if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
+                                  }}
+                                  onDrop={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    void handleDrop(status, task.id);
+                                  }}
+                                  className={
+                                    dragOverTaskId === task.id && draggingId !== task.id
+                                      ? "rounded-xl ring-2 ring-primary/60"
+                                      : undefined
+                                  }
+                                >
+                                  <button
+                                    type="button"
+                                    aria-pressed={selected === task.id}
+                                    onClick={() => {
+                                      setSelected(task.id);
+                                      setError("");
+                                    }}
+                                    className={`w-full cursor-grab rounded-xl border bg-card p-3 text-left shadow-xs transition-all hover:border-ring/60 hover:shadow-sm active:cursor-grabbing ${focusButton} ${selected === task.id ? "border-primary ring-2 ring-primary/15" : "border-border/80"} ${draggingId === task.id ? "opacity-50" : ""}`}
+                                  >
+                                    <div className="flex items-start gap-2">
+                                      <span
+                                        className={`mt-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
+                                      >
+                                        {priorityCode[prio]}
+                                      </span>
+                                      <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-snug break-words text-foreground">
+                                        {task.title}
+                                      </span>
+                                    </div>
+                                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-2xs">
+                                      <span className="max-w-full truncate rounded-md bg-muted/70 px-1.5 py-0.5 text-muted-foreground">
+                                        {projectByKey.get(
+                                          scopedKey(task.environmentId, task.projectId),
+                                        )?.title ?? gt`Project unavailable`}
+                                      </span>
+                                      {activeRole && (
+                                        <span
+                                          className={`rounded-md px-1.5 py-0.5 font-medium ${roleBadgeClass[activeRole]}`}
+                                        >
+                                          {roleShortLabels[activeRole]}
+                                        </span>
+                                      )}
+                                      {task.attempts.length > 0 && (
+                                        <span className="rounded-md bg-muted/60 px-1.5 py-0.5 text-muted-foreground tabular-nums">
+                                          #{task.attempts.length}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {status === "todo" && task.goal && (
+                                      <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+                                        {task.goal}
+                                      </p>
+                                    )}
+                                    <div className="mt-2.5 flex items-center gap-2">
+                                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                                        <div
+                                          className={`h-full rounded-full transition-all ${pct === 100 ? "bg-success" : "bg-primary"}`}
+                                          style={{ width: `${pct}%` }}
+                                        />
+                                      </div>
+                                      <span
+                                        className={`text-2xs font-semibold tabular-nums ${pct === 100 ? "text-success" : "text-muted-foreground"}`}
+                                      >
+                                        {pct}%
+                                      </span>
+                                    </div>
+                                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                        {latestAttempt ? (
+                                          <>
+                                            {latestAttempt.worktree && (
+                                              <GitBranchIcon
+                                                aria-hidden="true"
+                                                className="size-3 shrink-0 text-muted-foreground"
+                                              />
+                                            )}
+                                            <BoardModelChip
+                                              selection={latestAttempt.model}
+                                              providers={providers.get(task.environmentId)}
+                                              environmentId={task.environmentId}
+                                              className="text-2xs"
+                                            />
+                                          </>
+                                        ) : null}
+                                      </div>
+                                      {task.scheduledAt && (
+                                        <span
+                                          className={`inline-flex shrink-0 items-center gap-1 text-2xs tabular-nums ${isOverdue ? "font-medium text-destructive" : "text-muted-foreground"}`}
+                                        >
+                                          <CalendarIcon
+                                            aria-hidden="true"
+                                            className="size-3 shrink-0"
+                                          />
+                                          {task.scheduledAt.slice(5)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {waitingForUser && (
+                                      <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-warning/12 px-1.5 py-0.5 text-2xs font-medium text-warning">
+                                        {gt`Respond in thread`}
+                                      </span>
+                                    )}
+                                    {status === "blocked" && (
+                                      <span className="mt-2 block text-xs font-medium text-destructive">
+                                        {dispatchAction(task, statuses.get(task.id)) === "confirm"
+                                          ? gt`Confirm previous dispatch`
+                                          : gt`Assign again`}
+                                      </span>
+                                    )}
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </section>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          {active && (
+            <aside
+              data-board-inspector=""
+              className="w-full shrink-0 overflow-auto border-t border-border/75 bg-background p-4 sm:p-5 lg:w-[480px] lg:border-t-0 lg:border-l xl:w-[520px]"
+              aria-label={gt`Task details`}
+            >
+              <TaskDetails
+                key={active.id}
+                task={active}
+                project={activeProject || undefined}
+                providers={providers.get(active.environmentId)}
+                shell={shell(active)}
+                runStatus={statuses.get(active.id)}
+                runningCount={countsByStatus.running}
+                sourceThreads={[...threads.values()].filter(
+                  (thread) =>
+                    thread.environmentId === active.environmentId &&
+                    thread.projectId === active.projectId,
+                )}
+                statusLabel={labels[boardStatus(active, statuses.get(active.id))]}
+                onClose={() => {
+                  setSelected(null);
+                  setError("");
+                }}
+                onDeleted={() => setSelected(null)}
+              />
+            </aside>
           )}
         </div>
-        {active && (
-          <aside
-            className="w-full shrink-0 overflow-auto border-t border-border/75 bg-background p-4 sm:p-5 lg:w-[480px] lg:border-t-0 lg:border-l xl:w-[520px]"
-            aria-label={gt`Task details`}
-          >
-            <TaskDetails
-              key={active.id}
-              task={active}
-              project={activeProject || undefined}
-              providers={providers.get(active.environmentId)}
-              shell={shell(active)}
-              runStatus={statuses.get(active.id)}
-              runningCount={countsByStatus.running}
-              sourceThreads={[...threads.values()].filter(
-                (thread) =>
-                  thread.environmentId === active.environmentId &&
-                  thread.projectId === active.projectId,
-              )}
-              statusLabel={labels[boardStatus(active, statuses.get(active.id))]}
-              onClose={() => {
-                setSelected(null);
-                setError("");
-              }}
-              onDeleted={() => setSelected(null)}
-            />
-          </aside>
-        )}
-      </div>
+      )}
       {creating && (
         <CreateTaskModal
           projects={projects}
@@ -2367,7 +2474,10 @@ function CreateTaskModal({
       }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
+      <div
+        data-board-dialog=""
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
           <div className="flex items-center gap-2.5 text-base font-semibold text-foreground">
             <span className="flex size-6 items-center justify-center rounded-lg bg-primary text-primary-foreground">

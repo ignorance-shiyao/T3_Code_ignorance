@@ -1,0 +1,270 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  buildFleetGraph,
+  deriveHostMetrics,
+  fleetThreadKey,
+  HOST_METRICS_STALE_MS,
+  type FleetEnvironmentInput,
+  type FleetThreadInput,
+} from "./fleetGraph";
+
+const NOW_MS = Date.parse("2026-12-13T12:00:00.000Z");
+
+const ENV_LOCAL = "env-local" as EnvironmentId;
+const ENV_REMOTE = "env-remote" as EnvironmentId;
+const PROJ_A = "proj-a" as ProjectId;
+const PROJ_B = "proj-b" as ProjectId;
+
+function makeEnv(
+  id: EnvironmentId,
+  overrides: Partial<FleetEnvironmentInput> = {},
+): FleetEnvironmentInput {
+  return {
+    environmentId: id,
+    label: id === ENV_LOCAL ? "MacBook Pro" : "GPU Box",
+    connected: true,
+    relayManaged: id === ENV_REMOTE,
+    resources: null,
+    resourcesReceivedAt: 0,
+    ...overrides,
+  };
+}
+
+function makeThread(id: string, overrides: Partial<FleetThreadInput> = {}): FleetThreadInput {
+  return {
+    environmentId: ENV_LOCAL,
+    id: id as ThreadId,
+    projectId: PROJ_A,
+    projectName: "t3code-web",
+    title: `Thread ${id}`,
+    modelName: "claude-sonnet-4",
+    branch: "custom",
+    updatedAt: "2026-12-13T11:55:00.000Z",
+    archivedAt: null,
+    deletedAt: null,
+    settledAt: null,
+    settledOverride: null,
+    snoozedUntil: null,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    hasActionableProposedPlan: false,
+    runningSubagentCount: 0,
+    remoteWorking: false,
+    latestRunStatus: "completed",
+    runtimeStatus: "idle",
+    parentThreadId: null,
+    relationshipToParent: null,
+    delegatedFrom: null,
+    ...overrides,
+  };
+}
+
+describe("fleetGraph", () => {
+  it("groups live threads by machine and keeps parent-child lineage + cross-machine dashed edges", () => {
+    const parent = makeThread("parent-1", {
+      title: "Refactor optical engine",
+      runtimeStatus: "running",
+      runningSubagentCount: 1,
+    });
+    const localChild = makeThread("child-local", {
+      title: "Write unit tests",
+      runtimeStatus: "running",
+      parentThreadId: "parent-1" as ThreadId,
+      relationshipToParent: "subagent",
+    });
+    const remoteChild = makeThread("child-remote", {
+      environmentId: ENV_REMOTE,
+      projectId: PROJ_B,
+      projectName: "worker-gpu",
+      title: "Run benchmark on GPU box",
+      hasPendingApprovals: true,
+      delegatedFrom: {
+        environmentId: ENV_LOCAL,
+        threadId: "parent-1" as ThreadId,
+        title: "Refactor optical engine",
+      },
+    });
+    const idleRecent = makeThread("idle-1", {
+      title: "Settled yesterday",
+      updatedAt: "2026-12-13T10:00:00.000Z",
+    });
+
+    const graph = buildFleetGraph({
+      environments: [makeEnv(ENV_LOCAL), makeEnv(ENV_REMOTE)],
+      threads: [parent, localChild, remoteChild, idleRecent],
+      range: "live",
+      groupByProject: true,
+      environmentFilter: "all",
+      searchQuery: "",
+      pinnedKeys: new Set(),
+      customPositions: {},
+      nowMs: NOW_MS,
+    });
+
+    expect(graph.hubs).toHaveLength(2);
+    expect(graph.cards.map((c) => c.threadId)).toEqual(["parent-1", "child-local", "child-remote"]);
+    expect(graph.frames).toHaveLength(2);
+    expect(graph.shelfThreads.map((t) => t.id)).toEqual(["idle-1"]);
+    expect(graph.summary).toEqual({
+      totalNodes: 3,
+      runningCount: 2,
+      attentionCount: 1,
+      onlineHosts: 2,
+      totalHosts: 2,
+    });
+
+    const remoteEdge = graph.edges.find(
+      (e) => e.toKey === fleetThreadKey(ENV_REMOTE, "child-remote" as ThreadId),
+    );
+    expect(remoteEdge?.remote).toBe(true);
+    expect(remoteEdge?.attention).toBe(true);
+
+    const localEdge = graph.edges.find(
+      (e) => e.toKey === fleetThreadKey(ENV_LOCAL, "child-local" as ThreadId),
+    );
+    expect(localEdge?.remote).toBe(false);
+    expect(localEdge?.fromKey).toBe(fleetThreadKey(ENV_LOCAL, "parent-1" as ThreadId));
+  });
+
+  it("preserves ancestor context when search matches only a child thread", () => {
+    const parent = makeThread("root-a", {
+      title: "Main orchestrator",
+      runtimeStatus: "running",
+    });
+    const child = makeThread("sub-b", {
+      title: "Fix WebGL2 shader",
+      runtimeStatus: "running",
+      parentThreadId: "root-a" as ThreadId,
+      relationshipToParent: "subagent",
+    });
+    const unrelated = makeThread("other-c", {
+      title: "Update README",
+      runtimeStatus: "running",
+    });
+
+    const graph = buildFleetGraph({
+      environments: [makeEnv(ENV_LOCAL)],
+      threads: [parent, child, unrelated],
+      range: "live",
+      groupByProject: false,
+      environmentFilter: "all",
+      searchQuery: "webgl2",
+      pinnedKeys: new Set(),
+      customPositions: {},
+      nowMs: NOW_MS,
+    });
+
+    expect(graph.cards.map((c) => c.threadId)).toEqual(["root-a", "sub-b"]);
+  });
+
+  it("includes pinned idle threads in live mode and respects 24h window", () => {
+    const recentIdle = makeThread("recent-1", {
+      updatedAt: "2026-12-13T06:00:00.000Z",
+    });
+    const oldIdle = makeThread("old-1", {
+      updatedAt: "2026-12-08T06:00:00.000Z",
+    });
+
+    const liveWithPin = buildFleetGraph({
+      environments: [makeEnv(ENV_LOCAL)],
+      threads: [recentIdle, oldIdle],
+      range: "live",
+      groupByProject: false,
+      environmentFilter: "all",
+      searchQuery: "",
+      pinnedKeys: new Set([fleetThreadKey(ENV_LOCAL, "old-1" as ThreadId)]),
+      customPositions: {},
+      nowMs: NOW_MS,
+    });
+    expect(liveWithPin.cards.map((c) => c.threadId)).toEqual(["old-1"]);
+    expect(liveWithPin.cards[0]?.isPinned).toBe(true);
+
+    const dayGraph = buildFleetGraph({
+      environments: [makeEnv(ENV_LOCAL)],
+      threads: [recentIdle, oldIdle],
+      range: "24h",
+      groupByProject: false,
+      environmentFilter: "all",
+      searchQuery: "",
+      pinnedKeys: new Set(),
+      customPositions: {},
+      nowMs: NOW_MS,
+    });
+    expect(dayGraph.cards.map((c) => c.threadId)).toEqual(["recent-1"]);
+  });
+
+  it("derives real CPU and RAM percentages and marks snapshots stale after 35s", () => {
+    const fresh = deriveHostMetrics(
+      {
+        sampledAt: NOW_MS - 5_000,
+        cpuUtilization: 0.426,
+        cpuCount: 12,
+        availableMemoryBytes: 8 * 1024 ** 3,
+        totalMemoryBytes: 32 * 1024 ** 3,
+      },
+      NOW_MS - 5_000,
+      NOW_MS,
+    );
+    expect(fresh).toEqual({
+      cpuPercent: 43,
+      cpuCount: 12,
+      memoryUsedPercent: 75,
+      memoryUsedGb: 24,
+      memoryTotalGb: 32,
+      fresh: true,
+    });
+
+    const stale = deriveHostMetrics(
+      {
+        sampledAt: NOW_MS - HOST_METRICS_STALE_MS - 2_000,
+        cpuUtilization: 0.1,
+        cpuCount: 8,
+        availableMemoryBytes: 4 * 1024 ** 3,
+        totalMemoryBytes: 16 * 1024 ** 3,
+      },
+      NOW_MS - HOST_METRICS_STALE_MS - 2_000,
+      NOW_MS,
+    );
+    expect(stale?.fresh).toBe(false);
+  });
+
+  it("places multiple projects side-by-side without overlapping frames and builds color legend", () => {
+    const t1 = makeThread("p1-a", {
+      projectId: "proj-alpha" as ProjectId,
+      projectName: "Alpha",
+      runtimeStatus: "running",
+    });
+    const t2 = makeThread("p2-a", {
+      projectId: "proj-beta" as ProjectId,
+      projectName: "Beta",
+      runtimeStatus: "running",
+    });
+    const t3 = makeThread("p3-a", {
+      projectId: "proj-gamma" as ProjectId,
+      projectName: "Gamma",
+      runtimeStatus: "running",
+    });
+
+    const graph = buildFleetGraph({
+      environments: [makeEnv(ENV_LOCAL)],
+      threads: [t1, t2, t3],
+      range: "live",
+      groupByProject: true,
+      environmentFilter: "all",
+      searchQuery: "",
+      pinnedKeys: new Set(),
+      customPositions: {},
+      nowMs: NOW_MS,
+    });
+
+    expect(graph.frames).toHaveLength(3);
+    expect(graph.projects).toHaveLength(3);
+    const [f0, f1, f2] = graph.frames;
+    expect(f0!.x + f0!.w).toBeLessThan(f1!.x);
+    expect(f1!.x + f1!.w).toBeLessThan(f2!.x);
+    expect(f0!.y).toBe(f1!.y);
+    expect(f1!.y).toBe(f2!.y);
+  });
+});

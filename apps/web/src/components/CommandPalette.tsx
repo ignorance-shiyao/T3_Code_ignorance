@@ -2013,8 +2013,20 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:agent-board",
-    searchTerms: ["tasks", "board", "agent", "任务看板"],
-    title: gt`Open task board`,
+    searchTerms: [
+      "tasks",
+      "orchestration",
+      "board",
+      "fleet",
+      "topology",
+      "canvas",
+      "agent",
+      "任务编排",
+      "任务看板",
+      "拓扑",
+      "画布",
+    ],
+    title: gt`Open task orchestration`,
     icon: <PanelsTopLeftIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigate({ to: "/agent-board" });
