@@ -131,3 +131,21 @@ it("changes the visible review category with radio-group arrow keys", async () =
   await expect.element(all).toHaveFocus();
   await expect.element(screen.getByText("Check the result")).toBeVisible();
 });
+
+it("keeps the review title and details labels visible while composing an annotation", async () => {
+  await using screen = await render(<ReviewCenterPage />);
+  const title = screen.getByRole("textbox", { name: "Title", exact: true });
+  const details = screen.getByRole("textbox", { name: "Details", exact: true });
+  const add = screen.getByRole("button", { name: "Add item" });
+  await expect.element(add).toBeDisabled();
+  await title.fill("Synthetic annotation");
+  await details.fill("Check the rendered spacing.");
+  await expect.element(screen.getByText("Title", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Details", { exact: true })).toBeVisible();
+  await expect.element(title).toHaveValue("Synthetic annotation");
+  await expect.element(details).toHaveValue("Check the rendered spacing.");
+  await expect.element(add).toBeEnabled();
+  await screen.getByRole("combobox", { name: "Feedback type" }).selectOptions("code_diff");
+  await expect.element(title).toHaveValue("Synthetic annotation");
+  await expect.element(details).toHaveValue("Check the rendered spacing.");
+});

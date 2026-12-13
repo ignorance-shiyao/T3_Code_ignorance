@@ -331,20 +331,26 @@ export function ReviewCenterPage() {
               />
             ) : null}
 
-            <Input
-              size="sm"
-              value={draftTitle}
-              onChange={(event) => setDraftTitle(event.currentTarget.value)}
-              placeholder={gt`Short summary of the issue or requested adjustment...`}
-            />
+            <label className="block space-y-1">
+              <span className="block text-xs font-medium text-foreground">{gt`Title`}</span>
+              <Input
+                size="sm"
+                value={draftTitle}
+                onChange={(event) => setDraftTitle(event.currentTarget.value)}
+                placeholder={gt`Short summary of the issue or requested adjustment...`}
+              />
+            </label>
 
-            <textarea
-              rows={2}
-              value={draftDetail}
-              onChange={(event) => setDraftDetail(event.currentTarget.value)}
-              placeholder={gt`Expected behavior, visual details, or verification criteria...`}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-            />
+            <label className="block space-y-1">
+              <span className="block text-xs font-medium text-foreground">{gt`Details`}</span>
+              <textarea
+                rows={2}
+                value={draftDetail}
+                onChange={(event) => setDraftDetail(event.currentTarget.value)}
+                placeholder={gt`Expected behavior, visual details, or verification criteria...`}
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
+              />
+            </label>
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-2xs text-muted-foreground">
