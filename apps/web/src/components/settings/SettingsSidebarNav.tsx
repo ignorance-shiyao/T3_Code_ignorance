@@ -50,6 +50,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarInput,
+  useSidebar,
 } from "../ui/sidebar";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
@@ -146,6 +147,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const currentHash = useLocation({ select: (location) => location.hash });
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const returnCompactSearchFocus = useRef(false);
+  const { isMobile } = useSidebar();
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
@@ -245,10 +248,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && (query || event.repeat)) {
+    if (event.key === "Escape" && (query || event.repeat || (isMobile && compactSearchOpen))) {
       event.preventDefault();
       event.stopPropagation();
-      clearSearch();
+      if (query) clearSearch();
+      else if (!event.repeat && isMobile && compactSearchOpen) {
+        returnCompactSearchFocus.current = true;
+        setCompactSearchOpen(false);
+      }
       return;
     }
     if (results.length === 0) return;
@@ -408,6 +415,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         aria-label={gt`Search settings`}
+                        ref={(trigger) => {
+                          if (!trigger || !returnCompactSearchFocus.current) return;
+                          returnCompactSearchFocus.current = false;
+                          trigger.focus();
+                        }}
                         onClick={() => setCompactSearchOpen(true)}
                       >
                         <SearchIcon />
