@@ -1,0 +1,272 @@
+From 73984a2dd155429217514a964d044782348a4a40 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 14:19:25 -0500
+Subject: [PATCH] fix(web): revalidate review draft confirmation before writing
+
+---
+ .../ReviewCenterPage.browser.test.tsx         | 116 ++++++++++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   |  56 ++++++---
+ 2 files changed, 153 insertions(+), 19 deletions(-)
+ create mode 100644 apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+new file mode 100644
+index 00000000..2dacdb70
+--- /dev/null
++++ b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+@@ -0,0 +1,116 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import * as Atom from "effect/reactivity/Atom";
++import { expect, it, vi } from "vite-plus/test";
++import "~/index.css";
++import { act, render } from "../../test/render";
++import { useComposerDraftStore } from "../composerDraftStore";
++import { ReviewCenterPage } from "./ReviewCenterPage";
++
++const fixture = vi.hoisted(() => ({
++  navigate: vi.fn(async () => {}),
++  environmentId: "review-fixture-environment",
++}));
++vi.mock(import("@tanstack/react-router"), async (original) => ({
++  ...(await original()),
++  useNavigate: (() => fixture.navigate) as never,
++}));
++vi.mock(import("../state/entities"), async (original) => ({
++  ...(await original()),
++  useProjects: (() => []) as never,
++}));
++vi.mock("../state/threads", () => ({
++  environmentThreadShells: {
++    threadShellsAtom: Atom.make([
++      {
++        environmentId: fixture.environmentId,
++        id: "a",
++        title: "Alpha thread",
++        updatedAt: "2026-01-02",
++      },
++      {
++        environmentId: fixture.environmentId,
++        id: "b",
++        title: "Beta thread",
++        updatedAt: "2026-01-01",
++      },
++    ]),
++    quietThreadShellsAtom: Atom.make([]),
++  },
++}));
++vi.mock(import("./reviewCenterStore"), async (original) => ({
++  ...(await original()),
++  useReviewCenterItems: () => [
++    {
++      id: "review-item",
++      kind: "code_diff",
++      status: "pending",
++      title: "Check the result",
++      detail: "Verify the rendered state",
++      createdAt: "",
++      updatedAt: "",
++    },
++  ],
++}));
++
++const a = {
++  environmentId: EnvironmentId.make(fixture.environmentId),
++  threadId: ThreadId.make("a"),
++};
++const b = {
++  environmentId: EnvironmentId.make(fixture.environmentId),
++  threadId: ThreadId.make("b"),
++};
++const store = () => useComposerDraftStore.getState();
++
++it("cancels a replacement confirmation when the destination thread changes", async () => {
++  fixture.navigate.mockClear();
++  store().setPrompt(a, "Alpha unsent draft");
++  store().setPrompt(b, "Beta unsent draft");
++  try {
++    await using screen = await render(<ReviewCenterPage />);
++    const send = screen.getByRole("button", { name: /^Send to composer/ });
++    const replace = screen.getByRole("button", { name: "Replace draft" });
++    const thread = screen.getByRole("combobox", { name: "Target thread for feedback" });
++    await send.click();
++    await expect.element(screen.getByText("Alpha unsent draft")).toBeVisible();
++    await thread.selectOptions(`${fixture.environmentId}:b`);
++    await expect.element(replace).not.toBeInTheDocument();
++    expect(store().getComposerDraft(a)?.prompt).toBe("Alpha unsent draft");
++    expect(store().getComposerDraft(b)?.prompt).toBe("Beta unsent draft");
++    expect(fixture.navigate).not.toHaveBeenCalled();
++
++    await send.click();
++    await expect.element(screen.getByText("Beta unsent draft")).toBeVisible();
++    await replace.click();
++    expect(store().getComposerDraft(a)?.prompt).toBe("Alpha unsent draft");
++    expect(store().getComposerDraft(b)?.prompt).toContain("Check the result");
++    expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
++      to: "/$environmentId/$threadId",
++      params: { environmentId: fixture.environmentId, threadId: b.threadId },
++    });
++  } finally {
++    store().setPrompt(a, "");
++    store().setPrompt(b, "");
++  }
++});
++
++it("does not replace a draft that changed after its old content was shown", async () => {
++  fixture.navigate.mockClear();
++  store().setPrompt(a, "Alpha initial draft");
++  try {
++    await using screen = await render(<ReviewCenterPage />);
++    await screen.getByRole("button", { name: /^Send to composer/ }).click();
++    await expect.element(screen.getByText("Alpha initial draft")).toBeVisible();
++    await act(() => store().setPrompt(a, "Alpha edited in another view"));
++    await screen.getByRole("button", { name: "Replace draft" }).click();
++    expect(store().getComposerDraft(a)?.prompt).toBe("Alpha edited in another view");
++    expect(fixture.navigate).not.toHaveBeenCalled();
++    await expect.element(screen.getByText("Alpha edited in another view")).toBeVisible();
++    await screen.getByRole("button", { name: "Append to draft" }).click();
++    expect(store().getComposerDraft(a)?.prompt).toMatch(
++      /^Alpha edited in another view\n\nPlease address/,
++    );
++  } finally {
++    store().setPrompt(a, "");
++  }
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index 74ec8e57..fb2eca2b 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -1,5 +1,6 @@
+ import { useAtomValue } from "@effect/atom-react";
+ import { useNavigate } from "@tanstack/react-router";
++import type { ScopedThreadRef } from "@t3tools/contracts";
+ import { useGT } from "gt-react";
+ import {
+   CheckCircle2Icon,
+@@ -55,6 +56,7 @@ export function ReviewCenterPage() {
+   const [targetThreadKey, setTargetThreadKey] = useState("");
+   const [copiedNotice, setCopiedNotice] = useState(false);
+   const [draftConflict, setDraftConflict] = useState<{
++    readonly target: ScopedThreadRef;
+     readonly existingPrompt: string;
+     readonly feedbackPrompt: string;
+   } | null>(null);
+@@ -73,13 +75,19 @@ export function ReviewCenterPage() {
+     availableThreads[0] ??
+     null;
+ 
++  const activeConflict =
++    draftConflict?.target.environmentId === selectedThread?.environmentId &&
++    draftConflict?.target.threadId === selectedThread?.id
++      ? draftConflict
++      : null;
++
+   const visibleItems = items.filter((item) => {
+     if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+     if (statusFilter !== "all" && item.status !== statusFilter) return false;
+     return true;
+   });
+ 
+-  const actionableCount = items.filter((item) => item.status !== "resolved").length;
++  const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
+ 
+   const handleSubmit = (event: FormEvent) => {
+     event.preventDefault();
+@@ -111,19 +119,18 @@ export function ReviewCenterPage() {
+     }
+   };
+ 
+-  const applyFeedbackToComposer = (mode: "append" | "replace", feedbackPrompt: string) => {
+-    if (!selectedThread) return;
+-    const target = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
++  const applyFeedbackToComposer = (
++    target: ScopedThreadRef,
++    mode: "append" | "replace",
++    feedbackPrompt: string,
++  ) => {
+     const existing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
+     const merged = mergeComposerFeedbackDraft(existing, feedbackPrompt, mode);
+     useComposerDraftStore.getState().setPrompt(target, merged);
+     setDraftConflict(null);
+     void navigate({
+       to: "/$environmentId/$threadId",
+-      params: {
+-        environmentId: selectedThread.environmentId,
+-        threadId: selectedThread.id,
+-      },
++      params: { environmentId: target.environmentId, threadId: target.threadId },
+     });
+   };
+ 
+@@ -134,10 +141,22 @@ export function ReviewCenterPage() {
+     const target = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
+     const existing = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
+     if (existing.trim().length > 0) {
+-      setDraftConflict({ existingPrompt: existing.trim(), feedbackPrompt: prompt });
++      setDraftConflict({ target, existingPrompt: existing, feedbackPrompt: prompt });
+       return;
+     }
+-    applyFeedbackToComposer("replace", prompt);
++    applyFeedbackToComposer(target, "replace", prompt);
++  };
++
++  const confirmDraftChange = (mode: "append" | "replace") => {
++    if (!activeConflict) return;
++    const { target, existingPrompt, feedbackPrompt } = activeConflict;
++    const current = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
++    if (current !== existingPrompt) {
++      // Another view can edit the same draft while the confirmation is visible.
++      setDraftConflict(current.trim() ? { target, existingPrompt: current, feedbackPrompt } : null);
++      return;
++    }
++    applyFeedbackToComposer(target, mode, feedbackPrompt);
+   };
+ 
+   return (
+@@ -165,7 +184,10 @@ export function ReviewCenterPage() {
+             <select
+               aria-label={gt`Target thread for feedback`}
+               value={selectedThread ? `${selectedThread.environmentId}:${selectedThread.id}` : ""}
+-              onChange={(event) => setTargetThreadKey(event.currentTarget.value)}
++              onChange={(event) => {
++                setTargetThreadKey(event.currentTarget.value);
++                setDraftConflict(null);
++              }}
+               className="h-7 max-w-44 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+             >
+               {availableThreads.slice(0, 20).map((thread) => {
+@@ -202,7 +224,7 @@ export function ReviewCenterPage() {
+ 
+       <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
+         <div className="mx-auto max-w-4xl space-y-5">
+-          {draftConflict ? (
++          {activeConflict ? (
+             <div
+               role="alert"
+               className="ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/45 bg-warning/10 p-3.5 text-xs"
+@@ -212,22 +234,18 @@ export function ReviewCenterPage() {
+                   {gt`Target thread already has an unsent draft`}
+                 </div>
+                 <p className="mt-0.5 truncate text-muted-foreground">
+-                  {draftConflict.existingPrompt.slice(0, 120)}
++                  {activeConflict.existingPrompt.trim().slice(0, 120)}
+                 </p>
+               </div>
+               <div className="flex flex-wrap items-center gap-1.5">
+-                <Button
+-                  type="button"
+-                  size="xs"
+-                  onClick={() => applyFeedbackToComposer("append", draftConflict.feedbackPrompt)}
+-                >
++                <Button type="button" size="xs" onClick={() => confirmDraftChange("append")}>
+                   {gt`Append to draft`}
+                 </Button>
+                 <Button
+                   type="button"
+                   size="xs"
+                   variant="outline"
+-                  onClick={() => applyFeedbackToComposer("replace", draftConflict.feedbackPrompt)}
++                  onClick={() => confirmDraftChange("replace")}
+                 >
+                   {gt`Replace draft`}
+                 </Button>
