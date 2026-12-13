@@ -17,7 +17,7 @@ import {
   PlayIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
 
 import {
   type ComposerFileAttachment,
@@ -73,6 +73,32 @@ function ComposerAttachmentUploadProgress({
   fallback?: string;
 }) {
   return useAttachmentUploadProgress(id, upload) ?? fallback ?? null;
+}
+
+function ComposerMediaUploadState({ name, children }: { name: string; children?: ReactNode }) {
+  return (
+    <span
+      tabIndex={-1}
+      data-media-upload-state=""
+      className={cn(
+        "group/upload-state pointer-events-none absolute inset-x-0 bottom-0 truncate px-1 text-center text-3xs text-foreground focus:bg-background focus:outline-2 focus:-outline-offset-2 focus:outline-ring",
+        children && "bg-background/85",
+      )}
+    >
+      <span className={children ? "sr-only" : "hidden group-focus/upload-state:inline"}>
+        {name}
+      </span>
+      {children}
+    </span>
+  );
+}
+
+function focusMediaUploadState(button: HTMLButtonElement) {
+  if (!button.matches(":focus")) return;
+  // Keep a non-action focus target mounted even across the retry queue's transient states.
+  button.parentElement
+    ?.querySelector<HTMLElement>("[data-media-upload-state]")
+    ?.focus({ preventScroll: true });
 }
 
 function ComposerImageFallback() {
@@ -308,17 +334,15 @@ export function ComposerAttachmentMediaRow({
                   }
                 />
               )}
-              {(!ready || upload?.status === "uploading") && (
-                <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
-                  {upload?.status === "uploading" ? (
-                    <ComposerAttachmentUploadProgress id={image.id} upload={upload} />
-                  ) : (
-                    gt({
-                      context: "attachment status while an image is being processed",
-                    })`Preparing`
-                  )}
-                </span>
-              )}
+              <ComposerMediaUploadState name={image.name}>
+                {upload?.status === "uploading" ? (
+                  <ComposerAttachmentUploadProgress id={image.id} upload={upload} />
+                ) : !ready ? (
+                  gt({
+                    context: "attachment status while an image is being processed",
+                  })`Preparing`
+                ) : null}
+              </ComposerMediaUploadState>
               {ready && upload?.status === "failed" && (
                 <SharedTooltipTrigger
                   render={
@@ -326,13 +350,14 @@ export function ComposerAttachmentMediaRow({
                       variant="overlay"
                       size="icon-xs"
                       className="absolute bottom-1 left-1"
-                      onClick={() =>
+                      onClick={(event) => {
+                        focusMediaUploadState(event.currentTarget);
                         retryAttachmentUpload({
                           environmentId,
                           image: ready,
                           draftTarget: attachmentDraftTarget,
-                        })
-                      }
+                        });
+                      }}
                       disabled={!canOperateThread}
                       aria-label={gt`Retry upload for ${{ name: image.name }}`}
                     />
@@ -410,11 +435,11 @@ export function ComposerAttachmentMediaRow({
               )}
               <PlayIcon className="relative z-10 size-4 fill-current drop-shadow-md" />
             </button>
-            {upload?.status === "uploading" && (
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-background/85 px-1 text-center text-3xs text-foreground">
+            <ComposerMediaUploadState name={file.name}>
+              {upload?.status === "uploading" ? (
                 <ComposerAttachmentUploadProgress id={file.id} upload={upload} />
-              </span>
-            )}
+              ) : null}
+            </ComposerMediaUploadState>
             {upload?.status === "failed" && (
               <SharedTooltipTrigger
                 render={
@@ -422,13 +447,14 @@ export function ComposerAttachmentMediaRow({
                     variant="overlay"
                     size="icon-xs"
                     className="absolute bottom-1 left-1"
-                    onClick={() =>
+                    onClick={(event) => {
+                      focusMediaUploadState(event.currentTarget);
                       retryAttachmentUpload({
                         environmentId,
                         image: file,
                         draftTarget: attachmentDraftTarget,
-                      })
-                    }
+                      });
+                    }}
                     disabled={!canOperateThread}
                     aria-label={gt`Retry upload for ${{ name: file.name }}`}
                   />
