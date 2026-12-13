@@ -198,9 +198,8 @@ export function PreviewChromeRow({
               }
             />
           </Tooltip>
-          {onOpenInBrowser && !inputFocused ? (
+          {onOpenInBrowser ? (
             <InputGroupAddon align="inline-end">
-              {}
               <span className="pointer-events-none flex opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/address:pointer-events-auto group-hover/address:opacity-100">
                 <SharedTooltipTrigger
                   render={
