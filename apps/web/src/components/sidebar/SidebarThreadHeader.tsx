@@ -1,5 +1,5 @@
-import { useGT, useLocale } from "gt-react";
-import { BellDotIcon, HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { useGT } from "gt-react";
+import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
+import { ActivityCenterButton } from "../activity/ActivityCenterPopover";
 import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 
 export interface SidebarThreadHeaderProps {
@@ -57,12 +58,6 @@ export function SidebarThreadHeader({
   onNeedsYouOnlyChange,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
-  const isZh = useLocale().toLowerCase().startsWith("zh");
-  const needsYouText = isZh
-    ? `${needsYouCount} 个线程等你处理`
-    : needsYouCount === 1
-      ? "1 thread needs you"
-      : `${needsYouCount} threads need you`;
   const history = useSearchQueryHistoryStore();
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
@@ -139,21 +134,12 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {needsYouCount > 0 ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost-warning"
-            data-pressed={needsYouOnly ? "" : undefined}
-            aria-pressed={needsYouOnly}
-            aria-label={needsYouText}
-            onClick={() => onNeedsYouOnlyChange(!needsYouOnly)}
-          >
-            <BellDotIcon className="size-3.5" />
-            <span className="tabular-nums">{needsYouCount}</span>
-          </Button>
-        ) : null}
         {hasProjects ? projectScope : null}
+        <ActivityCenterButton
+          needsYouCount={needsYouCount}
+          needsYouOnly={needsYouOnly}
+          onNeedsYouOnlyChange={onNeedsYouOnlyChange}
+        />
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={

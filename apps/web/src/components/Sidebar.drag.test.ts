@@ -258,14 +258,14 @@ describe("sidebar drag projection", () => {
     "restores every row and marker when dragging %s out after hovering %s",
     (active, over) => {
       const items = [
+        marker("snoozed-header"),
+        thread("z", "snoozed"),
         pinnedHeader,
         thread("p", "pinned"),
         divider,
         marker("active-placeholder"),
         thread("a1", "active"),
         thread("a2", "active"),
-        marker("snoozed-header"),
-        thread("z", "snoozed"),
         settledHeader,
         marker("settled-placeholder"),
         thread("s", "settled"),
