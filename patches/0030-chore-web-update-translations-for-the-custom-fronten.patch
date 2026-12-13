@@ -1,7 +1,7 @@
 From 0e79dc15c3dea415d86efdf9dc518cf331a115ac Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:09 +0800
-Subject: [PATCH 30/40] chore(web): update translations for the custom frontend
+Subject: [PATCH 30/44] chore(web): update translations for the custom frontend
 
 Keep locale catalogs in sync with the new controls and timing label.
 ---
@@ -2027,6 +2027,3 @@ index 4cdc58c6b7..badcfddd94 100644
 +  "ac561114bf02ce2d": "输入",
 +  "34b28b39e0c34451": "输出"
  }
--- 
-2.56.1
-

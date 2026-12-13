@@ -1,7 +1,7 @@
 From a1a24c0fb0cc2400c146a3de16c20c1f70cfa68f Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sun, 13 Dec 2026 08:14:16 +0800
-Subject: [PATCH 38/40] feat(web): add adaptive workspace, left icon rail,
+Subject: [PATCH 38/44] feat(web): add adaptive workspace, left icon rail,
  inline usage view, and Liquid Glass
 
 ---
@@ -5435,6 +5435,3 @@ index 0000000000..abb8270a3a
 +
 +  return { ok: true };
 +}
--- 
-2.56.1
-

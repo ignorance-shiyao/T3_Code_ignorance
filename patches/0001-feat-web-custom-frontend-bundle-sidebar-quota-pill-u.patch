@@ -1,7 +1,7 @@
 From 15d7de68bc19bc1106ab7253985c645ece32492f Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 10:14:46 +0800
-Subject: [PATCH 01/40] feat(web): custom frontend bundle (sidebar quota pill,
+Subject: [PATCH 01/44] feat(web): custom frontend bundle (sidebar quota pill,
  usage analytics, context insights, agent board)
 
 ---
@@ -12616,6 +12616,3 @@ index 0000000000..8458f2012c
 +export const Route = createFileRoute("/_chat/agent-board")({
 +  component: AgentBoardPage,
 +});
--- 
-2.56.1
-

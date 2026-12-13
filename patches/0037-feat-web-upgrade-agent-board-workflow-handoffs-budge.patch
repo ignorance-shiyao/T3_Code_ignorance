@@ -1,7 +1,7 @@
 From 118931bc9f7d7519ce2cd29aa742f3c75f93def1 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sun, 13 Dec 2026 08:14:15 +0800
-Subject: [PATCH 37/40] feat(web): upgrade agent board workflow, handoffs,
+Subject: [PATCH 37/44] feat(web): upgrade agent board workflow, handoffs,
  budget guardrails, and harness injection
 
 ---
@@ -1862,6 +1862,3 @@ index 0000000000..9e73c203ab
 +    .filter(Boolean)
 +    .join("\n\n");
 +}
--- 
-2.56.1
-

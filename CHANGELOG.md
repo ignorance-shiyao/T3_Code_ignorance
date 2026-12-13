@@ -2,6 +2,15 @@
 
 本项目遵循纯前端定制架构（仅修改 `apps/web`，不修改 `apps/server`、`packages/contracts`、`apps/desktop`、`apps/mobile` 或 Electron Bridge）。
 
+## v0.8.0-ade (Phase 8 — Agent Productivity & Experience / Liquid Glass 4.0 WebGL2 — `PASSED`)
+- **OneMoreThink WebGL2 光学渲染引擎接入（MIT，Commit `ce60ac1563`，零新增 npm 依赖）**：
+  - 在 [liquid-glass-ui/](src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md) 原样复用共享单 WebGL2 Context 渲染引擎（`engine.ts`、`dom-snapshot.ts`、`glass-layer.tsx`、`glass-lens.tsx`、`glass-popup.tsx`、`glass-card.tsx`），通过 [T3LiquidGlassAdapter.tsx](src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx) 实现 WebGL2 优先、DPR 感知动态 SVG `<feDisplacementMap>` 回退、CSS 基础降级的三级互斥体系（严防滤镜叠加）。
+  - 完成核心组件 WebGL2 光学材质适配：Usage 顶部悬浮工具栏 + 全站分段 `ToggleGroup`（`<T3GlassLens>` 放大折射滑动透镜）、Chat Floating Composer、左侧固定图标栏（含连续滑动指示胶囊）、模型思考强度拉伸折射滑杆（`ModelEffortSlider`）、`Switch` 玻璃滑块、`ActivityCenterPopover` 液态筛选栏、设置页分段透镜与可交互 WebGL2 对比试验台（[OpticalRefractionBench.tsx](src/workspace/OpticalRefractionBench.tsx)）。
+  - Usage KPI、趋势图、环形图、代码、终端（`.xterm`）与 Diff 保持清晰实底（`backdropFilter: none`），并提供真实图表可拖动「光学透镜」验真工具；切回 `T3 Flat` 后 `glassHostsAfterFlat = 0`、`glassReadyAfterFlat = 0`、`svgFiltersAfterFlat = 0`。
+- **总览个性化与左侧栏精简**：总览（`/home`）新增 `Running` / `Spaces` 区块显示开关并持久化；移除左侧固定栏底部重复的侧边栏折叠按钮。
+- **任务编排融合多机拓扑画布（参考 `Lxvi101/t3-grid`）**：将多机多智能体拓扑画布（[fleetGraph.ts](src/workspace/fleet/fleetGraph.ts)、[FleetPage.tsx](src/workspace/fleet/FleetPage.tsx)）合入 `/agent-board` 并全局统一更名为「任务编排」，支持「看板 / 拓扑画布」顶部分段切换、真实主机 CPU/RAM 负载（35s 过期保护）、同机血缘与跨机委派虚线、项目分组框、搜索保父上下文、节点拖拽持久化、固定卡片与底部托盘。
+- **左侧栏 6 段圆角分段圆环用量指示器**：重构 [SidebarFooterQuotaPill.tsx](src/components/usage/SidebarFooterQuotaPill.tsx) 左侧纵向样式，默认展示 5h 剩余额度（6 段圆角分段圆环内嵌 Logo 与纯数值），单击切换周限额（7d），再次点击或失焦恢复 5h，双击进入 `/usage` 详情页。
+
 ## v0.7.0-ade (Phase 7 — Product Maturity & Daily Driver)
 - **常驻左侧窄图标导航栏（`WorkspaceNavRail`）**：固定在窗口最左侧 44px（`fixed left-0 z-30`），集成首页（带实时 Needs You 红点角标）、项目空间、任务看板、审查中心、PR、问题、用量与底部设置，支持在设置中独立开关并在禁用时回退到底部齿轮菜单。
 - **桌面端布局防遮挡修复**：展开/折叠/拖拽侧边栏时严格避让左侧 44px 图标栏无叠加；侧边栏收起时自定义页面顶栏自动避让 macOS 红绿灯与展开按钮。

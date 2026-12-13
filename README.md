@@ -2,9 +2,9 @@
 
 纯前端定制补丁维护仓库（仅修改 `apps/web`，严格不修改 `apps/server`、`packages/contracts`、`apps/desktop`、`apps/mobile` 或 Electron Bridge）。
 
-- **当前版本**：`v0.7.0-ade`
+- **当前版本**：`v0.8.0-ade`
 - **上游基线 (`UPSTREAM`)**：`561a03aee5f1a6ce9889d5f455a1261ee071ce4f`（[pingdotgg/t3code](https://github.com/pingdotgg/t3code)）
-- **补丁数量**：40（位于 `patches/0001..0040`）
+- **补丁数量**：44（位于 `patches/0001..0044`）
 - **变更日志**：见 [CHANGELOG.md](CHANGELOG.md)
 
 ## 快速使用

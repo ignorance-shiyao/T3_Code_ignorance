@@ -1,7 +1,7 @@
 From 6d4bb6a012fa6d9775a2fa3ccbaae4ac7fbdadc7 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Fri, 11 Dec 2026 10:19:17 +0800
-Subject: [PATCH 31/40] fix(web): show older models directly in docked model
+Subject: [PATCH 31/44] fix(web): show older models directly in docked model
  picker list
 
 The docked model picker has a fixed scrollable height, so folding legacy models behind Show more adds an unnecessary click in list view.
@@ -78,6 +78,3 @@ index e74af0cc4a..2253a4e1a4 100644
 +    .element(screen.getByRole("status", { name: "Selected model" }))
 +    .toHaveTextContent("older");
 +});
--- 
-2.56.1
-

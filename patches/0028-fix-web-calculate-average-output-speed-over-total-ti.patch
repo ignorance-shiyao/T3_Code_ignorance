@@ -1,7 +1,7 @@
 From 18ff7b05781b08818681f84698cffbe2e633d6cc Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Thu, 10 Dec 2026 17:56:07 +0800
-Subject: [PATCH 28/40] fix(web): calculate average output speed over total
+Subject: [PATCH 28/44] fix(web): calculate average output speed over total
  time
 
 Use the same total duration that the timing panel displays so tools and waiting are included.
@@ -122,6 +122,3 @@ index 8e78b030e5..e4cd1e433b 100644
            {hasSessionTotal ? (
              <div className="flex items-center justify-between gap-2 text-3xs text-muted-foreground tabular-nums">
                <span>{gt`Session total`}</span>
--- 
-2.56.1
-

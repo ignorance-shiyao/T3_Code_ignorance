@@ -1,7 +1,7 @@
 From bbbda84e999223a3b37132795590fb46a6f1772c Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Wed, 9 Dec 2026 12:57:23 +0800
-Subject: [PATCH 04/40] feat(web): quota reset times, health-colored limits and
+Subject: [PATCH 04/44] feat(web): quota reset times, health-colored limits and
  calmer context panel
 
 - Limit rows show when each window resets; limit bars on every surface
@@ -857,6 +857,3 @@ index 6afe0eede7..b766819029 100644
    return "color-mix(in srgb, var(--success) 56%, var(--muted-foreground) 16%)";
  }
  
--- 
-2.56.1
-

@@ -1,7 +1,7 @@
 From 22e6d4c8828aede57dab172f3a089dbd32ed103c Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sun, 13 Dec 2026 08:14:16 +0800
-Subject: [PATCH 40/40] docs(web): add architecture rules, roadmap, changelog,
+Subject: [PATCH 40/44] docs(web): add architecture rules, roadmap, changelog,
  and release engineering toolchain
 
 ---
@@ -671,6 +671,3 @@ index 0000000000..f8ecc09556
 +WORK_DIR="$TMP/work" "$TMP/repo/t3c.sh" rollback
 +
 +echo "ALL_T3C_CANDIDATE_E2E_TESTS_PASSED"
--- 
-2.56.1
-
