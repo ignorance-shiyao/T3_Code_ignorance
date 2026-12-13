@@ -506,7 +506,11 @@ export function ComposerAttachmentFileList({
             >
               {file.name}
             </button>
-            <span className="shrink-0 text-xs text-secondary-label">
+            <span
+              tabIndex={-1}
+              data-file-upload-state=""
+              className="shrink-0 rounded-sm text-xs text-secondary-label focus-visible:outline-2 focus-visible:outline-ring"
+            >
               {needsReattach ? (
                 canReattachFile ? (
                   gt`Attach again`
@@ -529,13 +533,21 @@ export function ComposerAttachmentFileList({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    onClick={() =>
+                    onClick={(event) => {
+                      const retry = event.currentTarget;
+                      if (retry.matches(":focus")) {
+                        // The retry control unmounts as uploading starts. Use the status,
+                        // not Remove, so a repeated key press cannot discard the attachment.
+                        retry.parentElement
+                          ?.querySelector<HTMLElement>("[data-file-upload-state]")
+                          ?.focus({ preventScroll: true });
+                      }
                       retryAttachmentUpload({
                         environmentId,
                         image: file,
                         draftTarget: attachmentDraftTarget,
-                      })
-                    }
+                      });
+                    }}
                     disabled={!canOperateThread}
                     aria-label={gt`Retry upload for ${{ name: file.name }}`}
                   />
