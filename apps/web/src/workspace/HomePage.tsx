@@ -459,8 +459,10 @@ export function HomePage() {
     nowMs: now,
   });
 
+  const visibleKindFilter =
+    kindFilter === "all" || queue.counts[kindFilter] > 0 ? kindFilter : "all";
   const filteredQueueItems = queue.items.filter((item) => {
-    if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+    if (visibleKindFilter !== "all" && item.kind !== visibleKindFilter) return false;
     if (projectFilter !== "all") {
       const itemProjectKey =
         item.environmentId && item.projectId ? `${item.environmentId}:${item.projectId}` : "";
@@ -615,7 +617,7 @@ export function HomePage() {
                   data-glass-host={webglGlassActive ? "" : undefined}
                   className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
                 >
-                  <T3GlassLens value={kindFilter} />
+                  <T3GlassLens value={visibleKindFilter} />
                   {(
                     [
                       { id: "all", label: gt`All`, count: queue.items.length },
@@ -632,15 +634,15 @@ export function HomePage() {
                         key={tab.id}
                         type="button"
                         role="radio"
-                        aria-checked={kindFilter === tab.id}
+                        aria-checked={visibleKindFilter === tab.id}
                         onClick={() => setKindFilter(tab.id)}
                         className={
-                          kindFilter === tab.id
+                          visibleKindFilter === tab.id
                             ? "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-primary"
                             : "relative inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium text-muted-foreground transition-colors hover:text-foreground"
                         }
                       >
-                        {kindFilter === tab.id ? (
+                        {visibleKindFilter === tab.id ? (
                           <span
                             data-glass-highlight=""
                             aria-hidden="true"

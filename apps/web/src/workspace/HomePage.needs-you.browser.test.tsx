@@ -1,0 +1,111 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+import "~/index.css";
+import { render } from "../../test/render";
+import { HomePage } from "./HomePage";
+import type { DecisionQueueItem } from "./decisionQueue";
+
+const fixture = vi.hoisted(() => ({
+  items: [] as DecisionQueueItem[],
+  projects: [] as { environmentId: EnvironmentId; id: ProjectId; title: string }[],
+}));
+vi.mock(import("../state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: (() => fixture.projects) as never,
+  useThreadProjection: () => null,
+}));
+vi.mock(import("./decisionQueue"), async (original) => ({
+  ...(await original()),
+  buildDecisionQueue: () => ({
+    items: fixture.items,
+    counts: {
+      approval: 0,
+      question: 0,
+      board_review: 0,
+      failed: fixture.items.filter((item) => item.kind === "failed").length,
+      low_quota: fixture.items.filter((item) => item.kind === "low_quota").length,
+    },
+    dismissedCount: 0,
+    snoozedCount: 0,
+  }),
+}));
+
+it("falls back to All when the selected Needs You category disappears", async () => {
+  const failed: DecisionQueueItem = {
+    id: "fixture-failed",
+    dismissKey: "fixture-failed",
+    title: "Failed sync fixture",
+    subtitle: "Synthetic item",
+    kind: "failed",
+    priority: 65,
+  };
+  const other: DecisionQueueItem = {
+    id: "fixture-quota",
+    dismissKey: "fixture-quota",
+    title: "Remaining quota fixture",
+    subtitle: "Synthetic item",
+    kind: "low_quota",
+    priority: 50,
+  };
+  fixture.items = [failed, other];
+  await using screen = await render(<HomePage />);
+  const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
+  await filters.getByRole("radio", { name: /^Failed/ }).click();
+  await expect.element(screen.getByText(failed.title)).toBeVisible();
+  await expect.element(screen.getByText(other.title)).not.toBeInTheDocument();
+
+  fixture.items = [other];
+  await screen.rerender(<HomePage />);
+  await expect
+    .element(filters.getByRole("radio", { name: /^All/ }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect.element(screen.getByText(other.title)).toBeVisible();
+});
+
+it("keeps the selected project when falling back from a disappearing category", async () => {
+  const environmentId = EnvironmentId.make("queue-fixture-env");
+  const alpha = ProjectId.make("queue-fixture-alpha");
+  const beta = ProjectId.make("queue-fixture-beta");
+  const mkItem = (
+    title: string,
+    id: string,
+    projectId: ProjectId,
+    kind: DecisionQueueItem["kind"],
+  ): DecisionQueueItem => ({
+    id,
+    dismissKey: id,
+    title,
+    subtitle: "Synthetic queue fixture",
+    kind,
+    priority: 65,
+    environmentId,
+    projectId,
+  });
+  const failed = mkItem("Beta failed fixture", "beta-failed", beta, "failed");
+  const alphaQuota = mkItem("Alpha quota fixture", "alpha-quota", alpha, "low_quota");
+  const betaQuota = mkItem("Beta quota fixture", "beta-quota", beta, "low_quota");
+  fixture.projects = [
+    { id: alpha, title: "Alpha queue fixture", environmentId },
+    { id: beta, title: "Beta queue fixture", environmentId },
+  ];
+  fixture.items = [failed, alphaQuota, betaQuota];
+  try {
+    await using screen = await render(<HomePage />);
+    const project = screen.getByRole("combobox", { name: "Filter by project" });
+    await project.selectOptions(`${environmentId}:${beta}`);
+    const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
+    await filters.getByRole("radio", { name: /^Failed/ }).click();
+    await expect.element(screen.getByText(failed.title)).toBeVisible();
+    fixture.items = [alphaQuota, betaQuota];
+    await screen.rerender(<HomePage />);
+    await expect.element(project).toHaveValue(`${environmentId}:${beta}`);
+    await expect
+      .element(filters.getByRole("radio", { name: /^All/ }))
+      .toHaveAttribute("aria-checked", "true");
+    await expect.element(screen.getByText(betaQuota.title)).toBeVisible();
+    await expect.element(screen.getByText(alphaQuota.title)).not.toBeInTheDocument();
+  } finally {
+    fixture.projects = [];
+    fixture.items = [];
+  }
+});
