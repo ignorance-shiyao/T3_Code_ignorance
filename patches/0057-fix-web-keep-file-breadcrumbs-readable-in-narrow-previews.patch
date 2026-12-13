@@ -1,0 +1,119 @@
+From 5bca85db1f139b18a9095fe5c3a454a015ee6ad6 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 14:46:36 -0500
+Subject: [PATCH] fix(web): keep file breadcrumbs readable in narrow previews
+
+---
+ .../src/components/files/FileBreadcrumbs.tsx  |  4 +-
+ .../files/FilePreviewPanel.browser.test.tsx   | 53 ++++++++++++++++++-
+ .../src/components/files/FilePreviewPanel.tsx |  2 +-
+ 3 files changed, 55 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/components/files/FileBreadcrumbs.tsx b/apps/web/src/components/files/FileBreadcrumbs.tsx
+index 1a5ed66c..c1dff7dc 100644
+--- a/apps/web/src/components/files/FileBreadcrumbs.tsx
++++ b/apps/web/src/components/files/FileBreadcrumbs.tsx
+@@ -318,12 +318,12 @@ export function FileBreadcrumbs(props: FileBreadcrumbsProps) {
+           return (
+             <li
+               key={crumb.path || "project"}
+-              className="flex min-w-0 shrink-0 items-center"
++              className={cn("flex min-w-0 shrink-0 items-center", current && "max-w-[100cqi]")}
+               data-file-crumb
+               data-current-file-crumb={current}
+             >
+               {current ? (
+-                <span aria-current="page">
++                <span aria-current="page" className="min-w-0">
+                   <BreadcrumbLabel
+                     current
+                     label={crumb.label}
+diff --git a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+index 7a49c9fb..aa7a952c 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
+   browserAssetMints: 0,
+   openedBrowserUrls: [] as string[],
+   diffWorkersReady: true,
++  realBreadcrumbs: false,
+ }));
+ 
+ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
+@@ -137,7 +138,13 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
+ vi.mock(import("./OfficeFilePreview"), () => ({
+   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
+ }));
+-vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
++vi.mock(import("./FileBreadcrumbs"), async (original) => {
++  const { FileBreadcrumbs } = await original();
++  return {
++    FileBreadcrumbs: (props: Parameters<typeof FileBreadcrumbs>[0]) =>
++      state.realBreadcrumbs ? <FileBreadcrumbs {...props} /> : <></>,
++  };
++});
+ vi.mock(import("./FileBrowserPanel"), () => ({
+   default: ({ onRefreshSelectedFile }: { onRefreshSelectedFile?: () => void }) => (
+     <div role="tree">
+@@ -846,3 +853,47 @@ describe("rendered Markdown relative images", () => {
+     },
+   );
+ });
++
++it("keeps a long file name visible alongside file actions in the minimum-width preview", async () => {
++  using _settings = setup();
++  state.realBreadcrumbs = true;
++  using _breadcrumbs = {
++    [Symbol.dispose]: () => {
++      state.realBreadcrumbs = false;
++    },
++  };
++  const style = document.createElement("style");
++  style.textContent = appCss;
++  document.head.append(style);
++  const oldFont = document.documentElement.style.fontSize;
++  document.documentElement.style.fontSize = "20px";
++  using _style = {
++    [Symbol.dispose]: () => {
++      style.remove();
++      document.documentElement.style.fontSize = oldFont;
++    },
++  };
++  const path =
++    "fixture/deeply/nested/review-context-a-very-long-filename-which-should-still-be-identifiable.md";
++  const preview = markdownPreview(false, "# Synthetic review\n", path);
++  await using screen = await render(
++    <div className="flex h-[420px] w-[360px] flex-col">{preview}</div>,
++  );
++  await expect
++    .element(screen.getByRole("button", { name: "Copy contents", exact: true }))
++    .toBeVisible();
++  await vi.waitFor(() => {
++    const panel = screen.container.querySelector<HTMLElement>("[data-file-breadcrumbs]")!;
++    const crumb = screen.container.querySelector<HTMLElement>('[data-current-file-crumb="true"]')!;
++    const bounds = panel.getBoundingClientRect();
++    const name = crumb.getBoundingClientRect();
++    expect(bounds.width, "space for the file name").toBeGreaterThan(45);
++    expect(name.right - name.left, "crumb fits in its scroll area").toBeLessThanOrEqual(
++      bounds.width + 1,
++    );
++    expect(name.left).toBeGreaterThanOrEqual(bounds.left - 1);
++    expect(name.right).toBeLessThanOrEqual(bounds.right + 1);
++  });
++  await screen.getByRole("button", { name: "Show file explorer" }).click();
++  await expect.element(screen.getByRole("button", { name: "Hide file explorer" })).toBeVisible();
++});
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 5e61c17d..16d52229 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -1736,7 +1736,7 @@ function FilePreviewPanelContent({
+             ref={breadcrumbRef}
+             hideScrollbars
+             scrollFade
+-            className="min-w-0 flex-1"
++            className="@container/file-breadcrumbs min-w-0 flex-1"
+             data-file-breadcrumbs
+           >
+             <div className="flex h-full w-max min-w-full items-center text-xs">
