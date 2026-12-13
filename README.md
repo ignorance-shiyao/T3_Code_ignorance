@@ -4,7 +4,7 @@
 
 - **当前版本**：`v0.8.0-ade`
 - **上游基线 (`UPSTREAM`)**：`561a03aee5f1a6ce9889d5f455a1261ee071ce4f`（[pingdotgg/t3code](https://github.com/pingdotgg/t3code)）
-- **补丁数量**：52（位于 `patches/0001..0052`）
+- **补丁数量**：53（位于 `patches/0001..0053`）
 - **变更日志**：见 [CHANGELOG.md](CHANGELOG.md)
 
 ## 快速使用
