@@ -1,0 +1,62 @@
+# 补丁仓库最小化 CI 候选工作流（审阅授权后放入补丁仓库 .github/workflows/verify-patches.yml）
+name: Verify Custom Frontend Patches
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout patch repository
+        uses: actions/checkout@v4
+        with:
+          path: patch-repo
+
+      - name: Validate patch boundary (apps/web only)
+        run: |
+          cd patch-repo
+          bad="$(grep -hE '^diff --git a/' patches/*.patch | grep -vE '^diff --git a/apps/web/' || true)"
+          if [ -n "$bad" ]; then
+            echo "Non-web diff detected: $bad" >&2
+            exit 1
+          fi
+
+      - name: Checkout pinned upstream T3 Code commit
+        uses: actions/checkout@v4
+        with:
+          repository: pingdotgg/t3code
+          ref: ${{ env.UPSTREAM_SHA }}
+          path: upstream-work
+        env:
+          UPSTREAM_SHA: ""
+
+      - name: Apply patches onto pinned UPSTREAM
+        run: |
+          BASE="$(cat patch-repo/UPSTREAM)"
+          git -C upstream-work fetch --depth=1 origin "$BASE"
+          git -C upstream-work checkout -B custom "$BASE"
+          git -C upstream-work config user.name "CI Verifier"
+          git -C upstream-work config user.email "ci@localhost"
+          git -C upstream-work am -3 "$PWD"/patch-repo/patches/*.patch
+
+      - name: Setup Node & pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies and run web quality gate
+        working-directory: upstream-work
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          ./node_modules/.bin/vp run @t3tools/web#typecheck
+          ./node_modules/.bin/vp run i18n:check
+          ./node_modules/.bin/vp run @t3tools/web#build
