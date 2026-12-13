@@ -1,0 +1,162 @@
+From 5223ed4036ff9f993bc9789247e620f6d0a50857 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:59:39 -0500
+Subject: [PATCH] fix(web): preserve focus on decision-filter refresh
+
+Keep keyboard navigation in Needs You when a focused category is removed by a refresh.
+---
+ .../HomePage.needs-you.browser.test.tsx       | 39 +++++++++++++++++
+ apps/web/src/workspace/HomePage.tsx           | 43 ++++++++++++++++++-
+ 2 files changed, 80 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx b/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
+index 72b98763..c003c634 100644
+--- a/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
++++ b/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
+@@ -1,6 +1,7 @@
+ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+ import { expect, it, vi } from "vite-plus/test";
+ import "~/index.css";
++import { page, userEvent } from "vite-plus/test/browser";
+ import { render } from "../../test/render";
+ import { HomePage } from "./HomePage";
+ import type { DecisionQueueItem } from "./decisionQueue";
+@@ -96,8 +97,10 @@ it("keeps the selected project when falling back from a disappearing category",
+     const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
+     await filters.getByRole("radio", { name: /^Failed/ }).click();
+     await expect.element(screen.getByText(failed.title)).toBeVisible();
++    (project.element() as HTMLSelectElement).focus();
+     fixture.items = [alphaQuota, betaQuota];
+     await screen.rerender(<HomePage />);
++    await expect.element(project).toHaveFocus();
+     await expect.element(project).toHaveValue(`${environmentId}:${beta}`);
+     await expect
+       .element(filters.getByRole("radio", { name: /^All/ }))
+@@ -109,3 +112,39 @@ it("keeps the selected project when falling back from a disappearing category",
+     fixture.items = [];
+   }
+ });
++
++it("keeps keyboard focus in the category strip when the focused category disappears", async () => {
++  const failed: DecisionQueueItem = {
++    id: "fixture-failed",
++    dismissKey: "fixture-failed",
++    title: "Synthetic failed item",
++    subtitle: "Synthetic",
++    kind: "failed",
++    priority: 65,
++  };
++  const quotas: DecisionQueueItem = {
++    id: "fixture-quota",
++    dismissKey: "fixture-quota",
++    title: "Synthetic remaining item",
++    subtitle: "Synthetic",
++    kind: "low_quota",
++    priority: 50,
++  };
++  fixture.items = [failed, quotas];
++  await page.viewport(390, 844);
++  await using screen = await render(<HomePage />);
++  const filters = screen.getByRole("radiogroup", { name: "Needs You filter" });
++  const lost = filters.getByRole("radio", { name: /^Failed/ });
++  (lost.element() as HTMLButtonElement).focus();
++  await userEvent.keyboard("{Space}");
++  await expect.element(lost).toHaveFocus();
++  await expect.element(lost).toHaveAttribute("aria-checked", "true");
++  fixture.items = [quotas];
++  await screen.rerender(<HomePage />);
++  const all = filters.getByRole("radio", { name: /^All/ });
++  await expect.element(all).toHaveAttribute("aria-checked", "true");
++  await expect.element(all).toHaveFocus();
++  fixture.items = [];
++  await screen.rerender(<HomePage />);
++  await expect.element(screen.getByRole("heading", { name: "Needs You" })).toHaveFocus();
++});
+diff --git a/apps/web/src/workspace/HomePage.tsx b/apps/web/src/workspace/HomePage.tsx
+index 1fcd4d3e..e0df6e21 100644
+--- a/apps/web/src/workspace/HomePage.tsx
++++ b/apps/web/src/workspace/HomePage.tsx
+@@ -37,12 +37,13 @@ import {
+   ShieldCheckIcon,
+   XIcon,
+ } from "lucide-react";
+-import { useState } from "react";
++import { useRef, useState } from "react";
+ 
+ import { providerClients } from "../components/settings/providerDriverMeta";
+ import { Button } from "../components/ui/button";
+ import { Input } from "../components/ui/input";
+ import { useNowMinute } from "../hooks/useNowMinute";
++import { useStableCallback } from "../hooks/useStableCallback";
+ import { m } from "../i18n/messages";
+ import { useProjects, useThreadProjection } from "../state/entities";
+ import { environmentPresentations } from "../state/presentation";
+@@ -408,6 +409,29 @@ export function HomePage() {
+ 
+   const [receipts, setReceipts] = useState<readonly ActionReceipt[]>([]);
+   const [kindFilter, setKindFilter] = useState<DecisionKind | "all">("all");
++  const allKindsRadio = useRef<HTMLButtonElement | null>(null);
++  const lastFocusedKindRadio = useRef<HTMLButtonElement | null>(null);
++  const needsYouHeading = useRef<HTMLHeadingElement | null>(null);
++  const bindKindRadio = useStableCallback((node: HTMLButtonElement | null) => {
++    if (!node) return;
++    if (node.dataset.queueKind === "all") allKindsRadio.current = node;
++    return () => {
++      if (allKindsRadio.current === node) allKindsRadio.current = null;
++      if (lastFocusedKindRadio.current !== node) return;
++      // React detaches the ref before removing the button; check focus after the commit.
++      queueMicrotask(() => {
++        if (
++          lastFocusedKindRadio.current !== node ||
++          node.isConnected ||
++          document.activeElement !== document.body
++        ) {
++          return;
++        }
++        lastFocusedKindRadio.current = null;
++        (allKindsRadio.current ?? needsYouHeading.current)?.focus({ preventScroll: true });
++      });
++    };
++  });
+   const [projectFilter, setProjectFilter] = useState<string>("all");
+   const [overviewPrefs, setOverviewPrefs] = useState<OverviewPrefs>(() => readOverviewPrefs());
+ 
+@@ -573,7 +597,12 @@ export function HomePage() {
+             <div className="flex items-center justify-between gap-2">
+               <div className="flex items-center gap-2">
+                 <HandIcon className="size-4 text-warning" />
+-                <h2 id="home-needs-you-heading" className="text-sm font-semibold text-foreground">
++                <h2
++                  id="home-needs-you-heading"
++                  ref={needsYouHeading}
++                  tabIndex={-1}
++                  className="text-sm font-semibold text-foreground"
++                >
+                   {gt`Needs You`}
+                 </h2>
+                 <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+@@ -614,6 +643,11 @@ export function HomePage() {
+                 <div
+                   role="radiogroup"
+                   aria-label={gt`Needs You filter`}
++                  onBlur={(event) => {
++                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
++                      lastFocusedKindRadio.current = null;
++                    }
++                  }}
+                   data-glass-host={webglGlassActive ? "" : undefined}
+                   className="relative isolate flex flex-wrap items-center gap-1 text-2xs"
+                 >
+@@ -635,6 +669,11 @@ export function HomePage() {
+                         type="button"
+                         role="radio"
+                         aria-checked={visibleKindFilter === tab.id}
++                        data-queue-kind={tab.id}
++                        ref={bindKindRadio}
++                        onFocus={(event) => {
++                          lastFocusedKindRadio.current = event.currentTarget;
++                        }}
+                         onClick={() => setKindFilter(tab.id)}
+                         className={
+                           visibleKindFilter === tab.id
