@@ -318,12 +318,12 @@ export function FileBreadcrumbs(props: FileBreadcrumbsProps) {
           return (
             <li
               key={crumb.path || "project"}
-              className="flex min-w-0 shrink-0 items-center"
+              className={cn("flex min-w-0 shrink-0 items-center", current && "max-w-[100cqi]")}
               data-file-crumb
               data-current-file-crumb={current}
             >
               {current ? (
-                <span aria-current="page">
+                <span aria-current="page" className="min-w-0">
                   <BreadcrumbLabel
                     current
                     label={crumb.label}

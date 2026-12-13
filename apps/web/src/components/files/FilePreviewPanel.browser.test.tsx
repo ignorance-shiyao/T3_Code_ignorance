@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  realBreadcrumbs: false,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -137,7 +138,13 @@ vi.mock(import("~/browser/openFileInPreview"), async (original) => {
 vi.mock(import("./OfficeFilePreview"), () => ({
   OfficeFilePreview: ({ src }: { src: string }) => <div data-testid="office-preview">{src}</div>,
 }));
-vi.mock(import("./FileBreadcrumbs"), () => ({ FileBreadcrumbs: () => <></> }));
+vi.mock(import("./FileBreadcrumbs"), async (original) => {
+  const { FileBreadcrumbs } = await original();
+  return {
+    FileBreadcrumbs: (props: Parameters<typeof FileBreadcrumbs>[0]) =>
+      state.realBreadcrumbs ? <FileBreadcrumbs {...props} /> : <></>,
+  };
+});
 vi.mock(import("./FileBrowserPanel"), () => ({
   default: ({ onRefreshSelectedFile }: { onRefreshSelectedFile?: () => void }) => (
     <div role="tree">
@@ -845,4 +852,48 @@ describe("rendered Markdown relative images", () => {
       );
     },
   );
+});
+
+it("keeps a long file name visible alongside file actions in the minimum-width preview", async () => {
+  using _settings = setup();
+  state.realBreadcrumbs = true;
+  using _breadcrumbs = {
+    [Symbol.dispose]: () => {
+      state.realBreadcrumbs = false;
+    },
+  };
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  const oldFont = document.documentElement.style.fontSize;
+  document.documentElement.style.fontSize = "20px";
+  using _style = {
+    [Symbol.dispose]: () => {
+      style.remove();
+      document.documentElement.style.fontSize = oldFont;
+    },
+  };
+  const path =
+    "fixture/deeply/nested/review-context-a-very-long-filename-which-should-still-be-identifiable.md";
+  const preview = markdownPreview(false, "# Synthetic review\n", path);
+  await using screen = await render(
+    <div className="flex h-[420px] w-[360px] flex-col">{preview}</div>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Copy contents", exact: true }))
+    .toBeVisible();
+  await vi.waitFor(() => {
+    const panel = screen.container.querySelector<HTMLElement>("[data-file-breadcrumbs]")!;
+    const crumb = screen.container.querySelector<HTMLElement>('[data-current-file-crumb="true"]')!;
+    const bounds = panel.getBoundingClientRect();
+    const name = crumb.getBoundingClientRect();
+    expect(bounds.width, "space for the file name").toBeGreaterThan(45);
+    expect(name.right - name.left, "crumb fits in its scroll area").toBeLessThanOrEqual(
+      bounds.width + 1,
+    );
+    expect(name.left).toBeGreaterThanOrEqual(bounds.left - 1);
+    expect(name.right).toBeLessThanOrEqual(bounds.right + 1);
+  });
+  await screen.getByRole("button", { name: "Show file explorer" }).click();
+  await expect.element(screen.getByRole("button", { name: "Hide file explorer" })).toBeVisible();
 });
