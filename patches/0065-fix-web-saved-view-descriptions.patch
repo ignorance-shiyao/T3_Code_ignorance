@@ -1,0 +1,124 @@
+From ad3aa3f37fe561c7f079817af5ea9588d8798db6 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 16:55:14 -0500
+Subject: [PATCH] fix(web): announce saved filter names and modifications
+
+---
+ .../SavedViewsMenu.browser.test.tsx           | 44 +++++++++++++++++++
+ apps/web/src/components/SavedViewsMenu.tsx    | 21 ++++++++-
+ 2 files changed, 63 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/SavedViewsMenu.browser.test.tsx b/apps/web/src/components/SavedViewsMenu.browser.test.tsx
+index 5ed6471f..aeb582f6 100644
+--- a/apps/web/src/components/SavedViewsMenu.browser.test.tsx
++++ b/apps/web/src/components/SavedViewsMenu.browser.test.tsx
+@@ -1,9 +1,14 @@
+ import { describe, expect, it, vi } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++import "~/index.css";
+ 
+ import { act, render, type Screen } from "../../test/render";
++import type { IssueListPreferences } from "./issue/issueListPreferences";
++import { ISSUE_SAVED_VIEWS } from "./issue/issueSavedViews";
+ import type { PullRequestListPreferences } from "./pullRequest/pullRequestListPreferences";
+ import { PULL_REQUEST_SAVED_VIEWS } from "./pullRequest/pullRequestSavedViews";
+ import { SavedViewsMenu, type SavedView } from "./SavedViewsMenu";
++import { SharedTooltipProvider } from "./ui/shared-tooltip";
+ 
+ const PULL_REQUEST_SAVED_VIEWS_KEY = PULL_REQUEST_SAVED_VIEWS.storageKey;
+ 
+@@ -71,6 +76,45 @@ function storedViews(): ReadonlyArray<SavedView<PullRequestListPreferences>> {
+ }
+ 
+ describe("SavedViewsMenu", () => {
++  it("announces the active saved filter and unsaved changes for reviews and issues", async () => {
++    using fixture = setup();
++    const p = { status: "open", who: "all", q: "crash" } as const;
++    localStorage.setItem(
++      PULL_REQUEST_SAVED_VIEWS_KEY,
++      JSON.stringify([{ id: "r", name: "Review queue", preferences: reviewing }]),
++    );
++    localStorage.setItem(
++      ISSUE_SAVED_VIEWS.storageKey,
++      JSON.stringify([{ id: "i", name: "Crash triage", preferences: p }]),
++    );
++    const issues = (preferences: IssueListPreferences = p) => (
++      <SavedViewsMenu kind={ISSUE_SAVED_VIEWS} preferences={preferences} onApply={vi.fn()} />
++    );
++    const ui = (changed = false) => (
++      <SharedTooltipProvider>
++        {fixture.menu(changed ? { ...reviewing, q: "regression" } : reviewing)}
++        {issues(changed ? { ...p, q: "recent" } : p)}
++      </SharedTooltipProvider>
++    );
++    await using screen = await render(ui());
++    const pullRequests = screen.getByRole("button", { name: "Saved pull request views" });
++    const issueMenu = screen.getByRole("button", { name: "Saved issue views" });
++    await expect.element(pullRequests).toHaveAccessibleDescription("Review queue");
++    await expect.element(issueMenu).toHaveAccessibleDescription("Crash triage");
++    await userEvent.hover(pullRequests);
++    await vi.waitFor(() =>
++      expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain(
++        "Review queue",
++      ),
++    );
++    await expect.element(pullRequests).toHaveAccessibleDescription("Review queue");
++    await screen.rerender(ui(true));
++    await expect.element(pullRequests).toHaveAccessibleDescription("Review queue. Modified view");
++    await expect.element(issueMenu).toHaveAccessibleDescription("Crash triage. Modified view");
++    await screen.rerender(ui());
++    await expect.element(issueMenu).toHaveAccessibleDescription("Crash triage");
++  });
++
+   it("saves a named filter setup and restores it after remounting", async () => {
+     using fixture = setup();
+     const { menu } = fixture;
+diff --git a/apps/web/src/components/SavedViewsMenu.tsx b/apps/web/src/components/SavedViewsMenu.tsx
+index d7b38cd8..fb275636 100644
+--- a/apps/web/src/components/SavedViewsMenu.tsx
++++ b/apps/web/src/components/SavedViewsMenu.tsx
+@@ -66,11 +66,17 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
+   const [editor, setEditor] = useState<{ id?: string; name: string } | null>(null);
+   const inputId = useId();
+   const errorId = useId();
++  const descriptionId = useId();
+   const selectedView =
+     views.find((view) => view.id === selectedId) ??
+     views.find((view) => kind.matches(view, preferences));
+   if (selectedView && selectedId !== selectedView.id) setSelectedId(selectedView.id);
+   const modified = selectedView !== undefined && !kind.matches(selectedView, preferences);
++  const activeViewDescription = selectedView
++    ? modified
++      ? `${selectedView.name}. ${gt`Modified view`}`
++      : selectedView.name
++    : undefined;
+   const nameError = editor ? savedViewNameError(editor.name, views, editor.id, messages) : null;
+   const savedViewsLabel = gt`${select(
+     { list: kind.list },
+@@ -145,12 +151,23 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
+ 
+   return (
+     <>
++      {activeViewDescription ? (
++        <span id={descriptionId} className="sr-only">
++          {activeViewDescription}
++        </span>
++      ) : null}
+       <Menu>
+         <SharedTooltipTrigger
+           render={
+-            <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
++            <MenuTrigger
++              render={<Button variant="outline" />}
++              aria-label={savedViewsLabel}
++              aria-describedby={activeViewDescription ? descriptionId : undefined}
++            />
++          }
++          label={
++            selectedView ? <span aria-hidden="true">{selectedView.name}</span> : savedViewsLabel
+           }
+-          label={selectedView?.name ?? savedViewsLabel}
+         >
+           <BookmarkIcon aria-hidden className="size-4" />
+           <span className="max-w-40 truncate">
