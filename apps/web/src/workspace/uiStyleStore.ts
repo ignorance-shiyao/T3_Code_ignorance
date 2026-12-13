@@ -40,12 +40,7 @@ function parsePreferences(raw: string | null): UiStylePreferences {
 }
 
 export function readUiStylePreferences(): UiStylePreferences {
-  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
-  try {
-    return parsePreferences(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return DEFAULT_PREFS;
-  }
+  return getSnapshot();
 }
 
 export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
@@ -84,12 +79,14 @@ export function updateUiStylePreferences(patch: Partial<UiStylePreferences>): Ui
     ...readUiStylePreferences(),
     ...patch,
   };
-  if (typeof localStorage !== "undefined") {
-    try {
+  sessionPrefs = next;
+  try {
+    if (typeof localStorage !== "undefined") {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors.
+      sessionPrefs = undefined;
     }
+  } catch {
+    // Keep the active document and React surfaces in sync when persistence is unavailable.
   }
   applyUiStyleToDocument(next);
   if (typeof window !== "undefined") {
@@ -100,12 +97,13 @@ export function updateUiStylePreferences(patch: Partial<UiStylePreferences>): Ui
 
 let cachedRaw: string | null | undefined;
 let cachedPrefs: UiStylePreferences = DEFAULT_PREFS;
+let sessionPrefs: UiStylePreferences | undefined;
 
 function getSnapshot(): UiStylePreferences {
-  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
+  if (sessionPrefs) return sessionPrefs;
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(STORAGE_KEY);
+    if (typeof localStorage !== "undefined") raw = localStorage.getItem(STORAGE_KEY);
   } catch {
     return DEFAULT_PREFS;
   }

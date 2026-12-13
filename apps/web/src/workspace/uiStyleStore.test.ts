@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   applyUiStyleToDocument,
@@ -46,4 +46,69 @@ describe("uiStyleStore", () => {
     // Calling applyUiStyleToDocument in node without document is a safe no-op.
     applyUiStyleToDocument(next);
   });
+});
+
+it("retains the current style and accessibility settings after a storage write is denied", () => {
+  const previous = readUiStylePreferences();
+  const values = new Map([
+    ["t3code:ui-style:v1", JSON.stringify({ ...previous, uiStyle: "flat" })],
+  ]);
+  let denyWrite = true;
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (denyWrite) throw new DOMException("Storage is full", "QuotaExceededError");
+      values.set(key, value);
+    },
+  });
+  try {
+    updateUiStylePreferences({ uiStyle: "liquid-glass" });
+    expect(readUiStylePreferences().uiStyle).toBe("liquid-glass");
+
+    updateUiStylePreferences({ reducedMotion: true, chatBubbleTheme: "imessage" });
+    expect(readUiStylePreferences()).toMatchObject({
+      uiStyle: "liquid-glass",
+      reducedMotion: true,
+      chatBubbleTheme: "imessage",
+    });
+
+    denyWrite = false;
+    updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: true });
+    expect(readUiStylePreferences()).toMatchObject({
+      uiStyle: "flat",
+      reducedTransparency: true,
+      reducedMotion: true,
+      chatBubbleTheme: "imessage",
+    });
+    expect([...values.values()]).toEqual([JSON.stringify(readUiStylePreferences())]);
+  } finally {
+    denyWrite = false;
+    updateUiStylePreferences(previous);
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps appearance usable when accessing localStorage itself throws", () => {
+  const previous = readUiStylePreferences();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("Storage access denied", "SecurityError");
+    },
+  });
+  try {
+    updateUiStylePreferences({ uiStyle: "liquid-glass", reducedTransparency: true });
+    expect(readUiStylePreferences()).toMatchObject({
+      uiStyle: "liquid-glass",
+      reducedTransparency: true,
+    });
+  } finally {
+    if (descriptor) {
+      Object.defineProperty(globalThis, "localStorage", descriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, "localStorage");
+    }
+    updateUiStylePreferences(previous);
+  }
 });
