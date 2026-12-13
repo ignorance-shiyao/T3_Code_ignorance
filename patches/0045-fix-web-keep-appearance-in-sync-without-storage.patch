@@ -1,0 +1,144 @@
+From bb24e1e9ea16cddb920e92d09f26090c0bb47258 Mon Sep 17 00:00:00 2001
+From: Frontend validation <frontend-validation@localhost>
+Date: Sun, 13 Dec 2026 10:07:48 -0500
+Subject: [PATCH] fix(web): keep appearance in sync without storage
+
+Keep the current appearance in memory when persistence fails so the document and React surfaces use the same settings until storage accepts a write.
+
+---
+ apps/web/src/workspace/uiStyleStore.test.ts | 67 ++++++++++++++++++++++++++++-
+ apps/web/src/workspace/uiStyleStore.ts      | 22 +++++-----
+ 2 files changed, 76 insertions(+), 13 deletions(-)
+
+diff --git a/apps/web/src/workspace/uiStyleStore.test.ts b/apps/web/src/workspace/uiStyleStore.test.ts
+index aa461ceb..c28d382e 100644
+--- a/apps/web/src/workspace/uiStyleStore.test.ts
++++ b/apps/web/src/workspace/uiStyleStore.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, expect, it } from "vite-plus/test";
++import { describe, expect, it, vi } from "vite-plus/test";
+ 
+ import {
+   applyUiStyleToDocument,
+@@ -47,3 +47,68 @@ describe("uiStyleStore", () => {
+     applyUiStyleToDocument(next);
+   });
+ });
++
++it("retains the current style and accessibility settings after a storage write is denied", () => {
++  const previous = readUiStylePreferences();
++  const values = new Map([
++    ["t3code:ui-style:v1", JSON.stringify({ ...previous, uiStyle: "flat" })],
++  ]);
++  let denyWrite = true;
++  vi.stubGlobal("localStorage", {
++    getItem: (key: string) => values.get(key) ?? null,
++    setItem: (key: string, value: string) => {
++      if (denyWrite) throw new DOMException("Storage is full", "QuotaExceededError");
++      values.set(key, value);
++    },
++  });
++  try {
++    updateUiStylePreferences({ uiStyle: "liquid-glass" });
++    expect(readUiStylePreferences().uiStyle).toBe("liquid-glass");
++
++    updateUiStylePreferences({ reducedMotion: true, chatBubbleTheme: "imessage" });
++    expect(readUiStylePreferences()).toMatchObject({
++      uiStyle: "liquid-glass",
++      reducedMotion: true,
++      chatBubbleTheme: "imessage",
++    });
++
++    denyWrite = false;
++    updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: true });
++    expect(readUiStylePreferences()).toMatchObject({
++      uiStyle: "flat",
++      reducedTransparency: true,
++      reducedMotion: true,
++      chatBubbleTheme: "imessage",
++    });
++    expect([...values.values()]).toEqual([JSON.stringify(readUiStylePreferences())]);
++  } finally {
++    denyWrite = false;
++    updateUiStylePreferences(previous);
++    vi.unstubAllGlobals();
++  }
++});
++
++it("keeps appearance usable when accessing localStorage itself throws", () => {
++  const previous = readUiStylePreferences();
++  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
++  Object.defineProperty(globalThis, "localStorage", {
++    configurable: true,
++    get() {
++      throw new DOMException("Storage access denied", "SecurityError");
++    },
++  });
++  try {
++    updateUiStylePreferences({ uiStyle: "liquid-glass", reducedTransparency: true });
++    expect(readUiStylePreferences()).toMatchObject({
++      uiStyle: "liquid-glass",
++      reducedTransparency: true,
++    });
++  } finally {
++    if (descriptor) {
++      Object.defineProperty(globalThis, "localStorage", descriptor);
++    } else {
++      Reflect.deleteProperty(globalThis, "localStorage");
++    }
++    updateUiStylePreferences(previous);
++  }
++});
+diff --git a/apps/web/src/workspace/uiStyleStore.ts b/apps/web/src/workspace/uiStyleStore.ts
+index 89d97a20..b19153ca 100644
+--- a/apps/web/src/workspace/uiStyleStore.ts
++++ b/apps/web/src/workspace/uiStyleStore.ts
+@@ -40,12 +40,7 @@ function parsePreferences(raw: string | null): UiStylePreferences {
+ }
+ 
+ export function readUiStylePreferences(): UiStylePreferences {
+-  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
+-  try {
+-    return parsePreferences(localStorage.getItem(STORAGE_KEY));
+-  } catch {
+-    return DEFAULT_PREFS;
+-  }
++  return getSnapshot();
+ }
+ 
+ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
+@@ -84,12 +79,14 @@ export function updateUiStylePreferences(patch: Partial<UiStylePreferences>): Ui
+     ...readUiStylePreferences(),
+     ...patch,
+   };
+-  if (typeof localStorage !== "undefined") {
+-    try {
++  sessionPrefs = next;
++  try {
++    if (typeof localStorage !== "undefined") {
+       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+-    } catch {
+-      // Ignore storage quota errors.
++      sessionPrefs = undefined;
+     }
++  } catch {
++    // Keep the active document and React surfaces in sync when persistence is unavailable.
+   }
+   applyUiStyleToDocument(next);
+   if (typeof window !== "undefined") {
+@@ -100,12 +97,13 @@ export function updateUiStylePreferences(patch: Partial<UiStylePreferences>): Ui
+ 
+ let cachedRaw: string | null | undefined;
+ let cachedPrefs: UiStylePreferences = DEFAULT_PREFS;
++let sessionPrefs: UiStylePreferences | undefined;
+ 
+ function getSnapshot(): UiStylePreferences {
+-  if (typeof localStorage === "undefined") return DEFAULT_PREFS;
++  if (sessionPrefs) return sessionPrefs;
+   let raw: string | null = null;
+   try {
+-    raw = localStorage.getItem(STORAGE_KEY);
++    if (typeof localStorage !== "undefined") raw = localStorage.getItem(STORAGE_KEY);
+   } catch {
+     return DEFAULT_PREFS;
+   }
