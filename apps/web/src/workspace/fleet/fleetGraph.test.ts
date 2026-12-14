@@ -159,6 +159,47 @@ describe("fleetGraph", () => {
     expect(graph.cards.map((c) => c.threadId)).toEqual(["root-a", "sub-b"]);
   });
 
+  it("keeps project options in scope when task search hides all of their cards", () => {
+    const input = {
+      environments: [makeEnv(ENV_LOCAL), makeEnv(ENV_REMOTE)],
+      threads: [
+        makeThread("task-a", { title: "Inspect alpha", runtimeStatus: "running" }),
+        makeThread("task-b", {
+          title: "Review beta",
+          runtimeStatus: "running",
+          projectId: PROJ_B,
+          projectName: "worker-gpu",
+        }),
+        makeThread("remote-task", {
+          environmentId: ENV_REMOTE,
+          runtimeStatus: "running",
+          projectId: "remote-only" as ProjectId,
+        }),
+        makeThread("idle-shelf", { projectId: "shelf-only" as ProjectId }),
+      ],
+      range: "live" as const,
+      groupByProject: true,
+      environmentFilter: ENV_LOCAL,
+      pinnedKeys: new Set<string>(),
+      customPositions: {},
+      nowMs: NOW_MS,
+    };
+
+    const partial = buildFleetGraph({ ...input, searchQuery: "alpha" });
+    expect(partial.cards.map((card) => card.threadId)).toEqual(["task-a"]);
+    expect(partial.projects.map(({ projectId, count }) => [projectId, count])).toEqual([
+      [PROJ_A, 1],
+      [PROJ_B, 0],
+    ]);
+
+    const empty = buildFleetGraph({ ...input, searchQuery: "no such task" });
+    expect(empty.summary.totalNodes).toBe(0);
+    expect(empty.projects.map(({ projectId, count }) => [projectId, count])).toEqual([
+      [PROJ_A, 0],
+      [PROJ_B, 0],
+    ]);
+  });
+
   it("includes pinned idle threads in live mode and respects 24h window", () => {
     const recentIdle = makeThread("recent-1", {
       updatedAt: "2026-12-13T06:00:00.000Z",

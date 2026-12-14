@@ -597,6 +597,22 @@ export function buildFleetGraph(input: {
   let colX = 32;
   const hubY = 24;
   const projectLegendMap = new Map<ProjectId, { name: string; color: string; count: number }>();
+  // Keep project options scoped to the time window and environment even when search hides their cards.
+  for (const key of includedKeys) {
+    const thread = allByKey.get(key);
+    if (!thread) continue;
+    const visibleCount = visibleKeys.has(key) ? 1 : 0;
+    const existing = projectLegendMap.get(thread.projectId);
+    if (existing) {
+      existing.count += visibleCount;
+    } else {
+      projectLegendMap.set(thread.projectId, {
+        name: thread.projectName,
+        color: projectColorForId(thread.projectId),
+        count: visibleCount,
+      });
+    }
+  }
 
   for (const env of envMap.values()) {
     const envThreads: FleetThreadInput[] = [];
@@ -613,16 +629,6 @@ export function buildFleetGraph(input: {
       const st = classifyThreadStatus(thread);
       if (st === "running") activeCount += 1;
       if (st === "approval" || st === "input") attentionCount += 1;
-      const existing = projectLegendMap.get(thread.projectId);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        projectLegendMap.set(thread.projectId, {
-          name: thread.projectName,
-          color: projectColorForId(thread.projectId),
-          count: 1,
-        });
-      }
     }
 
     runningCount += activeCount;

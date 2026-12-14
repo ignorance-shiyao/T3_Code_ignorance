@@ -215,3 +215,33 @@ it("keeps the name and selected projects available when the project menu closes"
   await userEvent.keyboard("{Escape}");
   expect(description()).toBe("All");
 });
+
+it("keeps checked project options when task search has no matches", async () => {
+  using _restore = prepareFleet("liquid-glass");
+  await page.viewport(390, 844);
+  await using screen = await render(
+    <div className="flex h-dvh flex-col">
+      <FleetPage />
+    </div>,
+  );
+  const picker = screen.getByRole("combobox", { name: "Projects", exact: true });
+  const option = (name: RegExp) => page.getByRole("option", { name });
+  await picker.click();
+  await option(/Project 01/).click();
+  await option(/Project 02/).click();
+  await userEvent.keyboard("{Escape}");
+  const search = screen.getByPlaceholder("Search agents (/)");
+  await userEvent.fill(search, "nothing-matches-this");
+  await expect.poll(() => document.querySelectorAll("[data-fleet-thread]").length).toBe(0);
+  const descriptionId = picker.element().getAttribute("aria-describedby");
+  expect(descriptionId && document.getElementById(descriptionId)?.textContent).toBe(
+    "Project 01 and Project 02",
+  );
+  await picker.click();
+  await expect.element(option(/Project 01/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(option(/Project 02/)).toHaveAttribute("aria-selected", "true");
+  await expect.element(option(/^All/)).toHaveAttribute("aria-selected", "false");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.fill(search, "");
+  await expect.poll(() => document.querySelectorAll("[data-fleet-thread]").length).toBe(10);
+});
