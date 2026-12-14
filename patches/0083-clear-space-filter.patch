@@ -1,0 +1,148 @@
+From cc80a416fbbf69b9d96f450eb162f13bb039d95a Mon Sep 17 00:00:00 2001
+From: OpenAI Dot <dot@example.invalid>
+Date: Sun, 13 Dec 2026 20:28:21 -0500
+Subject: [PATCH] fix(web): clear space filters without leaving the active
+ project
+
+Give the project-space filter an inline clear control that restores focus and keeps the visible project selected. Support unmodified Escape without swallowing composition events.
+---
+ .../src/workspace/SpacesPage.browser.test.tsx | 27 +++++++++
+ apps/web/src/workspace/SpacesPage.tsx         | 56 ++++++++++++++++---
+ 2 files changed, 76 insertions(+), 7 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.browser.test.tsx b/apps/web/src/workspace/SpacesPage.browser.test.tsx
+index b11d2e167a230cc30a40c46f00c1e611285543f9..eafac8588af3ca3726373a22e1fdac033ae1f115 100644
+--- a/apps/web/src/workspace/SpacesPage.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.browser.test.tsx
+@@ -1,5 +1,6 @@
+ import { expect, it, vi } from "vite-plus/test";
+ import "~/index.css";
++import { userEvent } from "vite-plus/test/browser";
+ import { render } from "../../test/render";
+ import { SpacesPage } from "./SpacesPage";
+ 
+@@ -99,3 +100,29 @@ it("saves only the active project's content and keeps confirmation scoped to tha
+   await expect.element(confirm).not.toBeInTheDocument();
+   await expect.element(rules).toHaveValue("");
+ });
++
++it("clears a project-space filter from its own keyboard-accessible control", async () => {
++  await using screen = await render(<SpacesPage />);
++  const filter = screen.getByPlaceholder("Filter spaces...");
++  await filter.fill("Beta");
++  const beta = screen.getByRole("button", { name: /Beta fixture/ });
++  await expect.element(beta).toHaveAttribute("aria-current", "true");
++  const clear = screen.getByRole("button", { name: "Clear search", exact: true });
++  await expect.element(clear, { timeout: 2_000 }).toBeVisible();
++  await clear.click();
++  await expect.element(filter).toHaveValue("");
++  await expect.element(filter).toHaveFocus();
++  await expect.element(beta).toHaveAttribute("aria-current", "true");
++  await expect.element(screen.getByRole("button", { name: /Alpha fixture/ })).toBeVisible();
++
++  await filter.fill("No matching project");
++  await userEvent.keyboard("{Escape}");
++  await expect.element(filter).toHaveValue("");
++  await expect.element(beta).toHaveAttribute("aria-current", "true");
++
++  await filter.fill("Beta");
++  (clear.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(filter).toHaveFocus();
++  await expect.element(filter).toHaveValue("");
++});
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 7dc24716f2f99fe4a344d730db45181eed8571c0..dff52e16e1659c2a29a9381afe300e73f52e6292 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -13,11 +13,13 @@ import {
+   SlidersHorizontalIcon,
+   Trash2Icon,
+   UserCheckIcon,
++  XIcon,
+ } from "lucide-react";
+-import { type FormEvent, useState } from "react";
++import { type FormEvent, useRef, useState } from "react";
+ 
+ import { Button } from "../components/ui/button";
+ import { Input } from "../components/ui/input";
++import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
+ import { useProjects } from "../state/entities";
+ import { environmentThreadShells } from "../state/threads";
+ import { useBoardTasksSnapshot } from "./decisionQueue";
+@@ -49,6 +51,7 @@ export function SpacesPage() {
+   const harnessState = useHarnessStore();
+ 
+   const [search, setSearch] = useState("");
++  const searchRef = useRef<HTMLInputElement>(null);
+   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
+   const [draftsBySpace, setDraftsBySpace] = useState<ReadonlyMap<string, SpaceEditorDraft>>(
+     () => new Map(),
+@@ -72,6 +75,11 @@ export function SpacesPage() {
+   const activeSpaceKey = activeProject
+     ? `${activeProject.environmentId}:${activeProject.id}`
+     : null;
++  const clearSearch = () => {
++    if (activeSpaceKey) setSelectedSpaceKey(activeSpaceKey);
++    setSearch("");
++    searchRef.current?.focus();
++  };
+   const draft = activeSpaceKey ? draftsBySpace.get(activeSpaceKey) : undefined;
+   const decisionInput = draft?.decision ?? "";
+   const updateDraft = (patch: Partial<SpaceEditorDraft>) => {
+@@ -173,12 +181,46 @@ export function SpacesPage() {
+           className="flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
+         >
+           <div className="shrink-0 p-3">
+-            <Input
+-              size="sm"
+-              value={search}
+-              onChange={(event) => setSearch(event.currentTarget.value)}
+-              placeholder={gt`Filter spaces...`}
+-            />
++            <InputGroup className="min-w-0">
++              <InputGroupInput
++                ref={searchRef}
++                size="sm"
++                role="searchbox"
++                value={search}
++                onChange={(event) => setSearch(event.currentTarget.value)}
++                onKeyDown={(event) => {
++                  if (
++                    !search ||
++                    event.key !== "Escape" ||
++                    event.altKey ||
++                    event.ctrlKey ||
++                    event.metaKey ||
++                    event.shiftKey ||
++                    event.nativeEvent.isComposing ||
++                    event.keyCode === 229
++                  )
++                    return;
++                  event.preventDefault();
++                  event.stopPropagation();
++                  clearSearch();
++                }}
++                placeholder={gt`Filter spaces...`}
++                aria-label={gt`Filter spaces...`}
++              />
++              {search ? (
++                <InputGroupAddon align="inline-end">
++                  <Button
++                    type="button"
++                    size="icon-sm"
++                    variant="ghost-muted"
++                    aria-label={gt`Clear search`}
++                    onClick={clearSearch}
++                  >
++                    <XIcon aria-hidden />
++                  </Button>
++                </InputGroupAddon>
++              ) : null}
++            </InputGroup>
+           </div>
+ 
+           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+-- 
+2.56.1
+
