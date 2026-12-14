@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
+import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { SpacesPage } from "./SpacesPage";
 
@@ -98,4 +99,30 @@ it("saves only the active project's content and keeps confirmation scoped to tha
   await rules.fill("");
   await expect.element(confirm).not.toBeInTheDocument();
   await expect.element(rules).toHaveValue("");
+});
+
+it("clears a project-space filter from its own keyboard-accessible control", async () => {
+  await using screen = await render(<SpacesPage />);
+  const filter = screen.getByPlaceholder("Filter spaces...");
+  await filter.fill("Beta");
+  const beta = screen.getByRole("button", { name: /Beta fixture/ });
+  await expect.element(beta).toHaveAttribute("aria-current", "true");
+  const clear = screen.getByRole("button", { name: "Clear search", exact: true });
+  await expect.element(clear, { timeout: 2_000 }).toBeVisible();
+  await clear.click();
+  await expect.element(filter).toHaveValue("");
+  await expect.element(filter).toHaveFocus();
+  await expect.element(beta).toHaveAttribute("aria-current", "true");
+  await expect.element(screen.getByRole("button", { name: /Alpha fixture/ })).toBeVisible();
+
+  await filter.fill("No matching project");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(filter).toHaveValue("");
+  await expect.element(beta).toHaveAttribute("aria-current", "true");
+
+  await filter.fill("Beta");
+  (clear.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(filter).toHaveFocus();
+  await expect.element(filter).toHaveValue("");
 });

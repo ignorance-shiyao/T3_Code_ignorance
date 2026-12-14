@@ -13,11 +13,13 @@ import {
   SlidersHorizontalIcon,
   Trash2Icon,
   UserCheckIcon,
+  XIcon,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
 import { useProjects } from "../state/entities";
 import { environmentThreadShells } from "../state/threads";
 import { useBoardTasksSnapshot } from "./decisionQueue";
@@ -49,6 +51,7 @@ export function SpacesPage() {
   const harnessState = useHarnessStore();
 
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
   const [draftsBySpace, setDraftsBySpace] = useState<ReadonlyMap<string, SpaceEditorDraft>>(
     () => new Map(),
@@ -72,6 +75,11 @@ export function SpacesPage() {
   const activeSpaceKey = activeProject
     ? `${activeProject.environmentId}:${activeProject.id}`
     : null;
+  const clearSearch = () => {
+    if (activeSpaceKey) setSelectedSpaceKey(activeSpaceKey);
+    setSearch("");
+    searchRef.current?.focus();
+  };
   const draft = activeSpaceKey ? draftsBySpace.get(activeSpaceKey) : undefined;
   const decisionInput = draft?.decision ?? "";
   const updateDraft = (patch: Partial<SpaceEditorDraft>) => {
@@ -173,12 +181,46 @@ export function SpacesPage() {
           className="flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
         >
           <div className="shrink-0 p-3">
-            <Input
-              size="sm"
-              value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
-              placeholder={gt`Filter spaces...`}
-            />
+            <InputGroup className="min-w-0">
+              <InputGroupInput
+                ref={searchRef}
+                size="sm"
+                role="searchbox"
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (
+                    !search ||
+                    event.key !== "Escape" ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey ||
+                    event.nativeEvent.isComposing ||
+                    event.keyCode === 229
+                  )
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  clearSearch();
+                }}
+                placeholder={gt`Filter spaces...`}
+                aria-label={gt`Filter spaces...`}
+              />
+              {search ? (
+                <InputGroupAddon align="inline-end">
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={gt`Clear search`}
+                    onClick={clearSearch}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                </InputGroupAddon>
+              ) : null}
+            </InputGroup>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
