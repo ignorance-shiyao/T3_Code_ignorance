@@ -519,6 +519,13 @@ html[data-ui-style="liquid-glass"] [data-browser-device-toolbar] {
   -webkit-backdrop-filter: var(--lg-blur-standard);
 }
 
+html[data-ui-style="liquid-glass"] [data-terminal-switcher] {
+  background-color: var(--lg-surface-card);
+  border-color: var(--lg-border-outer);
+  backdrop-filter: var(--lg-blur-standard);
+  -webkit-backdrop-filter: var(--lg-blur-standard);
+}
+
 html[data-ui-style="liquid-glass"] [data-preview-error-details] {
   background-color: var(--lg-surface-card);
   border-color: var(--lg-border-outer);

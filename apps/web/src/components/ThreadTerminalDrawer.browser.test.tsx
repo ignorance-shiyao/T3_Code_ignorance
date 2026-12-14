@@ -1,3 +1,4 @@
+import "~/index.css";
 import {
   applyTerminalAttachStreamEvent,
   EMPTY_TERMINAL_SESSION_STATE,
@@ -20,7 +21,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "../terminal-links";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
@@ -883,4 +884,48 @@ it("returns keyboard focus to the same terminal after saving or cancelling its n
   const second = screen.getByRole("button", { name: "Terminal 2", exact: true });
   (second.element() as HTMLButtonElement).focus();
   expect(document.activeElement).toBe(second.element());
+});
+
+it("themes the multi-terminal switcher without changing content or selection", async () => {
+  const { original } = setup("running");
+  const html = document.documentElement;
+  const style = html.getAttribute("data-ui-style");
+  const reduction = html.getAttribute("data-reduced-transparency");
+  const dark = html.classList.contains("dark");
+  const selection = vi.fn();
+  try {
+    await page.viewport(520, 310);
+    html.classList.add("dark");
+    html.dataset.uiStyle = "flat";
+    await using screen = await render(
+      <Drawer
+        threadRef={original}
+        terminalIds={["term-1", "term-2"]}
+        onCloseTerminal={vi.fn()}
+        onActiveTerminalChange={selection}
+      />,
+    );
+    const row = screen.getByRole("button", { name: "Terminal 2", exact: true });
+    const rail = row.element().closest("aside");
+    expect(rail).not.toBeNull();
+    const flat = getComputedStyle(rail!).backgroundColor;
+    html.dataset.uiStyle = "liquid-glass";
+    expect(getComputedStyle(rail!).backgroundColor).not.toBe(flat);
+    expect(getComputedStyle(rail!).backdropFilter).toContain("blur");
+    expect(rail!.getBoundingClientRect().right).toBeLessThanOrEqual(520);
+    expect(getComputedStyle(rail!).borderLeftWidth).toBe(getComputedStyle(rail!).borderRightWidth);
+    html.dataset.reducedTransparency = "true";
+    expect(getComputedStyle(rail!).backdropFilter).toBe("none");
+    (row.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(selection).toHaveBeenLastCalledWith("term-2");
+    html.dataset.uiStyle = "flat";
+    expect(getComputedStyle(rail!).backgroundColor).toBe(flat);
+  } finally {
+    if (style === null) html.removeAttribute("data-ui-style");
+    else html.setAttribute("data-ui-style", style);
+    if (reduction === null) html.removeAttribute("data-reduced-transparency");
+    else html.setAttribute("data-reduced-transparency", reduction);
+    html.classList.toggle("dark", dark);
+  }
 });
