@@ -285,3 +285,62 @@ it("uses readable selected filter foreground in dark themes without changing the
     });
   }
 });
+
+it("uses the Glass toolbar colors for the native project selector only in Glass mode", async () => {
+  const environmentId = EnvironmentId.make("demo-home-style");
+  const alpha = ProjectId.make("alpha");
+  const beta = ProjectId.make("beta");
+  fixture.projects = [
+    { environmentId, id: alpha, title: "Alpha queue fixture" },
+    { environmentId, id: beta, title: "Beta queue fixture" },
+  ];
+  fixture.items = [
+    {
+      environmentId,
+      projectId: alpha,
+      id: "notice-a",
+      dismissKey: "notice-a",
+      title: "Synthetic failure",
+      subtitle: "Synthetic",
+      kind: "failed",
+      priority: 65,
+    },
+  ];
+  const appearance = getThemeSnapshot().appearanceMode;
+  const preferences = readUiStylePreferences();
+  const swatch = document.createElement("span");
+  document.body.append(swatch);
+  try {
+    await using screen = await render(<HomePage />);
+    const chooser = screen.getByRole("combobox", { name: "Filter by project" });
+    for (const [mode, uiStyle, reducedTransparency] of [
+      ["light", "flat", false],
+      ["light", "liquid-glass", false],
+      ["dark", "liquid-glass", false],
+      ["dark", "liquid-glass", true],
+    ] as const) {
+      await act(() => {
+        setAppearanceMode(mode);
+        updateUiStylePreferences({ uiStyle, reducedTransparency });
+      });
+      swatch.style.backgroundColor =
+        uiStyle === "flat" ? "var(--background)" : "var(--lg-surface-standard)";
+      const control = chooser.element();
+      await expect
+        .poll(() => getComputedStyle(control).backgroundColor)
+        .toBe(getComputedStyle(swatch).backgroundColor);
+      expect(control.tagName).toBe("SELECT");
+      expect(getComputedStyle(control).backdropFilter).toBe("none");
+    }
+    await chooser.selectOptions(`${environmentId}:${alpha}`);
+    await expect.element(screen.getByText("Synthetic failure")).toBeVisible();
+  } finally {
+    swatch.remove();
+    fixture.items = [];
+    fixture.projects = [];
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(preferences);
+    });
+  }
+});

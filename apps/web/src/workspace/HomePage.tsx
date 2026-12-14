@@ -705,6 +705,7 @@ export function HomePage() {
                 </RadioGroupPrimitive>
                 {projects.length > 1 ? (
                   <select
+                    data-home-project-filter=""
                     aria-label={gt`Filter by project`}
                     value={visibleProjectFilter}
                     onChange={(event) => setProjectFilter(event.currentTarget.value)}
