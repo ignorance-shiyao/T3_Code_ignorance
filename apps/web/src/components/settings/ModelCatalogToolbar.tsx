@@ -100,6 +100,14 @@ export function ModelCatalogToolbar<Sort extends string>(props: {
               placeholder={gt({ context: "spoken languages" })`Search languages`}
               value={languageSearch}
               onChange={(e) => setLanguageSearch(e.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Escape" &&
+                  (event.nativeEvent.isComposing || event.keyCode === 229)
+                ) {
+                  event.stopPropagation();
+                }
+              }}
             />
             <MenuPrimitive.List>
               <div
