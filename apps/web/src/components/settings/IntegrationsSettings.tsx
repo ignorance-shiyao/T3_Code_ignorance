@@ -329,7 +329,7 @@ const rotateViewport = (
   height: viewport.width,
 });
 
-function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
+export function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
@@ -431,7 +431,7 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
           </Select>
 
           {sized ? (
-            <div className="flex min-w-0 items-center gap-1">
+            <div className="flex min-w-0 items-center gap-1" data-browser-viewport-fields="">
               <NumberField
                 value={presentedSize.width}
                 min={PREVIEW_VIEWPORT_MIN_DIMENSION}

@@ -520,6 +520,22 @@ html[data-ui-style="liquid-glass"]
   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
 }
 
+html[data-ui-style="liquid-glass"] [data-browser-viewport-fields] [data-slot="number-field-group"] {
+  border-radius: var(--lg-radius-control);
+  background-color: var(--lg-surface-standard);
+}
+html[data-ui-style="liquid-glass"]
+  [data-browser-viewport-fields]
+  [data-slot="number-field-group"]:not(
+    :focus-within,
+    [data-disabled],
+    [aria-invalid="true"],
+    :has(:disabled, [aria-invalid="true"])
+  ) {
+  border-color: var(--lg-border-outer);
+  box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
+}
+
 @keyframes lg-surface-enter {
   from {
     opacity: 0;
