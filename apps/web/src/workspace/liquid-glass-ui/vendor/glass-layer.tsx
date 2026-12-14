@@ -1259,6 +1259,16 @@ export function GlassLayer({
     target.addEventListener('pointercancel', onUp)
     target.addEventListener('pointerenter', onEnter)
     target.addEventListener('pointerleave', onLeave)
+    // T3: changing windows can swallow pointerup/leave. Settle only an active spring;
+    // keep its canvas mounted so returning to the window cannot flash a replacement.
+    const onWindowBlur = () => {
+      if (pressed || hovered) onLeave()
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) onWindowBlur()
+    }
+    window.addEventListener('blur', onWindowBlur)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     const io = new IntersectionObserver(([entry]) => {
       view.visible = entry.isIntersecting
       dirty()
@@ -1312,6 +1322,8 @@ export function GlassLayer({
       target.removeEventListener('pointercancel', onUp)
       target.removeEventListener('pointerenter', onEnter)
       target.removeEventListener('pointerleave', onLeave)
+      window.removeEventListener('blur', onWindowBlur)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       delete host.dataset.glassReady
       delete host.dataset.glassTone
       host.style.removeProperty('--glass-bend')

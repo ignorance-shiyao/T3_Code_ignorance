@@ -122,3 +122,61 @@ it("switches the rendered toolbar tone without replacing its interactive control
   await expect.element(header).toHaveAttribute("data-glass-tone", "dark");
   await expect.element(button).toHaveFocus();
 });
+
+it.each(["blur", "hidden"] as const)(
+  "releases an interrupted glass press on %s without recreating the canvas",
+  async (signal) => {
+    const initial = readUiStylePreferences();
+    try {
+      updateUiStylePreferences({
+        uiStyle: "liquid-glass",
+        reducedTransparency: false,
+        reducedMotion: false,
+      });
+      const action = vi.fn();
+      await using screen = await render(
+        <T3GlassButton className="w-40 h-10 rounded-lg" onClick={action}>
+          Preview action
+        </T3GlassButton>,
+      );
+      const button = screen.getByRole("button", { name: "Preview action" });
+      await expect.element(button).toHaveAttribute("data-glass-ready", "");
+      const host = button.element() as HTMLButtonElement;
+      const canvas = host.querySelector("canvas");
+      const scale = () => Number.parseFloat(host.style.scale) || 1;
+      host.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+      await expect.poll(() => Math.abs(scale() - 1), { timeout: 1800 }).toBeLessThan(0.007);
+      const rect = host.getBoundingClientRect();
+      host.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          pointerId: 1,
+          pointerType: "mouse",
+          bubbles: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      await expect.poll(() => Math.abs(scale() - 1), { timeout: 1800 }).toBeGreaterThan(0.04);
+      // Switching windows can prevent the actual pointerup from reaching the original button.
+      if (signal === "blur") {
+        window.dispatchEvent(new FocusEvent("blur"));
+      } else {
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        try {
+          document.dispatchEvent(new Event("visibilitychange"));
+        } finally {
+          Reflect.deleteProperty(document, "hidden");
+        }
+      }
+      await expect.poll(() => Math.abs(scale() - 1), { timeout: 1800 }).toBeLessThan(0.007);
+      expect(host.querySelector("canvas")).toBe(canvas);
+      await expect.element(button).toHaveAttribute("data-glass-ready", "");
+      expect(action).not.toHaveBeenCalled();
+      await button.click();
+      expect(action).toHaveBeenCalledTimes(1);
+    } finally {
+      updateUiStylePreferences(initial);
+    }
+  },
+  15000,
+);

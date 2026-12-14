@@ -3421,6 +3421,35 @@ function createEngine(): GlassEngine | null {
   }
   window.addEventListener('pointerup', unflash, { passive: true, capture: true })
   window.addEventListener('pointercancel', unflash, { passive: true, capture: true })
+  // T3: a window switch can swallow keyup and pointerup. Release the engine-level
+  // pull and lights as well as the local press, without discarding the backdrop.
+  const releaseWindowInput = () => {
+    let changed = pointer.active || beam.id >= 0
+    pointer.active = false
+    beam.id = -1
+    beam.over = null
+    for (const [v, p] of pulls) {
+      if (!p.by) continue
+      letGo(v, p)
+      changed = true
+    }
+    for (const f of flashes.values()) {
+      if (f.by >= 0 || f.key) changed = true
+      f.by = -1
+      f.key = false
+    }
+    for (const light of lights.values()) {
+      if (light.press || light.key) changed = true
+      light.press = false
+      light.key = false
+    }
+    if (changed) lightMoved()
+  }
+  const releaseHiddenWindowInput = () => {
+    if (document.hidden) releaseWindowInput()
+  }
+  window.addEventListener('blur', releaseWindowInput)
+  document.addEventListener('visibilitychange', releaseHiddenWindowInput)
   const flashKey = (e: KeyboardEvent) => {
     if (e.key !== ' ' && e.key !== 'Enter') return
     const down = e.type === 'keydown'
@@ -3502,6 +3531,8 @@ function createEngine(): GlassEngine | null {
   window.addEventListener('resize', invalidateAll, { passive: true })
   glCanvas.addEventListener('webglcontextlost', () => {
     dead = true
+    window.removeEventListener('blur', releaseWindowInput)
+    document.removeEventListener('visibilitychange', releaseHiddenWindowInput)
     for (const v of views) {
       v.lost()
       v.ctx.clearRect(0, 0, v.canvas.width, v.canvas.height)
