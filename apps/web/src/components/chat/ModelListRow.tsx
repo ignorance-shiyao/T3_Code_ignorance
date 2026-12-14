@@ -80,6 +80,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   const modelName = getDisplayModelName(model);
   const tone = modelTileTone(props.driverKind);
   const parts = modelTileParts(modelName);
+  const repeatsModelName = parts.family === modelName;
   const row = props.tile ? (
     <ComboboxItem
       variant="tile"
@@ -131,13 +132,26 @@ export const ModelListRow = memo(function ModelListRow(props: {
           />
           {actions}
         </div>
-        <span className="relative min-w-0 truncate pe-1.5 text-lg leading-tight font-semibold text-foreground">
+        <span
+          className={cn(
+            "relative min-w-0 pe-1.5 font-semibold text-foreground",
+            repeatsModelName
+              ? "line-clamp-2 shrink-0 wrap-anywhere text-sm leading-tight"
+              : "truncate text-lg leading-tight",
+          )}
+        >
           {parts.family}
         </span>
         <div className="relative flex min-w-0 items-center gap-1 pe-1.5">
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            {modelName}
-            <span className="sr-only">, {props.providerDisplayName}</span>
+            {repeatsModelName ? (
+              props.providerDisplayName
+            ) : (
+              <>
+                {modelName}
+                <span className="sr-only">, {props.providerDisplayName}</span>
+              </>
+            )}
           </span>
           {props.unavailable ? (
             <span className="text-3xs text-muted-foreground">{gt({

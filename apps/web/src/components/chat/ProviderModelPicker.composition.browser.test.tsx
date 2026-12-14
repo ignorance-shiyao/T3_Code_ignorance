@@ -373,3 +373,28 @@ it.each([
     }
   },
 );
+
+it("uses the narrow card space for the full model name instead of repeating it", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(390, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(<Picker docked />);
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Card view" }).click();
+  const option = page.getByRole("option", { name: /Original model/ });
+  await expect.element(option).toBeVisible();
+  const name = option.getByText("Original model", { exact: true });
+  await expect.poll(() => name.elements().length).toBe(1);
+  const title = name.element();
+  expect(getComputedStyle(title).webkitLineClamp).toBe("2");
+  const textRange = document.createRange();
+  textRange.selectNodeContents(title);
+  for (const line of textRange.getClientRects()) {
+    expect(line.bottom).toBeLessThanOrEqual(title.getBoundingClientRect().bottom + 1);
+  }
+  await expect.element(option.getByText("Codex fixture", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "List view" }).click();
+  await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
+});
