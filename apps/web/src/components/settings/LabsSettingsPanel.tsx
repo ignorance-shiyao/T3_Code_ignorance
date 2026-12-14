@@ -76,7 +76,10 @@ function BoringSidebarRow() {
       }
     >
       {settings.boringSidebarEnabled ? (
-        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+        <div
+          data-labs-sidebar-options
+          className="my-2 rounded-md border border-[color:var(--lg-border-outer,var(--border))] bg-[color:var(--lg-surface-card,var(--muted))] px-3"
+        >
           <BoringSidebarMultilineRow />
         </div>
       ) : null}
