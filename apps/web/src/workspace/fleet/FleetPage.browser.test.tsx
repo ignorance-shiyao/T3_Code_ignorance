@@ -255,7 +255,7 @@ it("returns keyboard focus to Fleet search after clearing a query", async () => 
     </div>,
   );
   const search = screen.getByPlaceholder("Search agents (/)");
-  const clear = screen.getByRole("button", { name: "Clear search" });
+  const clear = screen.getByRole("button", { name: "Clear search" }).first();
   await userEvent.fill(search, "no-synthetic-matches");
   await userEvent.keyboard("{Tab}");
   await expect.element(clear).toHaveFocus();
@@ -263,6 +263,39 @@ it("returns keyboard focus to Fleet search after clearing a query", async () => 
   await expect.element(clear).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("");
   await expect.element(search).toHaveFocus();
+});
+
+it("clears the query from Fleet empty results without changing project selections", async () => {
+  using _restore = prepareFleet("liquid-glass");
+  await page.viewport(390, 844);
+  await using screen = await render(
+    <div className="flex h-dvh flex-col">
+      <FleetPage />
+    </div>,
+  );
+  const picker = screen.getByRole("combobox", { name: "Projects", exact: true });
+  const project = page.getByRole("option", { name: /Project 01/ });
+  await picker.click();
+  await project.click();
+  await userEvent.keyboard("{Escape}");
+
+  const search = screen.getByPlaceholder("Search agents (/)");
+  await userEvent.fill(search, "nothing-matches-this");
+  await expect
+    .element(screen.getByRole("heading", { name: "No matching agents on canvas" }))
+    .toBeVisible();
+  const clear = screen
+    .getByRole("button", { name: "Clear search" })
+    .filter({ hasText: "Clear search" });
+  await clear.click();
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+
+  await picker.click();
+  await expect.element(project).toHaveAttribute("aria-selected", "true");
+  await expect
+    .element(page.getByRole("option", { name: /^All/ }))
+    .toHaveAttribute("aria-selected", "false");
 });
 
 it("leaves Escape to the input method until composition ends in task search", async () => {

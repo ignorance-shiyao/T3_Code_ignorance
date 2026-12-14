@@ -323,6 +323,10 @@ export function FleetPage({
     : [];
 
   const isSearching = searchQuery.trim().length > 0;
+  const clearSearch = () => {
+    setSearchQuery("");
+    searchInputRef.current?.focus();
+  };
   const zoomFromCenter = (delta: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -708,10 +712,7 @@ export function FleetPage({
               <button
                 type="button"
                 aria-label={gt`Clear search`}
-                onClick={() => {
-                  setSearchQuery("");
-                  searchInputRef.current?.focus();
-                }}
+                onClick={clearSearch}
                 className="absolute right-2 text-muted-foreground hover:text-foreground"
               >
                 <XIcon className="size-3.5" />
@@ -1244,19 +1245,27 @@ export function FleetPage({
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-sm font-semibold text-foreground">
-                    {searchQuery
+                    {isSearching
                       ? gt`No matching agents on canvas`
                       : prefs.range === "live"
                         ? gt`No live agents running right now`
                         : gt`No recent agents in this time window`}
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    {searchQuery
+                    {isSearching
                       ? gt`Try clearing your search filter or switching to a wider time window.`
                       : gt`Switch to 24h or 7d to inspect recent topology, or pin threads from the shelf below.`}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div
+                  data-fleet-interactive="true"
+                  className="flex flex-wrap items-center justify-center gap-2"
+                >
+                  {isSearching ? (
+                    <Button size="sm" variant="outline" onClick={clearSearch}>
+                      {gt`Clear search`}
+                    </Button>
+                  ) : null}
                   {prefs.range === "live" ? (
                     <Button
                       size="sm"
