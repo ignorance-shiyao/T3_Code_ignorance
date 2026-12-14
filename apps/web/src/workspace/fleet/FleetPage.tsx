@@ -384,6 +384,7 @@ export function FleetPage({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keyboard shortcuts for canvas search, zoom, fit, and Escape
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       const target = event.target as HTMLElement | null;
       const isEditable =
         target !== null &&

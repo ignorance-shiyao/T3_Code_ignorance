@@ -245,3 +245,30 @@ it("keeps checked project options when task search has no matches", async () => 
   await userEvent.fill(search, "");
   await expect.poll(() => document.querySelectorAll("[data-fleet-thread]").length).toBe(10);
 });
+
+it("leaves Escape to the input method until composition ends in task search", async () => {
+  using _restore = prepareFleet("flat");
+  await page.viewport(390, 844);
+  await using screen = await render(
+    <div className="flex h-dvh flex-col">
+      <FleetPage />
+    </div>,
+  );
+  const search = screen.getByPlaceholder("Search agents (/)");
+  await userEvent.fill(search, "项目");
+  for (const legacy of [false, true]) {
+    const event = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+      isComposing: !legacy,
+    });
+    if (legacy) Object.defineProperty(event, "keyCode", { value: 229 });
+    expect(search.element().dispatchEvent(event)).toBe(true);
+    await expect.element(search).toHaveFocus();
+    await expect.element(search).toHaveValue("项目");
+  }
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).not.toHaveFocus();
+  await expect.element(search).toHaveValue("项目");
+});
