@@ -1,0 +1,143 @@
+From 9654a3d0337fa9944b83a1ab1e068f9d0f7a8187 Mon Sep 17 00:00:00 2001
+From: Frontend verification <frontend-validation@localhost>
+Date: Sun, 13 Dec 2026 21:23:52 -0500
+Subject: [PATCH] fix(web): add a shared clear button to issue and PR search
+
+Clear the current query without sending a separate submit. Restore the original text focus and preserve keyboard and IME behavior.
+---
+ .../pullRequest/PullRequestListFilters.tsx    | 30 +++++++++--
+ .../PullRequestSearchInput.browser.test.tsx   | 51 +++++++++++++++++++
+ 2 files changed, 77 insertions(+), 4 deletions(-)
+ create mode 100644 apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
+
+diff --git a/apps/web/src/components/pullRequest/PullRequestListFilters.tsx b/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
+index 52b8c1c3..69b8e8e7 100644
+--- a/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
+@@ -23,9 +23,10 @@ import {
+   SearchIcon,
+   TagIcon,
+   UserRoundIcon,
++  XIcon,
+ } from "lucide-react";
+ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+-import { type ElementType, useState } from "react";
++import { type ElementType, useRef, useState } from "react";
+ 
+ import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
+ import { useDebouncedValue } from "~/state/queries";
+@@ -117,7 +118,15 @@ export function PullRequestSearchInput({
+   onChange: (value: string) => void;
+   onSubmit: (value: string) => void;
+ }) {
++  const gt = useGT();
++  const inputRef = useRef<HTMLInputElement>(null);
+   const [draft, setDraft] = useState<string | null>(null);
++  const query = draft ?? value;
++  const clearSearch = () => {
++    inputRef.current?.focus({ preventScroll: true });
++    setDraft("");
++    onChange("");
++  };
+   return (
+     <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
+       <InputGroupAddon>
+@@ -125,9 +134,10 @@ export function PullRequestSearchInput({
+       </InputGroupAddon>
+       {/* Native search inputs clear on Escape even during IME composition. */}
+       <InputGroupInput
++        ref={inputRef}
+         type="text"
+         role="searchbox"
+-        value={draft ?? value}
++        value={query}
+         onFocus={() => setDraft(value)}
+         onBlur={() => setDraft(null)}
+         onChange={(event) => {
+@@ -146,12 +156,24 @@ export function PullRequestSearchInput({
+           // The pull requests page leaves on an Escape that reaches it.
+           event.stopPropagation();
+           if (composing) return;
+-          setDraft("");
+-          onChange("");
++          clearSearch();
+         }}
+         placeholder={placeholder}
+         aria-label={label}
+       />
++      {query ? (
++        <InputGroupAddon align="inline-end">
++          <Button
++            type="button"
++            size="icon-sm"
++            variant="ghost-muted"
++            aria-label={gt`Clear search`}
++            onClick={clearSearch}
++          >
++            <XIcon aria-hidden />
++          </Button>
++        </InputGroupAddon>
++      ) : null}
+     </InputGroup>
+   );
+ }
+diff --git a/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx b/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
+new file mode 100644
+index 00000000..7474ebc9
+--- /dev/null
++++ b/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
+@@ -0,0 +1,51 @@
++import { useState } from "react";
++import { expect, it, vi } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++import { PullRequestSearchInput } from "./PullRequestListFilters";
++
++it.each(["Search pull requests", "Search issues"])(
++  "clears %s by an explicit button and returns focus to the input",
++  async (label) => {
++    const changes = vi.fn(),
++      submissions = vi.fn();
++    function Example() {
++      const [query, setQuery] = useState("cache transport");
++      return (
++        <PullRequestSearchInput
++          value={query}
++          label={label}
++          placeholder={label}
++          busy={false}
++          onChange={(next) => {
++            changes(next);
++            setQuery(next);
++          }}
++          onSubmit={submissions}
++        />
++      );
++    }
++    await using screen = await render(<Example />);
++    const input = screen.getByRole("searchbox", { name: label, exact: true });
++    await expect.element(input).toHaveValue("cache transport");
++    const clear = screen.getByRole("button", { name: "Clear search", exact: true });
++    await expect.element(clear, { timeout: 1200 }).toBeVisible();
++    await clear.click();
++    await expect.element(input).toHaveValue("");
++    await expect.element(input).toHaveFocus();
++    await expect.element(clear).not.toBeInTheDocument();
++    expect(changes).toHaveBeenCalledExactlyOnceWith("");
++    expect(submissions).not.toHaveBeenCalled();
++    await input.fill("another term");
++    await userEvent.tab();
++    await expect.element(clear).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(input).toHaveValue("");
++    await expect.element(input).toHaveFocus();
++    expect(submissions).not.toHaveBeenCalled();
++    await input.fill("escape term");
++    await userEvent.keyboard("{Escape}");
++    await expect.element(input).toHaveValue("");
++    await expect.element(input).toHaveFocus();
++  },
++);
+-- 
+2.56.1
+
