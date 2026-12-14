@@ -508,6 +508,13 @@ html[data-ui-style="liquid-glass"]
   }
 }
 
+html[data-ui-style="liquid-glass"] [data-preview-history-remove] {
+  border-radius: var(--lg-radius-control);
+}
+html[data-ui-style="liquid-glass"] [data-preview-history-remove]:hover {
+  background-color: var(--lg-surface-subtle);
+}
+
 html[data-ui-style="liquid-glass"] [data-custom-model-editor] {
   border-radius: var(--lg-radius-card);
   background-color: var(--lg-surface-card);
