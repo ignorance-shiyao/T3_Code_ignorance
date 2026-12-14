@@ -530,3 +530,90 @@ it("clears just the workflow search and keeps the selected order", async () => {
   await expect.element(screen.getByRole("option", { name: /Inspect preview/ })).toBeVisible();
   expect(state.commands).toEqual([]);
 });
+
+it.each([
+  ["dark", "liquid-glass", false, 390],
+  ["light", "liquid-glass", false, 1100],
+  ["dark", "liquid-glass", true, 390],
+  ["light", "flat", false, 1100],
+] as const)(
+  "keeps the linked workflow body solid and styles the toolbar in %s %s (reduce %s)",
+  async (appearance, style, reducedTransparency, width) => {
+    setup();
+    const previousAppearance = getThemeSnapshot().appearanceMode;
+    const previousStyle = readUiStylePreferences();
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const sample = document.createElement("span");
+    const reference = {
+      kind: "issue",
+      key: "fixture#17",
+      address: { provider: "github", scope: "fixture", key: "17" },
+      title: "Synthetic issue",
+      url: null,
+      state: null,
+      steps: [],
+      origin: "step",
+    };
+    state.snapshot = {
+      workflows: [],
+      runs: [{ ...run("a", "Review source"), subject: reference }],
+      questions: [question("a", 1)],
+    };
+    state.references.a = [reference];
+    const onCloseLinked = vi.fn();
+    try {
+      await browserPage.viewport(width, 820);
+      await act(() => {
+        setAppearanceMode(appearance);
+        updateUiStylePreferences({ uiStyle: style, reducedTransparency, reducedMotion: true });
+      });
+      await using screen = await render(
+        <WorkflowInbox
+          environmentId={environmentId}
+          scope="needs-you"
+          selectedRunId="a"
+          runOpen={true}
+          onOpenRunDetail={vi.fn()}
+          onCloseRunDetail={vi.fn()}
+          onOpenRun={vi.fn()}
+          shownTab={{ kind: "issue", key: "fixture#17" }}
+          onOpenReference={vi.fn()}
+          onCloseLinked={onCloseLinked}
+          onOpenThread={vi.fn()}
+          onOpenDefinitions={vi.fn()}
+        />,
+      );
+      const body = screen.getByRole("region", { name: "Linked item" });
+      await expect.element(body).toBeVisible();
+      const back = screen.getByRole("button", { name: /Back to run/ });
+      const toolbar = back.element().parentElement!;
+      toolbar.after(sample);
+      sample.style.backgroundColor = "var(--background)";
+      expect(getComputedStyle(body.element().parentElement!).backgroundColor).toBe(
+        getComputedStyle(sample).backgroundColor,
+      );
+      expect(getComputedStyle(body.element()).backdropFilter).toBe("none");
+      if (style === "liquid-glass") {
+        sample.remove();
+        sample.style.backgroundColor = "var(--lg-surface-standard)";
+        toolbar.after(sample);
+        const surface = getComputedStyle(sample).backgroundColor;
+        expect(surface).not.toBe("rgba(0, 0, 0, 0)");
+        await expect.poll(() => getComputedStyle(toolbar).backgroundColor).toBe(surface);
+      } else {
+        expect(getComputedStyle(toolbar).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      }
+      expect(getComputedStyle(toolbar).backdropFilter).toBe("none");
+      await back.click();
+      expect(onCloseLinked).toHaveBeenCalledOnce();
+      expect(state.commands).toEqual([]);
+    } finally {
+      sample.remove();
+      await act(() => {
+        setAppearanceMode(previousAppearance);
+        updateUiStylePreferences(previousStyle);
+      });
+      await browserPage.viewport(viewport.width, viewport.height);
+    }
+  },
+);

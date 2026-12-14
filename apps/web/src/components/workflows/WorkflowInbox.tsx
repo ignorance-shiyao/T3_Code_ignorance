@@ -2025,7 +2025,10 @@ function LinkedViewer({
   const openPage = full === null ? null : openReferencePage(full);
   return (
     <div ref={boxRef} className="absolute inset-0 isolate z-20 flex flex-col bg-background">
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2">
+      <div
+        data-workflow-linked-toolbar=""
+        className="flex h-9 shrink-0 items-center gap-1 border-b px-2"
+      >
         <Button size="compact" variant="ghost" onClick={onBack}>
           <ArrowLeftIcon aria-hidden />
           {backTo === "run" ? <T>Back to run</T> : <T>Back to question</T>}
