@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page as browserPage, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 import { WorkflowInbox } from "./WorkflowInbox";
 
 const environmentId = EnvironmentId.make("laptop");
@@ -403,3 +405,78 @@ describe("WorkflowInbox", () => {
     ]);
   });
 });
+
+it.each([
+  ["dark", "liquid-glass", false, "needs-you", 390],
+  ["light", "liquid-glass", false, "all", 1024],
+  ["dark", "liquid-glass", true, "all", 390],
+  ["light", "flat", false, "needs-you", 510],
+] as const)(
+  "uses a clear workflow filter focus in %s %s (reduce transparency %s, scope %s)",
+  async (appearance, style, reducedTransparency, scope, width) => {
+    setup();
+    const previousStyle = readUiStylePreferences();
+    const previousAppearance = getThemeSnapshot().appearanceMode;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const sample = document.createElement("span");
+    state.snapshot = {
+      workflows: [],
+      runs: [run("a", "Review source"), run("b", "Inspect preview")],
+      questions: [question("a", 1), question("b", 2)],
+    };
+    try {
+      await browserPage.viewport(width, 820);
+      await act(() => {
+        setAppearanceMode(appearance);
+        updateUiStylePreferences({ uiStyle: style, reducedTransparency, reducedMotion: true });
+      });
+      await using screen = await render(
+        <WorkflowInbox
+          environmentId={environmentId}
+          scope={scope}
+          selectedRunId={null}
+          runOpen={false}
+          onOpenRunDetail={vi.fn()}
+          onCloseRunDetail={vi.fn()}
+          onOpenRun={vi.fn()}
+          shownTab={null}
+          onOpenReference={vi.fn()}
+          onCloseLinked={vi.fn()}
+          onOpenThread={vi.fn()}
+          onOpenDefinitions={vi.fn()}
+        />,
+      );
+      const filter = screen.getByRole("searchbox", {
+        name: scope === "all" ? "Filter runs" : "Filter questions",
+      });
+      await expect.element(filter).toBeVisible();
+      const input = filter.element() as HTMLInputElement;
+      const field = input.closest<HTMLElement>('[data-slot="input-control"]')!;
+      field.after(sample);
+      sample.style.backgroundColor =
+        style === "flat" ? "var(--background)" : "var(--lg-surface-standard)";
+      await userEvent.keyboard("{Tab}");
+      input.focus();
+      await expect.element(filter).toHaveFocus();
+      const background = getComputedStyle(sample).backgroundColor;
+      expect(background).not.toBe("rgba(0, 0, 0, 0)");
+      await expect.poll(() => getComputedStyle(field).backgroundColor).toBe(background);
+      if (style === "liquid-glass") {
+        await expect.poll(() => getComputedStyle(field).outlineWidth).toBe("2px");
+        expect(getComputedStyle(field).outlineStyle).toBe("solid");
+      } else {
+        expect(getComputedStyle(field).outlineStyle).toBe("none");
+      }
+      expect(getComputedStyle(field).backdropFilter).toBe("none");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(screen.getByRole("listbox")).toHaveFocus();
+    } finally {
+      sample.remove();
+      await act(() => {
+        setAppearanceMode(previousAppearance);
+        updateUiStylePreferences(previousStyle);
+      });
+      await browserPage.viewport(viewport.width, viewport.height);
+    }
+  },
+);

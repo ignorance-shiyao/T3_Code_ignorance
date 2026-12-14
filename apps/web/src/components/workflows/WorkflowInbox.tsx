@@ -1132,6 +1132,7 @@ export function WorkflowInbox({
             <div className="relative min-w-36 flex-1">
               <Input
                 ref={filterInput}
+                data-workflow-filter-input=""
                 size="sm"
                 type="search"
                 value={filter.text}
