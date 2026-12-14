@@ -128,7 +128,10 @@ function KeybindingsSearchInput({
 }) {
   const gt = useGT();
   return (
-    <InputGroup className="min-w-0 basis-full **:[input]:h-9 sm:basis-0 sm:flex-1 sm:**:[input]:h-8">
+    <InputGroup
+      data-keybindings-search
+      className="min-w-0 basis-full **:[input]:h-9 sm:basis-0 sm:flex-1 sm:**:[input]:h-8"
+    >
       <InputGroupAddon>
         <SearchIcon aria-hidden className="size-3.5" />
       </InputGroupAddon>

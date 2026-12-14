@@ -135,3 +135,49 @@ it("clears a shortcut search by button or keyboard and returns focus to the sear
   await expect.element(search).toHaveValue("");
   await expect.element(search).toHaveFocus();
 });
+
+it("matches the shortcut search to the glass control radius without changing Flat or keyboard reset", async () => {
+  const html = document.documentElement;
+  const style = html.getAttribute("data-ui-style");
+  const transparency = html.getAttribute("data-reduced-transparency");
+  try {
+    html.dataset.uiStyle = "flat";
+    await using screen = await render(
+      <RegistryProvider>
+        <KeybindingsSettingsPanel />
+      </RegistryProvider>,
+    );
+    const search = screen.getByRole("searchbox", { name: "Search keybindings" });
+    const box = search.element().closest('[data-slot="input-group"]');
+    expect(box).not.toBeNull();
+    const original = getComputedStyle(box!).borderRadius;
+    html.dataset.uiStyle = "liquid-glass";
+    expect(getComputedStyle(box!).borderRadius).toBe("10px");
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d")!;
+    const alpha = () => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = getComputedStyle(box!).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3];
+    };
+    expect(alpha()).toBeLessThan(240);
+    html.dataset.reducedTransparency = "true";
+    expect(alpha()).toBe(255);
+    await search.fill("missing-keybinding-fixture");
+    await search.click();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(screen.getByRole("button", { name: "Clear search" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(search).toHaveValue("");
+    await expect.element(search).toHaveFocus();
+    html.dataset.uiStyle = "flat";
+    expect(getComputedStyle(box!).borderRadius).toBe(original);
+  } finally {
+    if (style === null) html.removeAttribute("data-ui-style");
+    else html.setAttribute("data-ui-style", style);
+    if (transparency === null) html.removeAttribute("data-reduced-transparency");
+    else html.setAttribute("data-reduced-transparency", transparency);
+  }
+}, 25000);
