@@ -477,6 +477,37 @@ html[data-ui-style="liquid-glass"]
   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
 }
 
+/* Keep choice fields usable beside a docked pane, regardless of the selected theme. */
+[data-custom-model-editor] {
+  container: custom-model / inline-size;
+}
+@container custom-model (max-width: 390px) {
+  [data-custom-model-option-number] {
+    flex-basis: 100%;
+  }
+  [data-custom-model-option-fields] > [data-slot="input-control"] {
+    flex: 1 1 calc(50% - 0.25rem);
+    min-width: min(100%, 6rem);
+  }
+  [data-custom-model-choices] {
+    padding-inline-start: 0;
+  }
+  [data-custom-model-choice] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-custom-model-choice] > [data-slot="input-control"] {
+    width: 100%;
+    min-width: 0;
+  }
+  [data-custom-model-choice] > button {
+    justify-self: end;
+  }
+  [data-custom-model-add-choice] {
+    margin-inline-start: 0;
+  }
+}
+
 html[data-ui-style="liquid-glass"] [data-custom-model-editor] {
   border-radius: var(--lg-radius-card);
   background-color: var(--lg-surface-card);

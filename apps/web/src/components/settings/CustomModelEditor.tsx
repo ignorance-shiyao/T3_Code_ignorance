@@ -145,7 +145,7 @@ export function CustomModelEditor({
     presets.some((preset) => preset.id === descriptor.id) ? descriptor.id : CUSTOM_ID_VALUE;
 
   const renderChoice = (descriptor: EditorDescriptor, choice: EditorChoice) => (
-    <div key={choice.key} className="flex items-center gap-2">
+    <div key={choice.key} className="flex items-center gap-2" data-custom-model-choice="">
       <Input
         size="compact"
         value={choice.id}
@@ -198,8 +198,11 @@ export function CustomModelEditor({
       data-custom-model-option=""
       className="flex flex-col gap-2 rounded-md border border-border/60 bg-background/40 p-2.5"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="w-14 shrink-0 text-2xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2" data-custom-model-option-fields="">
+        <span
+          className="w-14 shrink-0 text-2xs text-muted-foreground"
+          data-custom-model-option-number=""
+        >
           {gt`Option ${{ number: index + 1 }}`}
         </span>
         {presets.length > 0 ? (
@@ -279,13 +282,14 @@ export function CustomModelEditor({
         </Button>
       </div>
       {descriptor.type === "select" ? (
-        <div className="flex flex-col gap-1.5 pl-16">
+        <div className="flex flex-col gap-1.5 pl-16" data-custom-model-choices="">
           {descriptor.choices.map((choice) => renderChoice(descriptor, choice))}
           <Button
             type="button"
             size="xs"
             variant="ghost-muted"
             className="-ml-2 self-start"
+            data-custom-model-add-choice=""
             onClick={() =>
               updateDescriptor(descriptor.key, {
                 choices: [...descriptor.choices, emptyEditorChoice()],
