@@ -77,6 +77,33 @@ function testPdf(
   return new Blob([source], { type: "application/pdf" });
 }
 
+it("exposes fit mode and the current manual zoom to assistive technology", async () => {
+  const url = URL.createObjectURL(testPdf());
+  try {
+    const container = document.createElement("div");
+    container.style.cssText = "display:flex;width:500px;height:600px";
+    await using screen = await render(<PdfViewer src={url} title="Planning PDF" />, {
+      container,
+    });
+    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
+    const fit = screen.getByRole("button", { name: "Fit width", exact: true });
+    await expect.element(fit).toHaveAttribute("aria-pressed", "true");
+    await screen.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await expect.element(fit).toHaveAttribute("aria-pressed", "false");
+    const percentage = fit.element().textContent?.trim() ?? "";
+    expect(percentage).toMatch(/^[0-9]+%$/);
+    await expect.element(fit).toHaveAccessibleDescription(percentage);
+    await userEvent.tab({ shift: true });
+    await expect.element(fit).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(fit).toHaveAttribute("aria-pressed", "true");
+    await expect.element(fit).toHaveFocus();
+    await expect.element(fit).not.toHaveAccessibleDescription();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
 it("fits the width, then finds split and rotated text and jumps to its page", async () => {
   const url = URL.createObjectURL(testPdf());
   try {

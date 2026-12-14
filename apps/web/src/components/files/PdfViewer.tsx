@@ -476,6 +476,7 @@ export default function PdfViewer(props: {
     };
     setZoom(value);
   };
+  const manualZoomLabel = zoom === null ? undefined : `${Math.round(scale * 100)}%`;
   const stepZoom = (direction: -1 | 1) => {
     const next = stepPdfZoom(scale, direction);
     const atLimit = direction < 0 ? next <= PDF_MIN_ZOOM : next >= PDF_MAX_ZOOM;
@@ -629,12 +630,14 @@ export default function PdfViewer(props: {
             variant="ghost"
             className="shrink-0"
             aria-label={gt`Fit width`}
+            aria-pressed={zoom === null}
+            aria-description={manualZoomLabel}
             onClick={() => {
               changeZoom(null);
               scroll.current?.scrollTo({ left: 0 });
             }}
           >
-            {zoom === null ? gt`Fit width` : `${Math.round(scale * 100)}%`}
+            {manualZoomLabel ?? gt`Fit width`}
           </Button>
           <FileSurfaceAction
             label={gt`Zoom in`}
