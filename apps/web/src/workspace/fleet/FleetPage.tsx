@@ -321,6 +321,10 @@ export function FleetPage({
   ];
   const selectedCard = graph.cards.find((c) => c.key === selectedCardKey) ?? null;
 
+  const parentCardOfSelected =
+    selectedCard?.parentKey && selectedCard.parentKey !== selectedCard.key
+      ? graph.cards.find((card) => card.key === selectedCard.parentKey)
+      : undefined;
   const childCardsOfSelected = selectedCard
     ? graph.cards.filter((c) => c.parentKey === selectedCard.key)
     : [];
@@ -1396,14 +1400,27 @@ export function FleetPage({
                 </div>
               </dl>
 
-              {selectedCard.delegatedFromTitle ? (
+              {parentCardOfSelected || selectedCard.delegatedFromTitle ? (
                 <div className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs">
                   <div className="text-2xs font-medium text-muted-foreground">
-                    {gt`Delegated from`}
+                    {parentCardOfSelected ? gt`Parent thread` : gt`Delegated from`}
                   </div>
-                  <div className="mt-1 font-medium text-foreground">
-                    {selectedCard.delegatedFromTitle}
-                  </div>
+                  {parentCardOfSelected ? (
+                    <button
+                      type="button"
+                      className="mt-1 block max-w-full truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                      onClick={(event) => {
+                        setSelectedCardKey(parentCardOfSelected.key);
+                        if (event.detail === 0) focusThreadInspector();
+                      }}
+                    >
+                      {parentCardOfSelected.title || gt`Untitled thread`}
+                    </button>
+                  ) : (
+                    <div className="mt-1 font-medium text-foreground">
+                      {selectedCard.delegatedFromTitle}
+                    </div>
+                  )}
                 </div>
               ) : null}
 

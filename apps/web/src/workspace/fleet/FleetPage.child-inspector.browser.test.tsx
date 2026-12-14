@@ -87,3 +87,32 @@ it("moves focus into child thread details and restores the child card when closi
     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
   }
 });
+
+it("offers the actual parent task while inspecting a visible child", async () => {
+  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(900, 720);
+    const container = document.createElement("div");
+    container.style.cssText = "height:720px;display:flex;flex-direction:column;width:100%";
+    await using screen = await render(<FleetPage />, { container });
+    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+    const child = screen.getByRole("group", { name: "Child fixture task" });
+    (child.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    const close = screen.getByRole("button", { name: "Close inspector" });
+    await expect.element(close).toHaveFocus();
+    const parent = screen.getByRole("button", { name: "Alpha fixture task", exact: true });
+    await expect.element(parent).toBeVisible();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(parent).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("heading", { name: "Alpha fixture task" })).toBeVisible();
+    await expect.element(close).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(screen.getByRole("group", { name: "Alpha fixture task" })).toHaveFocus();
+  } finally {
+    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+  }
+});
