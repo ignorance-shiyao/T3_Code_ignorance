@@ -585,15 +585,17 @@ html[data-ui-style="liquid-glass"] .ade-workspace-canvas div.rounded-xl.border {
     transform var(--lg-transition);
 }
 
-/* Match the toolbar surface without replacing the platform's native selection control. */
+/* Match the toolbar surface without replacing native inputs or selection controls. */
 html[data-ui-style="liquid-glass"] select[data-home-project-filter],
-html[data-ui-style="liquid-glass"] select[data-fleet-host-filter] {
+html[data-ui-style="liquid-glass"] select[data-fleet-host-filter],
+html[data-ui-style="liquid-glass"] input[data-fleet-search] {
   background-color: var(--lg-surface-standard);
   border-color: var(--lg-border-outer);
   border-radius: var(--lg-radius-control);
 }
 
-html[data-ui-style="liquid-glass"] select[data-fleet-host-filter]:focus-visible {
+html[data-ui-style="liquid-glass"] select[data-fleet-host-filter]:focus-visible,
+html[data-ui-style="liquid-glass"] input[data-fleet-search]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }

@@ -246,6 +246,25 @@ it("keeps checked project options when task search has no matches", async () => 
   await expect.poll(() => document.querySelectorAll("[data-fleet-thread]").length).toBe(10);
 });
 
+it("returns keyboard focus to Fleet search after clearing a query", async () => {
+  using _restore = prepareFleet("liquid-glass");
+  await page.viewport(390, 844);
+  await using screen = await render(
+    <div className="flex h-dvh flex-col">
+      <FleetPage />
+    </div>,
+  );
+  const search = screen.getByPlaceholder("Search agents (/)");
+  const clear = screen.getByRole("button", { name: "Clear search" });
+  await userEvent.fill(search, "no-synthetic-matches");
+  await userEvent.keyboard("{Tab}");
+  await expect.element(clear).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(clear).not.toBeInTheDocument();
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+});
+
 it("leaves Escape to the input method until composition ends in task search", async () => {
   using _restore = prepareFleet("flat");
   await page.viewport(390, 844);

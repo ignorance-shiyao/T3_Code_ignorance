@@ -697,6 +697,7 @@ export function FleetPage({
             <SearchIcon className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
             <input
               ref={searchInputRef}
+              data-fleet-search=""
               type="text"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
@@ -707,7 +708,10 @@ export function FleetPage({
               <button
                 type="button"
                 aria-label={gt`Clear search`}
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchQuery("");
+                  searchInputRef.current?.focus();
+                }}
                 className="absolute right-2 text-muted-foreground hover:text-foreground"
               >
                 <XIcon className="size-3.5" />
