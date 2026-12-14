@@ -1,0 +1,75 @@
+From c7534f1c3770d771fadc1dbcf7257632396d033c Mon Sep 17 00:00:00 2001
+From: Dot <dot@example.invalid>
+Date: Mon, 14 Dec 2026 01:26:02 -0500
+Subject: [PATCH 100/101] Return focus after canceling a new custom model
+
+The add trigger remounts after the form closes; restore keyboard focus on explicit cancellation without touching save behavior.
+---
+ .../ProviderModelsSection.browser.test.tsx    | 21 +++++++++++++++++++
+ .../settings/ProviderModelsSection.tsx        | 10 +++++++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx b/apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx
+index be8d3030ae..eb02bd7cdf 100644
+--- a/apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx
++++ b/apps/web/src/components/settings/ProviderModelsSection.browser.test.tsx
+@@ -88,3 +88,24 @@ it("returns focus to the same Edit button when a custom model edit is cancelled"
+   await expect.element(edit).toHaveFocus();
+   expect(onChange).not.toHaveBeenCalled();
+ });
++
++it("returns focus to Add custom model after cancelling a new draft", async () => {
++  const onChange = vi.fn(async () => true);
++  await using screen = await render(section({ onChange }));
++  const trigger = screen.getByRole("button", { name: "Add custom model", exact: true });
++  const input = screen.getByRole("textbox");
++  for (const keyboard of [true, false]) {
++    await userEvent.click(trigger);
++    await expect.element(input).toHaveFocus();
++    await expect.element(input).toHaveValue("");
++    await userEvent.fill(input, "unsaved-model");
++    if (keyboard) {
++      await userEvent.keyboard("{Escape}");
++    } else {
++      await userEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
++    }
++    await expect.element(input).not.toBeInTheDocument();
++    await expect.element(trigger).toHaveFocus();
++  }
++  expect(onChange).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/components/settings/ProviderModelsSection.tsx b/apps/web/src/components/settings/ProviderModelsSection.tsx
+index f2b9602b26..35a088eb8b 100644
+--- a/apps/web/src/components/settings/ProviderModelsSection.tsx
++++ b/apps/web/src/components/settings/ProviderModelsSection.tsx
+@@ -144,6 +144,13 @@ export function ProviderModelsSection({
+   const [isAdding, setIsAdding] = useState(false);
+   const [isSaving, setIsSaving] = useState(false);
+   const addAttemptRef = useRef(0);
++  const restoreAddFocusRef = useRef(false);
++  const bindAddButton = (button: HTMLButtonElement | null) => {
++    if (button && restoreAddFocusRef.current) {
++      restoreAddFocusRef.current = false;
++      button.focus();
++    }
++  };
+   const [filter, setFilter] = useState("");
+   const [error, setError] = useState<string | null>(null);
+   const [editingSlug, setEditingSlug] = useState<string | null>(null);
+@@ -247,6 +254,8 @@ export function ProviderModelsSection({
+ 
+   const cancelAdd = () => {
+     addAttemptRef.current += 1;
++    // The trigger remounts only after the add form closes.
++    restoreAddFocusRef.current = true;
+     setInput("");
+     setError(null);
+     setIsAdding(false);
+@@ -415,6 +424,7 @@ export function ProviderModelsSection({
+         </div>
+         {driverKind !== "antigravity" && !isAdding ? (
+           <Button
++            ref={bindAddButton}
+             type="button"
+             size="xs"
+             variant="ghost-muted"
