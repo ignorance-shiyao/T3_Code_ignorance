@@ -350,17 +350,42 @@ export function FleetPage({
     });
   };
 
-  const collapseAllProjects = () => {
-    setCollapsedProjects((prev) => new Set([...prev, ...graph.frames.map((frame) => frame.key)]));
-    setSelectedCardKey(null);
+  const collapseAllProjectsRef = useRef<HTMLButtonElement>(null);
+  const expandAllProjectsRef = useRef<HTMLButtonElement>(null);
+
+  const focusOppositeBulkAction = (
+    event: React.MouseEvent<HTMLButtonElement>,
+    next: HTMLButtonElement | null,
+  ) => {
+    const source = event.currentTarget;
+    if (event.detail !== 0 || document.activeElement !== source) return;
+    // Both controls stay mounted; wait for the new disabled states before moving focus.
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (
+        source.disabled &&
+        next?.isConnected &&
+        !next.disabled &&
+        (active === source || active === document.body)
+      ) {
+        next.focus();
+      }
+    });
   };
 
-  const expandAllProjects = () => {
+  const collapseAllProjects = (event: React.MouseEvent<HTMLButtonElement>) => {
+    setCollapsedProjects((prev) => new Set([...prev, ...graph.frames.map((frame) => frame.key)]));
+    setSelectedCardKey(null);
+    focusOppositeBulkAction(event, expandAllProjectsRef.current);
+  };
+
+  const expandAllProjects = (event: React.MouseEvent<HTMLButtonElement>) => {
     setCollapsedProjects((prev) => {
       const next = new Set(prev);
       for (const frame of graph.frames) next.delete(frame.key);
       return next;
     });
+    focusOppositeBulkAction(event, collapseAllProjectsRef.current);
   };
 
   const fitCanvas = () => {
@@ -758,6 +783,7 @@ export function FleetPage({
               <Button
                 size="sm"
                 variant="ghost"
+                ref={collapseAllProjectsRef}
                 onClick={collapseAllProjects}
                 disabled={isSearching || graph.frames.every((frame) => frame.collapsed)}
               >
@@ -767,6 +793,7 @@ export function FleetPage({
               <Button
                 size="sm"
                 variant="ghost"
+                ref={expandAllProjectsRef}
                 onClick={expandAllProjects}
                 disabled={isSearching || graph.frames.every((frame) => !frame.collapsed)}
               >

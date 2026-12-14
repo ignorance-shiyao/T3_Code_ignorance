@@ -272,3 +272,22 @@ it("leaves Escape to the input method until composition ends in task search", as
   await expect.element(search).not.toHaveFocus();
   await expect.element(search).toHaveValue("项目");
 });
+
+it("moves keyboard focus to the reverse action when bulk disclosure disables its trigger", async () => {
+  using _restore = prepareFleet("flat");
+  await page.viewport(390, 844);
+  await using screen = await render(
+    <div className="flex h-dvh flex-col">
+      <FleetPage />
+    </div>,
+  );
+  const fold = screen.getByRole("button", { name: "Collapse all" });
+  const open = screen.getByRole("button", { name: "Expand all" });
+  (fold.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(fold).toBeDisabled();
+  await expect.element(open).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(open).toBeDisabled();
+  await expect.element(fold).toHaveFocus();
+});
