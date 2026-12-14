@@ -116,3 +116,40 @@ it("offers the actual parent task while inspecting a visible child", async () =>
     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
   }
 });
+
+it("keeps the parent navigation visible in a short and narrow inspector", async () => {
+  const saved = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(390, 620);
+    const container = document.createElement("div");
+    container.style.cssText = "height:620px;display:flex;flex-direction:column;width:100%";
+    await using screen = await render(<FleetPage />, { container });
+    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+    (screen.getByRole("group", { name: "Child fixture task" }).element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    const close = screen.getByRole("button", { name: "Close inspector" });
+    await expect.element(close).toHaveFocus();
+    const link = screen.getByRole("button", { name: "Alpha fixture task", exact: true }).element();
+    const body = link.closest("[data-fleet-parent-nav]") ?? link.closest(".overflow-y-auto")!;
+    const panel = link.closest("[data-fleet-thread-inspector]")!;
+    const canvas = container.querySelector("[data-fleet-canvas]")!;
+    const inside = link.getBoundingClientRect(),
+      clip = body.getBoundingClientRect();
+    expect(inside.top).toBeGreaterThanOrEqual(clip.top - 1);
+    expect(inside.bottom).toBeLessThanOrEqual(clip.bottom + 1);
+    const actions = screen
+      .getByRole("complementary")
+      .getByRole("button", { name: "Open thread", exact: true })
+      .element()
+      .getBoundingClientRect();
+    expect(actions.bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom + 1);
+    expect(canvas.getBoundingClientRect().height).toBeGreaterThan(80);
+    expect(
+      panel.getBoundingClientRect().height + canvas.getBoundingClientRect().height,
+    ).toBeLessThan(430);
+  } finally {
+    if (saved === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, saved);
+  }
+});

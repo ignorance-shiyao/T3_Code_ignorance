@@ -1337,15 +1337,20 @@ export function FleetPage({
             className="ade-glass-surface fleet-topology-inspector relative z-10 flex min-h-0 shrink-0 flex-col border-border/70 bg-card/95"
           >
             <T3GlassPanelLayer tint={0.86} blur={6} />
-            <div className="relative z-10 flex items-center justify-between border-b border-border/70 px-4 py-3">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium",
-                  statusBadgeClass(selectedCard.status),
-                )}
-              >
-                {statusLabel(selectedCard.status)}
-              </span>
+            <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <h2 className="min-w-0 truncate text-sm font-semibold leading-snug text-foreground">
+                  {selectedCard.title || gt`Untitled thread`}
+                </h2>
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-2xs font-medium",
+                    statusBadgeClass(selectedCard.status),
+                  )}
+                >
+                  {statusLabel(selectedCard.status)}
+                </span>
+              </div>
               <button
                 type="button"
                 ref={closeInspectorButton}
@@ -1357,125 +1362,128 @@ export function FleetPage({
               </button>
             </div>
 
-            <div className="relative z-10 min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold leading-snug text-foreground">
-                  {selectedCard.title || gt`Untitled thread`}
-                </h2>
-                <p className="text-xs text-muted-foreground">{selectedCard.projectName}</p>
+            {parentCardOfSelected ? (
+              <div
+                data-fleet-parent-nav=""
+                className="relative z-10 flex shrink-0 items-center gap-2 border-b border-border/70 px-3 py-1.5 text-xs"
+              >
+                <span className="shrink-0 text-2xs text-muted-foreground">{gt`Parent thread`}</span>
+                <button
+                  type="button"
+                  className="min-w-0 truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                  onClick={(event) => {
+                    setSelectedCardKey(parentCardOfSelected.key);
+                    if (event.detail === 0) focusThreadInspector();
+                  }}
+                >
+                  {parentCardOfSelected.title || gt`Untitled thread`}
+                </button>
               </div>
+            ) : null}
 
-              <dl className="space-y-2 rounded-xl border border-border/60 bg-background/60 p-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted-foreground">{gt`Host`}</dt>
-                  <dd className="truncate font-medium text-foreground">
-                    {graph.hubs.find((h) => h.environmentId === selectedCard.environmentId)
-                      ?.label ?? selectedCard.environmentId}
-                  </dd>
-                </div>
-                {selectedCard.modelName ? (
+            <div className="relative z-10 min-h-0 flex-1 overflow-y-auto">
+              <div className="space-y-4 p-4">
+                <p className="text-xs text-muted-foreground">{selectedCard.projectName}</p>
+
+                <dl className="space-y-2 rounded-xl border border-border/60 bg-background/60 p-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <dt className="text-muted-foreground">{gt`Model`}</dt>
+                    <dt className="text-muted-foreground">{gt`Host`}</dt>
                     <dd className="truncate font-medium text-foreground">
-                      {selectedCard.modelName}
+                      {graph.hubs.find((h) => h.environmentId === selectedCard.environmentId)
+                        ?.label ?? selectedCard.environmentId}
                     </dd>
                   </div>
-                ) : null}
-                {selectedCard.branch ? (
+                  {selectedCard.modelName ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">{gt`Model`}</dt>
+                      <dd className="truncate font-medium text-foreground">
+                        {selectedCard.modelName}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {selectedCard.branch ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="flex items-center gap-1 text-muted-foreground">
+                        <GitBranchIcon className="size-3" />
+                        {gt`Branch`}
+                      </dt>
+                      <dd className="truncate font-mono text-2xs text-foreground">
+                        {selectedCard.branch}
+                      </dd>
+                    </div>
+                  ) : null}
                   <div className="flex items-center justify-between gap-2">
-                    <dt className="flex items-center gap-1 text-muted-foreground">
-                      <GitBranchIcon className="size-3" />
-                      {gt`Branch`}
-                    </dt>
-                    <dd className="truncate font-mono text-2xs text-foreground">
-                      {selectedCard.branch}
+                    <dt className="text-muted-foreground">{gt`Updated`}</dt>
+                    <dd className="text-foreground tabular-nums">
+                      {formatRelativeTime(selectedCard.updatedAt, nowMs)}
                     </dd>
                   </div>
-                ) : null}
-                <div className="flex items-center justify-between gap-2">
-                  <dt className="text-muted-foreground">{gt`Updated`}</dt>
-                  <dd className="text-foreground tabular-nums">
-                    {formatRelativeTime(selectedCard.updatedAt, nowMs)}
-                  </dd>
-                </div>
-              </dl>
+                </dl>
 
-              {parentCardOfSelected || selectedCard.delegatedFromTitle ? (
-                <div className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs">
-                  <div className="text-2xs font-medium text-muted-foreground">
-                    {parentCardOfSelected ? gt`Parent thread` : gt`Delegated from`}
-                  </div>
-                  {parentCardOfSelected ? (
-                    <button
-                      type="button"
-                      className="mt-1 block max-w-full truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
-                      onClick={(event) => {
-                        setSelectedCardKey(parentCardOfSelected.key);
-                        if (event.detail === 0) focusThreadInspector();
-                      }}
-                    >
-                      {parentCardOfSelected.title || gt`Untitled thread`}
-                    </button>
-                  ) : (
+                {!parentCardOfSelected && selectedCard.delegatedFromTitle ? (
+                  <div className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs">
+                    <div className="text-2xs font-medium text-muted-foreground">{gt`Delegated from`}</div>
                     <div className="mt-1 font-medium text-foreground">
                       {selectedCard.delegatedFromTitle}
                     </div>
-                  )}
-                </div>
-              ) : null}
-
-              {(() => {
-                const linked = linkedBoardTasks?.get(selectedCard.key);
-                if (!linked) return null;
-                return (
-                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-2xs font-medium text-primary">
-                        {gt`Linked task · ${linked.role}`}
-                      </span>
-                      {onOpenBoardTask ? (
-                        <button
-                          type="button"
-                          onClick={() => onOpenBoardTask(linked.taskId)}
-                          className="text-2xs font-medium text-primary hover:underline"
-                        >
-                          {gt`View on board`}
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="mt-1 font-medium text-foreground">{linked.title}</div>
                   </div>
-                );
-              })()}
+                ) : null}
 
-              {childCardsOfSelected.length > 0 ? (
-                <div className="space-y-1.5">
-                  <div className="text-2xs font-medium text-muted-foreground">
-                    {gt`Child agents (${childCardsOfSelected.length})`}
-                  </div>
-                  <div className="space-y-1.5">
-                    {childCardsOfSelected.map((child: FleetCardNode) => (
-                      <button
-                        key={child.key}
-                        type="button"
-                        onClick={(event) => {
-                          setSelectedCardKey(child.key);
-                          if (event.detail === 0) focusThreadInspector();
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
-                      >
-                        <span className="truncate font-medium text-foreground">{child.title}</span>
-                        <span className="shrink-0 text-3xs text-muted-foreground">
-                          {statusLabel(child.status)}
+                {(() => {
+                  const linked = linkedBoardTasks?.get(selectedCard.key);
+                  if (!linked) return null;
+                  return (
+                    <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-2xs font-medium text-primary">
+                          {gt`Linked task · ${linked.role}`}
                         </span>
-                      </button>
-                    ))}
+                        {onOpenBoardTask ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenBoardTask(linked.taskId)}
+                            className="text-2xs font-medium text-primary hover:underline"
+                          >
+                            {gt`View on board`}
+                          </button>
+                        ) : null}
+                      </div>
+                      <div className="mt-1 font-medium text-foreground">{linked.title}</div>
+                    </div>
+                  );
+                })()}
+
+                {childCardsOfSelected.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <div className="text-2xs font-medium text-muted-foreground">
+                      {gt`Child agents (${childCardsOfSelected.length})`}
+                    </div>
+                    <div className="space-y-1.5">
+                      {childCardsOfSelected.map((child: FleetCardNode) => (
+                        <button
+                          key={child.key}
+                          type="button"
+                          onClick={(event) => {
+                            setSelectedCardKey(child.key);
+                            if (event.detail === 0) focusThreadInspector();
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                        >
+                          <span className="truncate font-medium text-foreground">
+                            {child.title}
+                          </span>
+                          <span className="shrink-0 text-3xs text-muted-foreground">
+                            {statusLabel(child.status)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </div>
 
-            <div className="relative z-10 flex items-center gap-2 border-t border-border/70 p-3">
+            <div className="relative z-10 flex shrink-0 items-center gap-2 border-t border-border/70 px-3 py-2.5">
               <Button
                 size="sm"
                 className="flex-1"

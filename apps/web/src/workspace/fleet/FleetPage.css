@@ -8,7 +8,7 @@
 
 .fleet-topology-inspector {
   inline-size: 100%;
-  max-block-size: min(52%, 26rem);
+  max-block-size: min(60%, 26rem);
   border-block-start-width: 1px;
 }
 
