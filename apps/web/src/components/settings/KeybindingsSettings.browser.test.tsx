@@ -109,3 +109,29 @@ it("re-enables Save when a When editor closes on an expression it could not pars
   await expect.element(expression).toHaveValue("terminalFocus");
   await expect.element(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 });
+
+it("clears a shortcut search by button or keyboard and returns focus to the search", async () => {
+  await using screen = await render(
+    <RegistryProvider>
+      <KeybindingsSettingsPanel />
+    </RegistryProvider>,
+  );
+  const search = screen.getByRole("searchbox", { name: "Search keybindings" });
+  const clear = screen.getByRole("button", { name: "Clear search" });
+  const defaultRow = screen.getByRole("button", { name: "Actions for Sidebar: Toggle" });
+  await expect.element(defaultRow).toBeVisible();
+  await expect.element(clear).not.toBeInTheDocument();
+  await search.fill("no-result-shortcut-zqx705");
+  await expect.element(defaultRow).not.toBeInTheDocument();
+  await expect.element(clear).toBeVisible();
+  await clear.click();
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+  await expect.element(defaultRow).toBeVisible();
+  await search.fill("no-result-shortcut-zqx705");
+  await userEvent.keyboard("{Tab}");
+  await expect.element(clear).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+});

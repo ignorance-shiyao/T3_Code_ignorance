@@ -153,6 +153,22 @@ function KeybindingsSearchInput({
         aria-label={gt`Search keybindings`}
         size="sm"
       />
+      {query ? (
+        <InputGroupAddon align="inline-end">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`Clear search`}
+            onClick={() => {
+              onChange("");
+              inputRef.current?.focus();
+            }}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        </InputGroupAddon>
+      ) : null}
     </InputGroup>
   );
 }
