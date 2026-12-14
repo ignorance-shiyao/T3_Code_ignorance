@@ -275,6 +275,7 @@ function ProcessNameCell({
           size="icon-micro"
           variant="ghost-muted"
           aria-label={isExpanded ? gt`Collapse ${{ name }}` : gt`Expand ${{ name }}`}
+          aria-expanded={isExpanded}
           onClick={() => onToggle(process.pid)}
         >
           {isExpanded ? (
@@ -318,7 +319,7 @@ function visibleProcessTree(
   return visible;
 }
 
-function ProcessDiagnosticsTable({
+export function ProcessDiagnosticsTable({
   processes,
   canMaintainEnvironment,
   signalingPid,
