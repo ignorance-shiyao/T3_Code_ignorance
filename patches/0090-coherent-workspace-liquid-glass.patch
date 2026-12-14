@@ -1,0 +1,367 @@
+From 44d4127a478bfb145d1c9ec1a0301870228bc377 Mon Sep 17 00:00:00 2001
+From: dot <dot@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 22:11:59 -0500
+Subject: [PATCH] feat(web): give workspace navigation a coherent liquid glass
+ material
+
+Issue and pull request columns used opaque canvases, and the workflow inbox had no shared glass filter bar. Give their chrome a calm backdrop and put the same refracting bevel and edge reflections on shared toolbars, without filtering result rows. Derive the optical tint from the active appearance and remove backdrop filters in opaque mode so both modes retain readable labels and ordinary keyboard focus.
+
+Verification: Chromium reduced-transparency and theme regressions, rendered synthetic Issues, Pull Requests column and Workflows Inbox. Tests kept: issue focus/presentation and toolbar theme changes. OpenAI Codex.
+---
+ .../src/components/WorkspacePageHeader.tsx    |  2 +-
+ .../issue/IssuesPage.browser.test.tsx         | 42 ++++++++++++++++
+ apps/web/src/components/issue/IssuesPage.tsx  |  5 +-
+ .../pullRequest/PullRequestsColumn.tsx        |  1 +
+ .../components/workflows/WorkflowInbox.tsx    |  5 +-
+ .../components/workflows/WorkflowsPage.tsx    |  2 +-
+ apps/web/src/routes/_chat.settings.tsx        |  2 +-
+ .../glassReadability.browser.test.tsx         |  3 +-
+ .../T3LiquidGlassAdapter.browser.test.tsx     | 35 ++++++++++++-
+ .../liquid-glass-ui/T3LiquidGlassAdapter.tsx  | 30 ++++++++++--
+ apps/web/src/workspace/liquidGlass.css        | 49 +++++++++++++++++++
+ 11 files changed, 164 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/src/components/WorkspacePageHeader.tsx b/apps/web/src/components/WorkspacePageHeader.tsx
+index dd6269a5..60058876 100644
+--- a/apps/web/src/components/WorkspacePageHeader.tsx
++++ b/apps/web/src/components/WorkspacePageHeader.tsx
+@@ -23,7 +23,7 @@ export function WorkspacePageHeader({
+       data-glass-host={glass ? "" : undefined}
+       data-workspace-toolbar=""
+       className={cn(
+-        "flex h-[var(--workspace-topbar-height)]! min-h-[var(--workspace-topbar-height)]! max-h-[var(--workspace-topbar-height)]! shrink-0 items-center gap-3 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left,padding-right] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
++        "relative flex h-[var(--workspace-topbar-height)]! min-h-[var(--workspace-topbar-height)]! max-h-[var(--workspace-topbar-height)]! shrink-0 items-center gap-3 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end) [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left,padding-right] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+         electron && "drag-region",
+         reserveNativeControls && "wco:pr-(--workspace-native-controls-inset)",
+         COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+diff --git a/apps/web/src/components/issue/IssuesPage.browser.test.tsx b/apps/web/src/components/issue/IssuesPage.browser.test.tsx
+index 2402e7b1..8178e1f6 100644
+--- a/apps/web/src/components/issue/IssuesPage.browser.test.tsx
++++ b/apps/web/src/components/issue/IssuesPage.browser.test.tsx
+@@ -9,6 +9,9 @@ import {
+ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+ import { describe, expect, it, vi } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
+
+ import { act, render } from "../../../test/render";
+
+@@ -208,3 +211,42 @@ describe("IssuesPage selection", () => {
+     expect(panelOpen()).toBe(true);
+   });
+ });
++
++it("keeps issue search focused across the layered and opaque glass modes", async () => {
++  const prefs = readUiStylePreferences();
++  using _restore = { [Symbol.dispose]: () => updateUiStylePreferences(prefs) };
++  using setupState = setup();
++  state.search = { who: "all", status: "open" };
++  setupState.registry.set(answers, [
++    [environmentId, issuePage("7", "Check thermal dashboard filters", "next")],
++  ]);
++  updateUiStylePreferences({
++    uiStyle: "liquid-glass",
++    reducedMotion: true,
++    reducedTransparency: false,
++  });
++  await using screen = await render(
++    <RegistryContext value={setupState.registry}>
++      <div data-slot="sidebar-wrapper" className="fixed inset-0 flex">
++        <IssuesPage />
++      </div>
++    </RegistryContext>,
++  );
++  const header = screen.container.querySelector<HTMLElement>("[data-workspace-toolbar]")!;
++  const search = screen.getByRole("searchbox");
++  await expect.element(search).toBeVisible();
++  await userEvent.click(search);
++  await userEvent.keyboard("thermal");
++  await expect.element(search).toHaveValue("thermal");
++  expect(getComputedStyle(header.parentElement!).backgroundImage).not.toBe("none");
++  expect(header.querySelector("canvas")).toBeNull();
++  await act(() => updateUiStylePreferences({ reducedTransparency: true }));
++  expect(getComputedStyle(header.parentElement!).backgroundImage).toBe("none");
++  await vi.waitFor(() => expect(getComputedStyle(header).backdropFilter).toBe("none"));
++  expect(header.querySelector("canvas")).toBeNull();
++  await expect.element(search).toHaveFocus();
++  await expect.element(search).toHaveValue("thermal");
++  await act(() => updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false }));
++  expect(getComputedStyle(header.parentElement!).backgroundImage).toBe("none");
++  await expect.element(search).toHaveFocus();
++});
+diff --git a/apps/web/src/components/issue/IssuesPage.tsx b/apps/web/src/components/issue/IssuesPage.tsx
+index 6ffe0d8a..0018b89f 100644
+--- a/apps/web/src/components/issue/IssuesPage.tsx
++++ b/apps/web/src/components/issue/IssuesPage.tsx
+@@ -719,7 +719,10 @@ export function IssuesPage() {
+       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+     >
+       <div className="relative flex min-h-0 flex-1">
+-        <div className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
++        <div
++          data-glass-workspace=""
++          className="@container/issue-list flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
++        >
+           <WorkspacePageHeader
+             electron={isElectron}
+             reserveNativeControls={!rightPanelState.isOpen}
+diff --git a/apps/web/src/components/pullRequest/PullRequestsColumn.tsx b/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
+index 10c0bd1c..1780921e 100644
+--- a/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestsColumn.tsx
+@@ -176,6 +176,7 @@ export function PullRequestsColumn({
+   return (
+     <div
+       {...contentArea}
++      data-glass-workspace=""
+       inert={maximizedAway}
+       className={cn(
+         "@container/pr-list flex min-h-0 min-w-0 flex-col overflow-x-hidden bg-background",
+diff --git a/apps/web/src/components/workflows/WorkflowInbox.tsx b/apps/web/src/components/workflows/WorkflowInbox.tsx
+index 89062be9..6b5d4425 100644
+--- a/apps/web/src/components/workflows/WorkflowInbox.tsx
++++ b/apps/web/src/components/workflows/WorkflowInbox.tsx
+@@ -1125,7 +1125,10 @@ export function WorkflowInbox({
+           hidden={listHidden}
+           className="flex min-h-0 w-full flex-col border-r md:w-[42%] md:max-w-[620px] md:min-w-[340px]"
+         >
+-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
++          <div
++            data-workspace-filters=""
++            className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5"
++          >
+             <div className="relative min-w-36 flex-1">
+               <Input
+                 ref={filterInput}
+diff --git a/apps/web/src/components/workflows/WorkflowsPage.tsx b/apps/web/src/components/workflows/WorkflowsPage.tsx
+index e3211477..1b7434f8 100644
+--- a/apps/web/src/components/workflows/WorkflowsPage.tsx
++++ b/apps/web/src/components/workflows/WorkflowsPage.tsx
+@@ -200,7 +200,7 @@ export function WorkflowsPage() {
+       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+     >
+       <div className="flex min-h-0 min-w-0 flex-1">
+-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
++        <div data-glass-workspace="" className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+           <WorkspacePageHeader electron={isElectron} className="border-b">
+             <WorkspaceBreadcrumb ariaLabel={gt`Workflows breadcrumb`} className="flex-1">
+               <WorkspaceBreadcrumbItem current={!editing}>
+diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
+index 95301afd..5ebb2c81 100644
+--- a/apps/web/src/routes/_chat.settings.tsx
++++ b/apps/web/src/routes/_chat.settings.tsx
+@@ -168,7 +168,7 @@ function SettingsContentLayout() {
+           <header
+             data-workspace-toolbar=""
+             data-glass-host={glass ? "" : undefined}
+-            className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2"
++            className="relative flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2"
+           >
+             {glass ? <T3GlassToolbarLayer /> : null}
+             <SettingsBreadcrumb pathname={pathname} />
+diff --git a/apps/web/src/workspace/glassReadability.browser.test.tsx b/apps/web/src/workspace/glassReadability.browser.test.tsx
+index dda94238..7ddf7cb2 100644
+--- a/apps/web/src/workspace/glassReadability.browser.test.tsx
++++ b/apps/web/src/workspace/glassReadability.browser.test.tsx
+@@ -16,7 +16,8 @@ it("protects popup text as the backdrop scrolls and restores glass over empty sp
+   };
+   updateUiStylePreferences({
+     uiStyle: "liquid-glass",
+-    reducedMotion: true,
++    // The quiet-backdrop observer is intentionally disabled in static motion mode.
++    reducedMotion: false,
+     reducedTransparency: false,
+   });
+   await using screen = await render(
+diff --git a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx
+index 60be489e..14b37a40 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx
++++ b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.browser.test.tsx
+@@ -1,5 +1,7 @@
+ import { describe, expect, it, vi } from "vite-plus/test";
+-import { render } from "../../../test/render";
++import { act, render } from "../../../test/render";
++import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
++import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+ import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
+ import { T3GlassButton } from "./T3LiquidGlassAdapter";
+
+@@ -89,3 +91,34 @@ it("keeps glass actions available without WebGL motion when either motion prefer
+   await button.click();
+   expect(action).toHaveBeenCalledTimes(2);
+ });
++
++it("switches the rendered toolbar tone without replacing its interactive controls", async () => {
++  const initial = readUiStylePreferences();
++  const appearance = getThemeSnapshot().appearanceMode;
++  using _restore = {
++    [Symbol.dispose]() {
++      setAppearanceMode(appearance);
++      updateUiStylePreferences(initial);
++    },
++  };
++  setAppearanceMode("light");
++  updateUiStylePreferences({
++    uiStyle: "liquid-glass",
++    reducedTransparency: false,
++    reducedMotion: false,
++  });
++  await using screen = await render(
++    <WorkspacePageHeader className="h-12 w-80 rounded-xl">
++      <button type="button">Refresh list</button>
++    </WorkspacePageHeader>,
++  );
++  const header = screen.getByRole("banner");
++  const button = screen.getByRole("button", { name: "Refresh list" });
++  await expect.element(header).toHaveAttribute("data-glass-ready", "");
++  await expect.element(header).toHaveAttribute("data-glass-tone", "light");
++  await button.click();
++  await act(() => setAppearanceMode("dark"));
++  await expect.element(header).toHaveAttribute("data-glass-ready", "");
++  await expect.element(header).toHaveAttribute("data-glass-tone", "dark");
++  await expect.element(button).toHaveFocus();
++});
+diff --git a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx
+index 4dba63cf..5f75d191 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx
++++ b/apps/web/src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx
+@@ -1,4 +1,5 @@
+ import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
++import { useRenderedAppearance } from "../../hooks/useTheme";
+ import { GlassLayer, type GlassMaterial, type GlassOptics } from "./vendor/glass-layer";
+ import { GlassLens } from "./vendor/glass-lens";
+ import { useReducedMotion, useReducedTransparency, useUiStyle } from "../uiStyleStore";
+@@ -198,12 +199,31 @@ export function T3GlassButton({
+ }
+
+ const TOOLBAR_OPTICS: GlassOptics = {
+-  light: 0.28,
+-  borderAlpha: 0.34,
+-  cursorLight: true,
+-  dark: { tint: 0.48 },
++  bendMode: "bezel",
++  bendDepth: 0.36,
++  refraction: 1.6,
++  dispersion: 0.28,
++  rimShine: 0.72,
++  light: 0.38,
++  borderColor: "#ffffff",
++  borderAlpha: 0.42,
++  cursorLight: false,
++  dark: { tint: 0.84, borderAlpha: 0.24 },
+ };
+
+ export function T3GlassToolbarLayer() {
+-  return <T3GlassPanelLayer tint={0.46} blur={3} optics={TOOLBAR_OPTICS} />;
++  const appearance = useRenderedAppearance();
++  // A cached backdrop may still carry the prior scheme during a transition.
++  // Resolve the tint from app appearance, and refresh only this optical layer.
++  return (
++    <T3GlassPanelLayer
++      key={appearance}
++      tint={0.47}
++      blur={3}
++      optics={{
++        ...TOOLBAR_OPTICS,
++        tintColor: appearance === "dark" ? "#202a3a" : "#f5f9ff",
++      }}
++    />
++  );
+ }
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index c087994d..5908b088 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -70,6 +70,12 @@ html[data-ui-style="liquid-glass"] {
+   --lg-blur-floating: blur(20px) saturate(165%);
+   --lg-transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+
++  --lg-workspace-light:
++    radial-gradient(ellipse 86% 205px at 0% 0%, #c3d8ef 0%, transparent 100%),
++    radial-gradient(ellipse 54% 160px at 100% 0%, #d7dbeb 0%, transparent 100%);
++  --lg-rim-light: rgb(255 255 255 / 94%);
++  --lg-rim-echo: rgb(125 151 181 / 31%);
++
+   --lg-ambient-bg:
+     radial-gradient(ellipse 46% 42% at 6% 24%, rgba(168, 187, 209, 0.28) 0%, transparent 65%),
+     radial-gradient(ellipse 44% 40% at 86% 78%, rgba(145, 175, 209, 0.26) 0%, transparent 65%),
+@@ -109,6 +115,12 @@ html.dark[data-ui-style="liquid-glass"] {
+   --lg-blur-standard: blur(18px) saturate(155%);
+   --lg-blur-floating: blur(22px) saturate(165%);
+
++  --lg-workspace-light:
++    radial-gradient(ellipse 86% 205px at 0% 0%, #2b405c 0%, transparent 100%),
++    radial-gradient(ellipse 54% 160px at 100% 0%, #28344c 0%, transparent 100%);
++  --lg-rim-light: rgb(229 243 255 / 44%);
++  --lg-rim-echo: rgb(137 168 222 / 27%);
++
+   --lg-ambient-bg:
+     radial-gradient(ellipse 46% 42% at 8% 24%, rgba(82, 109, 165, 0.22) 0%, transparent 65%),
+     radial-gradient(ellipse 44% 40% at 90% 82%, rgba(68, 91, 146, 0.24) 0%, transparent 65%),
+@@ -127,6 +139,7 @@ html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
+   --lg-blur-standard: none;
+   --lg-blur-floating: none;
+   --lg-ambient-bg: var(--background);
++  --lg-workspace-light: none;
+ }
+
+ @media (prefers-reduced-transparency: reduce) {
+@@ -141,6 +154,7 @@ html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
+     --lg-blur-standard: none;
+     --lg-blur-floating: none;
+     --lg-ambient-bg: var(--background);
++    --lg-workspace-light: none;
+   }
+ }
+
+@@ -562,6 +576,37 @@ html[data-ui-style="liquid-glass"] :is(.ade-page-header, [data-workspace-toolbar
+   box-shadow: var(--lg-specular-top), var(--lg-shadow-standard);
+ }
+
++/* Only top-level workspace chrome gets a painted underlay. Lists, editors and
++   the focused controls keep their ordinary paint and receive no extra filters. */
++html[data-ui-style="liquid-glass"] [data-glass-workspace] {
++  background-image: var(--lg-workspace-light);
++}
++
++@media not (prefers-reduced-transparency: reduce) {
++  html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
++    :is(.ade-page-header, [data-workspace-toolbar])::after {
++    content: "";
++    position: absolute;
++    pointer-events: none;
++    inset: 0;
++    border-radius: inherit;
++    /* Grazing reflections at opposite edges; don't lay a tint over labels. */
++    background:
++      linear-gradient(104deg, var(--lg-rim-light), transparent 68%) top / 100% 1px no-repeat,
++      linear-gradient(104deg, transparent 38%, var(--lg-rim-echo)) bottom / 100% 1px no-repeat;
++    box-shadow:
++      inset 1px 0 2px var(--lg-rim-light),
++      inset -1px 0 2px var(--lg-rim-echo);
++  }
++}
++
++/* Also prevent a stale per-surface --lg-optics during a preference change. */
++html[data-ui-style="liquid-glass"][data-reduced-transparency="true"]
++  :is(.ade-page-header, [data-workspace-toolbar], [data-workspace-filters]) {
++  -webkit-backdrop-filter: none !important;
++  backdrop-filter: none !important;
++}
++
+ html[data-ui-style="liquid-glass"] [data-usage-chart-tooltip="true"] {
+   border-radius: 15px !important;
+   background-color: var(--lg-surface-floating) !important;
+@@ -743,6 +788,10 @@ html[data-ui-style="liquid-glass"] [data-workspace-filters] {
+   padding: 0.5rem 0.625rem;
+ }
+
++html[data-ui-style="liquid-glass"] [data-workspace-area="workflows"] [data-workspace-filters] {
++  margin: 0.375rem 0.5rem;
++}
++
+ html[data-ui-style="liquid-glass"] [data-spaces-navigation] {
+   margin: 0.75rem 0 0.75rem 0.875rem;
+ }
