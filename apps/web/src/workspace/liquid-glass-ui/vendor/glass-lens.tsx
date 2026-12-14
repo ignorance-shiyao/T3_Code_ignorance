@@ -600,6 +600,25 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       addEventListener('pointercancel', onUp)
       engine.wake()
     }
+    // T3: an interrupted drag must not commit the hovered option, or leave the
+    // selected highlight hidden by a lens whose pointerup went to another window.
+    const onWindowBlur = () => {
+      if (finger === -1 && !pressed && !apart) return
+      finger = -1
+      pressed = moved = false
+      dragX = dragY = null
+      removeEventListener('pointermove', onMove)
+      removeEventListener('pointerup', onUp)
+      removeEventListener('pointercancel', onUp)
+      clearTimeout(holdTimer)
+      clearTimeout(graceTimer)
+      holdTimer = graceTimer = 0
+      if (active || apart || fade) stop()
+      engine.wake()
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) onWindowBlur()
+    }
     const onKey = () => {
       byKey = true
     }
@@ -609,6 +628,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     root.addEventListener('pointerdown', onDown)
     root.addEventListener('keydown', onKey, { capture: true })
     root.addEventListener('dragstart', onDragStart)
+    window.addEventListener('blur', onWindowBlur)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     const touchAction = root.style.touchAction
     syncOrientation()
     const mo = new MutationObserver(() => syncOrientation())
@@ -633,6 +654,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       root.removeEventListener('pointerdown', onDown)
       root.removeEventListener('keydown', onKey, { capture: true })
       root.removeEventListener('dragstart', onDragStart)
+      window.removeEventListener('blur', onWindowBlur)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       removeEventListener('pointermove', onMove)
       removeEventListener('pointerup', onUp)
       removeEventListener('pointercancel', onUp)
