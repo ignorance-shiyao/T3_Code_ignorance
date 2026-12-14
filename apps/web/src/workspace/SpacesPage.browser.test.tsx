@@ -101,6 +101,27 @@ it("saves only the active project's content and keeps confirmation scoped to tha
   await expect.element(rules).toHaveValue("");
 });
 
+it("restores the explicitly selected space when a temporary filter is cleared", async () => {
+  await using screen = await render(<SpacesPage />);
+  const filter = screen.getByPlaceholder("Filter spaces...");
+  const alpha = screen.getByRole("button", { name: /Alpha fixture/ });
+  const beta = screen.getByRole("button", { name: /Beta fixture/ });
+
+  await alpha.click();
+  await filter.fill("Beta");
+  await expect.element(beta).toHaveAttribute("aria-current", "true");
+  await screen.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect.element(filter).toHaveFocus();
+  await expect.element(alpha).toHaveAttribute("aria-current", "true");
+
+  await filter.fill("Beta");
+  await beta.click();
+  await filter.fill("Alpha");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(filter).toHaveValue("");
+  await expect.element(beta).toHaveAttribute("aria-current", "true");
+});
+
 it("clears a project-space filter from its own keyboard-accessible control", async () => {
   await using screen = await render(<SpacesPage />);
   const filter = screen.getByPlaceholder("Filter spaces...");

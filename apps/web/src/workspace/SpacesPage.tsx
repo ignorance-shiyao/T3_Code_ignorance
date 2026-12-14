@@ -76,7 +76,10 @@ export function SpacesPage() {
     ? `${activeProject.environmentId}:${activeProject.id}`
     : null;
   const clearSearch = () => {
-    if (activeSpaceKey) setSelectedSpaceKey(activeSpaceKey);
+    const selectionExists = projects.some(
+      (project) => project.environmentId + ":" + project.id === selectedSpaceKey,
+    );
+    if (!selectionExists && activeSpaceKey) setSelectedSpaceKey(activeSpaceKey);
     setSearch("");
     searchRef.current?.focus();
   };
