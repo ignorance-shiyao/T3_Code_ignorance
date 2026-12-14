@@ -4,7 +4,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../test/render";
-import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
+import {
+  Sidebar,
+  SidebarFooter,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+} from "./ui/sidebar";
+import { readUiStylePreferences, updateUiStylePreferences } from "../workspace/uiStyleStore";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
 
 vi.mock(import("../state/server"), async (original) => {
@@ -97,5 +106,63 @@ describe("sidebar toggle shortcut", () => {
       document.documentElement.classList.remove("wco");
       document.documentElement.style.fontSize = previousFontSize;
     }
+  });
+});
+
+describe("mobile sidebar appearance", () => {
+  it("restores the drawer material as appearance changes without losing the focused control", async () => {
+    const previousPrefs = readUiStylePreferences();
+    using stack = new DisposableStack();
+    stack.defer(() => updateUiStylePreferences(previousPrefs));
+    updateUiStylePreferences({ uiStyle: "liquid-glass", reducedTransparency: false });
+    await page.viewport(390, 844);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar aria-label="Example workspace">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton>Sample project</SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </Sidebar>
+        <main className="min-w-0 flex-1 bg-background p-4">
+          <SidebarTrigger />
+        </main>
+      </SidebarProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Toggle Sidebar" });
+    await trigger.click();
+    const drawer = page.getByRole("dialog", { name: "Example workspace" });
+    const project = drawer.getByRole("button", { name: "Sample project" });
+    await expect.element(project).toBeVisible();
+    const drawerElement = drawer.element();
+    const getDrawerFilter = () => getComputedStyle(drawerElement).backdropFilter;
+    const getBackdropFilter = () =>
+      getComputedStyle(document.querySelector('[data-slot="sheet-backdrop"]')!).backdropFilter;
+
+    expect(getDrawerFilter()).toContain("blur(");
+    expect(getBackdropFilter()).toBe("none");
+    expect(drawerElement.getBoundingClientRect().width).toBeLessThan(390);
+
+    project.element().focus();
+    updateUiStylePreferences({ reducedTransparency: true });
+    expect(getDrawerFilter()).toBe("none");
+    expect(getBackdropFilter()).toBe("none");
+    expect(document.activeElement).toBe(project.element());
+
+    updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false });
+    expect(getDrawerFilter()).toBe("none");
+    expect(getBackdropFilter()).toContain("blur(");
+    updateUiStylePreferences({ uiStyle: "liquid-glass" });
+    expect(getDrawerFilter()).toContain("blur(");
+    expect(document.activeElement).toBe(project.element());
+
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => drawer.query()).toBeNull();
+    await trigger.click();
+    await expect.element(project).toBeVisible();
+    expect(getDrawerFilter()).toContain("blur(");
   });
 });
