@@ -20,6 +20,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { extractTerminalLinks } from "../terminal-links";
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
 
@@ -853,4 +854,33 @@ it("drops stale queued chunks on session reattach and terminal remount without s
     { data: "after-remount", expectedPid: undefined },
   ]);
   expect(fixture.messages).toEqual([]);
+});
+
+it("returns keyboard focus to the same terminal after saving or cancelling its name", async () => {
+  const { original } = setup("running");
+  await using screen = await render(
+    <Drawer threadRef={original} terminalIds={["term-1", "term-2"]} onCloseTerminal={vi.fn()} />,
+  );
+  const row = screen.getByRole("button", { name: "Terminal 1", exact: true });
+  (row.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{F2}");
+  const input = screen.getByRole("textbox", { name: "Terminal name" });
+  expect(document.activeElement).toBe(input.element());
+  await input.fill("Discard this alias");
+  await userEvent.keyboard("{Escape}");
+  expect(document.activeElement).toBe(row.element());
+  expect(useTerminalUiStateStore.getState().terminalNamesByThreadKey).toEqual({});
+  await userEvent.keyboard("{F2}");
+  await input.fill("Fixture shell");
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Fixture shell", exact: true }).element(),
+  );
+  expect(Object.values(useTerminalUiStateStore.getState().terminalNamesByThreadKey)).toEqual([
+    { "term-1": "Fixture shell" },
+  ]);
+  await userEvent.keyboard("{F2}");
+  const second = screen.getByRole("button", { name: "Terminal 2", exact: true });
+  (second.element() as HTMLButtonElement).focus();
+  expect(document.activeElement).toBe(second.element());
 });

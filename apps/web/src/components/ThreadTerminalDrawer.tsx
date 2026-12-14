@@ -1523,6 +1523,7 @@ function TerminalSidebarGroup({
 }) {
   const gt = useGT();
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const pendingRenameFocus = useRef<string | null>(null);
   const isGroupActive = terminalGroup.terminalIds.includes(activeTerminalId);
   const groupActiveTerminalId = isGroupActive
     ? activeTerminalId
@@ -1612,6 +1613,7 @@ function TerminalSidebarGroup({
                     if (event.key === "Escape") event.currentTarget.value = terminalLabel;
                     if (event.key === "Enter" || event.key === "Escape") {
                       event.preventDefault();
+                      pendingRenameFocus.current = terminalId;
                       event.currentTarget.blur();
                     }
                   }}
@@ -1619,7 +1621,12 @@ function TerminalSidebarGroup({
               ) : (
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch pr-2 text-left"
+                  ref={(element) => {
+                    if (!element || pendingRenameFocus.current !== terminalId) return;
+                    pendingRenameFocus.current = null;
+                    element.focus({ preventScroll: true });
+                  }}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 self-stretch rounded-sm pr-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   onClick={() => onActiveTerminalChange(terminalId)}
                   onDoubleClick={() => setRenamingId(terminalId)}
                   onKeyDown={(event) => {
