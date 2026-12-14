@@ -435,7 +435,8 @@ html[data-ui-style="liquid-glass"]
     [data-scheduled-task-editor],
     [data-mcp-server-editor],
     [data-branch-naming-fields],
-    [data-device-host-editor]
+    [data-device-host-editor],
+    [data-custom-model-editor]
   )
   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"]) {
   border-radius: var(--lg-radius-control);
@@ -446,7 +447,8 @@ html[data-ui-style="liquid-glass"]
     [data-scheduled-task-editor],
     [data-mcp-server-editor],
     [data-branch-naming-fields],
-    [data-device-host-editor]
+    [data-device-host-editor],
+    [data-custom-model-editor]
   )
   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"])
   :where([data-slot="input"], [data-slot="textarea"]) {
@@ -457,7 +459,8 @@ html[data-ui-style="liquid-glass"]
     [data-scheduled-task-editor],
     [data-mcp-server-editor],
     [data-branch-naming-fields],
-    [data-device-host-editor]
+    [data-device-host-editor],
+    [data-custom-model-editor]
   )
   :is(
     [data-slot="input-control"],
@@ -472,6 +475,18 @@ html[data-ui-style="liquid-glass"]
   ) {
   border-color: var(--lg-border-outer);
   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
+}
+
+html[data-ui-style="liquid-glass"] [data-custom-model-editor] {
+  border-radius: var(--lg-radius-card);
+  background-color: var(--lg-surface-card);
+  border-color: var(--lg-border-outer);
+  box-shadow: var(--lg-specular-top);
+}
+html[data-ui-style="liquid-glass"] [data-custom-model-option] {
+  border-radius: var(--lg-radius-control);
+  background-color: var(--lg-surface-subtle);
+  border-color: var(--lg-border-outer);
 }
 
 html[data-ui-style="liquid-glass"]
