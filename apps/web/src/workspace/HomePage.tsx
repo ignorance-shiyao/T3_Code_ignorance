@@ -449,7 +449,13 @@ export function HomePage() {
     });
   };
 
-  const projectMap = new Map(projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const));
+  const projectMap = new Map<string, string>(
+    projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const),
+  );
+
+  // The selector can disappear after a project disconnects. Do not retain an invisible filter.
+  const visibleProjectFilter = projectMap.has(projectFilter) ? projectFilter : "all";
+  if (visibleProjectFilter !== projectFilter) setProjectFilter(visibleProjectFilter);
 
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaAlerts = pools.flatMap((pool) => {
@@ -489,10 +495,10 @@ export function HomePage() {
     kindFilter === "all" || queue.counts[kindFilter] > 0 ? kindFilter : "all";
   const filteredQueueItems = queue.items.filter((item) => {
     if (visibleKindFilter !== "all" && item.kind !== visibleKindFilter) return false;
-    if (projectFilter !== "all") {
+    if (visibleProjectFilter !== "all") {
       const itemProjectKey =
         item.environmentId && item.projectId ? `${item.environmentId}:${item.projectId}` : "";
-      if (itemProjectKey !== projectFilter) return false;
+      if (itemProjectKey !== visibleProjectFilter) return false;
     }
     return true;
   });
@@ -700,7 +706,7 @@ export function HomePage() {
                 {projects.length > 1 ? (
                   <select
                     aria-label={gt`Filter by project`}
-                    value={projectFilter}
+                    value={visibleProjectFilter}
                     onChange={(event) => setProjectFilter(event.currentTarget.value)}
                     className="h-7 max-w-48 rounded-md border border-border bg-background px-2 text-xs text-foreground"
                   >

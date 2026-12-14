@@ -115,6 +115,50 @@ it("keeps the selected project when falling back from a disappearing category", 
   }
 });
 
+it("clears a missing project filter without reapplying it when the project returns", async () => {
+  const environmentId = EnvironmentId.make("demo-home-queue");
+  const alpha = ProjectId.make("alpha");
+  const beta = ProjectId.make("beta");
+  const alphaProject = { environmentId, id: alpha, title: "Alpha queue fixture" };
+  const betaProject = { environmentId, id: beta, title: "Beta queue fixture" };
+  const item = (projectId: ProjectId, title: string): DecisionQueueItem => ({
+    id: projectId,
+    dismissKey: projectId,
+    title,
+    subtitle: "Synthetic fixture",
+    priority: 65,
+    kind: "failed",
+    environmentId,
+    projectId,
+  });
+  const first = item(alpha, "Alpha needs review");
+  const second = item(beta, "Beta needs review");
+  fixture.projects = [alphaProject, betaProject];
+  fixture.items = [first, second];
+  try {
+    await using screen = await render(<HomePage />);
+    const chooser = screen.getByRole("combobox", { name: "Filter by project" });
+    await chooser.selectOptions(`${environmentId}:${beta}`);
+    await expect.element(screen.getByText(first.title)).not.toBeInTheDocument();
+
+    fixture.projects = [alphaProject];
+    fixture.items = [first];
+    await screen.rerender(<HomePage />);
+    await expect.element(chooser).not.toBeInTheDocument();
+    await expect.element(screen.getByText(first.title)).toBeVisible();
+
+    fixture.projects = [alphaProject, betaProject];
+    fixture.items = [first, second];
+    await screen.rerender(<HomePage />);
+    await expect.element(chooser).toHaveValue("all");
+    await expect.element(screen.getByText(first.title)).toBeVisible();
+    await expect.element(screen.getByText(second.title)).toBeVisible();
+  } finally {
+    fixture.projects = [];
+    fixture.items = [];
+  }
+});
+
 it("keeps keyboard focus in the category strip when the focused category disappears", async () => {
   const failed: DecisionQueueItem = {
     id: "fixture-failed",
