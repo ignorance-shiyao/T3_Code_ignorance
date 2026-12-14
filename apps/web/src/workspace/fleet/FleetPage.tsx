@@ -326,6 +326,9 @@ export function FleetPage({
     : [];
 
   const closeInspectorButton = useRef<HTMLButtonElement>(null);
+  const focusThreadInspector = () => {
+    requestAnimationFrame(() => closeInspectorButton.current?.focus());
+  };
   const closeThreadInspector = () => {
     const returnKey = selectedCardKey;
     setSelectedCardKey(null);
@@ -1157,7 +1160,7 @@ export function FleetPage({
                       return;
                     event.preventDefault();
                     setSelectedCardKey(card.key);
-                    requestAnimationFrame(() => closeInspectorButton.current?.focus());
+                    focusThreadInspector();
                   }}
                   onPointerDown={(event) => handleNodePointerDown(event, card.key, card.x, card.y)}
                   onClick={() => {
@@ -1438,8 +1441,11 @@ export function FleetPage({
                       <button
                         key={child.key}
                         type="button"
-                        onClick={() => setSelectedCardKey(child.key)}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent"
+                        onClick={(event) => {
+                          setSelectedCardKey(child.key);
+                          if (event.detail === 0) focusThreadInspector();
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
                       >
                         <span className="truncate font-medium text-foreground">{child.title}</span>
                         <span className="shrink-0 text-3xs text-muted-foreground">
