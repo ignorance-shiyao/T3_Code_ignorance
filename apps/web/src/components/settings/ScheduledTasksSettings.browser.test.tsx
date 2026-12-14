@@ -250,6 +250,61 @@ async function fillTitleAndPrompt() {
 }
 
 describe("ScheduledTasksSettings", () => {
+  it("gives the task editor fields the same glass edge in light and dark, with a solid fallback", async () => {
+    setup();
+    const root = document.documentElement;
+    const saved = {
+      style: root.getAttribute("data-ui-style"),
+      reduced: root.getAttribute("data-reduced-transparency"),
+      dark: root.classList.contains("dark"),
+    };
+    try {
+      root.dataset.uiStyle = "flat";
+      await using screen = await render(<ScheduledTasksSettings />);
+      await userEvent.click(screen.getByRole("button", { name: "New task", exact: true }));
+      const field = page.getByRole("textbox", { name: "Name" });
+      await expect.element(field).toBeVisible();
+      await userEvent.fill(field, "Follow-up fixture");
+      const style = () =>
+        getComputedStyle(field.element().closest('[data-slot="input-control"]') ?? field.element());
+      expect(style().borderLeftWidth).toBe(style().borderRightWidth);
+      const baseRadius = style().borderRadius;
+      root.dataset.uiStyle = "liquid-glass";
+      await expect.poll(() => style().borderRadius).toBe("10px");
+      expect(style().borderLeftWidth).toBe(style().borderRightWidth);
+      const light = style().backgroundColor;
+      const alpha = (color: string) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const context = canvas.getContext("2d");
+        if (!context) throw Error("Missing canvas");
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return context.getImageData(0, 0, 1, 1).data[3];
+      };
+      expect(alpha(light)).toBeGreaterThan(0);
+      expect(alpha(light)).toBeLessThan(255);
+      root.classList.add("dark");
+      expect(style().backgroundColor).not.toBe(light);
+      root.dataset.reducedTransparency = "true";
+      expect(alpha(style().backgroundColor)).toBe(255);
+      await expect.element(field).toHaveValue("Follow-up fixture");
+      root.dataset.uiStyle = "flat";
+      expect(style().borderRadius).toBe(baseRadius);
+      await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      root.classList.toggle("dark", saved.dark);
+      for (const [key, value] of [
+        ["data-ui-style", saved.style],
+        ["data-reduced-transparency", saved.reduced],
+      ] as const) {
+        if (value === null) root.removeAttribute(key);
+        else root.setAttribute(key, value);
+      }
+    }
+  });
+
   it("only deletes a scheduled task after confirmation, including after cancelling", async () => {
     setup();
     await using screen = await render(
