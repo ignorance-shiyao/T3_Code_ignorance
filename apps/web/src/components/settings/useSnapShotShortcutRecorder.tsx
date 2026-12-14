@@ -140,7 +140,10 @@ export function useSnapShotShortcutRecorder({
         }
         aria-pressed={recording}
         data-keybinding-capture={recording ? "" : undefined}
-        onClick={() => void startRecording()}
+        onClick={() => {
+          if (recording) stopRecording();
+          else void startRecording();
+        }}
         onKeyDown={recordShortcut}
         onKeyUp={(event) => heldModifierCodes.current.delete(event.code)}
         onBlur={stopRecording}
