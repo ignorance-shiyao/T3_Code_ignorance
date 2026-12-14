@@ -586,10 +586,16 @@ html[data-ui-style="liquid-glass"] .ade-workspace-canvas div.rounded-xl.border {
 }
 
 /* Match the toolbar surface without replacing the platform's native selection control. */
-html[data-ui-style="liquid-glass"] select[data-home-project-filter] {
+html[data-ui-style="liquid-glass"] select[data-home-project-filter],
+html[data-ui-style="liquid-glass"] select[data-fleet-host-filter] {
   background-color: var(--lg-surface-standard);
   border-color: var(--lg-border-outer);
   border-radius: var(--lg-radius-control);
+}
+
+html[data-ui-style="liquid-glass"] select[data-fleet-host-filter]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 
 html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {

@@ -1,7 +1,9 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
 import { FleetPage } from "./FleetPage";
 import { FLEET_STORAGE_KEY } from "./fleetGraph";
 
@@ -93,5 +95,54 @@ it("keeps project selections outside the current host unless All is chosen", asy
   } finally {
     if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+  }
+});
+
+it("uses a Glass surface and visible keyboard outline on the native host filter", async () => {
+  const appearance = getThemeSnapshot().appearanceMode;
+  const preferences = readUiStylePreferences();
+  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  const swatch = document.createElement("span");
+  document.body.append(swatch);
+  try {
+    await using screen = await render(<FleetPage />);
+    const host = screen.getByRole("combobox", { name: "Filter by host" });
+    for (const [mode, uiStyle, reducedTransparency] of [
+      ["light", "flat", false],
+      ["light", "liquid-glass", false],
+      ["dark", "liquid-glass", false],
+      ["dark", "liquid-glass", true],
+    ] as const) {
+      await act(() => {
+        setAppearanceMode(mode);
+        updateUiStylePreferences({ uiStyle, reducedTransparency });
+      });
+      swatch.style.backgroundColor =
+        uiStyle === "flat" ? "var(--background)" : "var(--lg-surface-standard)";
+      const element = host.element() as HTMLSelectElement;
+      await expect
+        .poll(() => getComputedStyle(element).backgroundColor)
+        .toBe(getComputedStyle(swatch).backgroundColor);
+      expect(element.tagName).toBe("SELECT");
+      expect(getComputedStyle(element).backdropFilter).toBe("none");
+      await userEvent.keyboard("{Tab}");
+      element.focus();
+      await expect.element(host).toHaveFocus();
+      if (uiStyle === "liquid-glass") {
+        expect(getComputedStyle(element).outlineStyle).toBe("solid");
+        expect(getComputedStyle(element).outlineWidth).toBe("2px");
+      }
+    }
+    await host.selectOptions("host-demo-b");
+    await expect.element(host).toHaveValue("host-demo-b");
+  } finally {
+    swatch.remove();
+    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(preferences);
+    });
   }
 });

@@ -660,6 +660,7 @@ export function FleetPage({
           {/* Environment Filter */}
           {environments.length > 1 ? (
             <select
+              data-fleet-host-filter=""
               aria-label={gt`Filter by host`}
               value={prefs.environmentFilter}
               onChange={(event) =>
