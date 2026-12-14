@@ -146,3 +146,44 @@ it("folds all project cards, resizes to one mobile column and keeps zoom centere
   await screen.getByRole("button", { name: "Expand all" }).click();
   await expect.poll(() => document.querySelectorAll("[data-fleet-thread]").length).toBe(10);
 });
+
+it.each(["flat", "liquid-glass"] as const)(
+  "selects multiple projects without changing the canvas links or using an asymmetric card border (%s)",
+  async (style) => {
+    using _restore = prepareFleet(style);
+    await page.viewport(390, 844);
+    await using screen = await render(
+      <div className="flex h-dvh flex-col">
+        <FleetPage />
+      </div>,
+    );
+    const picker = screen.getByRole("combobox", { name: "Projects" });
+    await expect.element(picker).toBeVisible();
+    const findCard = (suffix: string) =>
+      document.querySelector<HTMLElement>(`[data-fleet-thread$="::${suffix}"]`);
+    const borders = (card: HTMLElement) => {
+      const css = getComputedStyle(card);
+      return [css.borderTopWidth, css.borderRightWidth, css.borderBottomWidth, css.borderLeftWidth];
+    };
+    const card = findCard("task-0");
+    expect(card).not.toBeNull();
+    if (card) expect(new Set(borders(card)).size).toBe(1);
+    await picker.click();
+    const option = (name: RegExp) => page.getByRole("option", { name });
+    await option(/Project 01/).click();
+    await expect.element(option(/Project 01/)).toHaveAttribute("aria-selected", "true");
+    await option(/Project 02/).click();
+    await expect.element(option(/Project 02/)).toHaveAttribute("aria-selected", "true");
+    await expect.element(option(/Project 01/)).toHaveAttribute("aria-selected", "true");
+    expect(findCard("task-0")?.classList.contains("opacity-30")).toBe(false);
+    expect(findCard("cross-project")?.classList.contains("opacity-30")).toBe(false);
+    expect(findCard("task-2")?.classList.contains("opacity-30")).toBe(true);
+    await option(/Project 01/).click();
+    await expect.element(option(/Project 01/)).toHaveAttribute("aria-selected", "false");
+    expect(findCard("task-0")?.classList.contains("opacity-30")).toBe(true);
+    await option(/^All/).click();
+    await expect.element(option(/^All/)).toHaveAttribute("aria-selected", "true");
+    expect(findCard("task-2")?.classList.contains("opacity-30")).toBe(false);
+    expect(document.querySelectorAll("[data-fleet-thread]")).toHaveLength(10);
+  },
+);

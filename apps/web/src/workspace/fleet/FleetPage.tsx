@@ -6,6 +6,7 @@ import { useGT } from "gt-react";
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ChevronUpIcon,
@@ -31,6 +32,7 @@ import {
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger } from "../../components/ui/select";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { observeResize } from "../../lib/observeResize";
@@ -153,7 +155,7 @@ export function FleetPage({
 
   const [prefs, setPrefs] = useState<FleetBoardPrefs>(() => readFleetPrefs());
   const [searchQuery, setSearchQuery] = useState("");
-  const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null);
+  const [requestedProjectIds, setRequestedProjectIds] = useState<readonly string[]>([]);
   const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
   const [shelfOpen, setShelfOpen] = useState(false);
   const [canvasWidth, setCanvasWidth] = useState(960);
@@ -293,6 +295,20 @@ export function FleetPage({
     collapsedProjectKeys: collapsedProjects,
   });
 
+  const focusedProjects = graph.projects.filter((project) =>
+    requestedProjectIds.includes(project.projectId),
+  );
+  const focusedProjectIds = new Set(focusedProjects.map((project) => project.projectId));
+  const projectsLabel = gt`Projects`;
+  const allProjectsLabel = gt`All`;
+  const projectOptionValue = (id: string) => `project:${id}`;
+  const projectFilterItems = [
+    { value: "", label: allProjectsLabel },
+    ...graph.projects.map((project) => ({
+      value: projectOptionValue(project.projectId),
+      label: project.projectName,
+    })),
+  ];
   const selectedCard = graph.cards.find((c) => c.key === selectedCardKey) ?? null;
 
   const childCardsOfSelected = selectedCard
@@ -368,6 +384,13 @@ export function FleetPage({
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
+      // The project selector and its portal handle their own keyboard navigation and Escape.
+      if (
+        event.defaultPrevented ||
+        target?.closest("[data-fleet-project-picker], [data-fleet-project-option]")
+      ) {
+        return;
+      }
       if (event.key === "Escape") {
         if (isEditable) {
           target.blur();
@@ -717,7 +740,7 @@ export function FleetPage({
         </div>
       </header>
 
-      {/* Compact Project Color Legend Strip */}
+      {/* Project focus and disclosure controls */}
       {graph.frames.length > 0 || graph.projects.length > 1 ? (
         <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 bg-background/80 px-3 py-1.5 sm:px-5">
           {graph.frames.length > 0 ? (
@@ -742,50 +765,99 @@ export function FleetPage({
               </Button>
             </div>
           ) : null}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
-            <button
-              type="button"
-              aria-pressed={focusedProjectId === null}
-              onClick={() => setFocusedProjectId(null)}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium transition-colors",
-                focusedProjectId === null
-                  ? "bg-accent text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
+          <Select<string, true>
+            items={projectFilterItems}
+            multiple
+            value={
+              focusedProjects.length
+                ? focusedProjects.map((project) => projectOptionValue(project.projectId))
+                : [""]
+            }
+            onValueChange={(values) => {
+              if (values.includes("") && focusedProjects.length) {
+                setRequestedProjectIds([]);
+                return;
+              }
+              setRequestedProjectIds(
+                graph.projects
+                  .filter((project) => values.includes(projectOptionValue(project.projectId)))
+                  .map((project) => project.projectId),
+              );
+            }}
+          >
+            <SelectTrigger
+              aria-label={projectsLabel}
+              data-fleet-project-picker=""
+              className="w-full min-w-0 sm:w-56"
+              size="sm"
             >
-              {gt`All`} ({graph.summary.totalNodes})
-            </button>
-            {graph.projects.map((proj) => {
-              const active = focusedProjectId === proj.projectId;
-              return (
-                <button
-                  key={proj.projectId}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    setFocusedProjectId((current) =>
-                      current === proj.projectId ? null : proj.projectId,
-                    )
-                  }
-                  className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-3xs font-medium transition-all",
-                    active
-                      ? "border-foreground/30 bg-accent text-foreground shadow-2xs"
-                      : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-                  )}
-                >
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                {focusedProjects.length === 1 ? (
                   <span
                     aria-hidden="true"
                     className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: proj.color }}
+                    style={{ backgroundColor: focusedProjects[0]?.color }}
                   />
-                  <span className="max-w-36 truncate">{proj.projectName}</span>
-                  <span className="tabular-nums opacity-70">{proj.count}</span>
-                </button>
-              );
-            })}
-          </div>
+                ) : null}
+                <span className="min-w-0 flex-1 truncate">
+                  {focusedProjects.length > 1
+                    ? `${projectsLabel} (${focusedProjects.length})`
+                    : (focusedProjects[0]?.projectName ?? allProjectsLabel)}
+                </span>
+                <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                  {focusedProjects.length
+                    ? focusedProjects.reduce((total, project) => total + project.count, 0)
+                    : graph.summary.totalNodes}
+                </span>
+              </span>
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false} className="max-w-[min(22rem,90vw)]">
+              <SelectItem
+                className="group"
+                data-fleet-project-option=""
+                value=""
+                label={allProjectsLabel}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <CheckIcon
+                      aria-hidden="true"
+                      className="size-3.5 opacity-0 group-data-selected:opacity-100"
+                    />
+                    {allProjectsLabel}
+                  </span>
+                  <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                    {graph.summary.totalNodes}
+                  </span>
+                </span>
+              </SelectItem>
+              {graph.projects.map((project) => (
+                <SelectItem
+                  key={project.projectId}
+                  className="group"
+                  data-fleet-project-option=""
+                  value={projectOptionValue(project.projectId)}
+                  label={project.projectName}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <CheckIcon
+                      aria-hidden="true"
+                      className="size-3.5 opacity-0 group-data-selected:opacity-100"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: project.color }}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{project.projectName}</span>
+                    <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                      {project.count}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         </div>
       ) : null}
 
@@ -842,7 +914,7 @@ export function FleetPage({
             </svg>
 
             {graph.frames.map((frame) => {
-              const dimmed = focusedProjectId !== null && focusedProjectId !== frame.projectId;
+              const dimmed = focusedProjectIds.size > 0 && !focusedProjectIds.has(frame.projectId);
               const linked =
                 selectedCard?.projectId === frame.projectId &&
                 selectedCard.environmentId === frame.environmentId;
@@ -988,7 +1060,7 @@ export function FleetPage({
             {/* Thread / Agent Cards */}
             {graph.cards.map((card) => {
               const selected = card.key === selectedCardKey;
-              const dimmed = focusedProjectId !== null && focusedProjectId !== card.projectId;
+              const dimmed = focusedProjectIds.size > 0 && !focusedProjectIds.has(card.projectId);
               return (
                 <div
                   key={card.key}
@@ -1015,8 +1087,6 @@ export function FleetPage({
                     top: card.y,
                     width: card.w,
                     height: card.h,
-                    borderLeftWidth: 3,
-                    borderLeftColor: card.projectColor,
                   }}
                 >
                   <div className="flex items-center justify-between gap-1.5">
