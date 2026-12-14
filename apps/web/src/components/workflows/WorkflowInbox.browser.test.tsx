@@ -200,6 +200,52 @@ function setup() {
 }
 
 describe("WorkflowInbox", () => {
+  it.each(["flat", "liquid-glass"])(
+    "uses a full-row selection without a side stripe in %s",
+    async (style) => {
+      setup();
+      await using _ = await desktop();
+      state.snapshot = {
+        workflows: [],
+        runs: [run("a", "Synthetic task A"), run("b", "Synthetic task B")],
+        questions: [question("a", 1), question("b", 2)],
+      };
+      const root = document.documentElement;
+      const previousStyle = root.getAttribute("data-ui-style");
+      root.setAttribute("data-ui-style", style);
+      try {
+        await using screen = await render(
+          <WorkflowInbox
+            environmentId={environmentId}
+            scope="needs-you"
+            selectedRunId="a"
+            runOpen={false}
+            onOpenRunDetail={vi.fn()}
+            onCloseRunDetail={vi.fn()}
+            onOpenRun={vi.fn()}
+            shownTab={null}
+            onOpenReference={vi.fn()}
+            onCloseLinked={vi.fn()}
+            onOpenThread={vi.fn()}
+            onOpenDefinitions={vi.fn()}
+          />,
+        );
+        const active = screen.getByRole("option", { name: /Synthetic task A/ });
+        const inactive = screen.getByRole("option", { name: /Synthetic task B/ });
+        await expect.element(active).toHaveAttribute("aria-selected", "true");
+        await expect.element(inactive).toHaveAttribute("aria-selected", "false");
+        const selectedStyle = getComputedStyle(active.element());
+        const otherStyle = getComputedStyle(inactive.element());
+        expect(selectedStyle.backgroundColor).not.toBe(otherStyle.backgroundColor);
+        expect(selectedStyle.borderInlineStartWidth).toBe("0px");
+        expect(otherStyle.borderInlineStartWidth).toBe("0px");
+      } finally {
+        if (previousStyle === null) root.removeAttribute("data-ui-style");
+        else root.setAttribute("data-ui-style", previousStyle);
+      }
+    },
+  );
+
   it("keeps a long workflow identifier inside the detail header at mobile width", async () => {
     setup();
     await browserPage.viewport(320, 720);
