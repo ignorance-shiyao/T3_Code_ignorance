@@ -201,3 +201,33 @@ it("keeps the topology canvas readable when a thread inspector is open in a narr
     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
   }
 });
+
+it("opens a thread card from the keyboard and restores its focus when closing details", async () => {
+  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(800, 720);
+    const container = document.createElement("div");
+    container.style.cssText = "height:720px;display:flex;flex-direction:column;width:100%";
+    await using screen = await render(<FleetPage />, { container });
+    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+    const thread = container.querySelector<HTMLElement>("[data-fleet-thread]");
+    expect(thread).not.toBeNull();
+    thread!.focus();
+    expect(document.activeElement).toBe(thread);
+    await userEvent.keyboard("{Enter}");
+    const close = screen.getByRole("button", { name: "Close inspector" });
+    await expect.element(close).toBeVisible();
+    await act(() => (close.element() as HTMLElement).focus());
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => document.activeElement === thread).toBe(true);
+    await expect.element(close).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(close);
+    await expect.poll(() => document.activeElement === thread).toBe(true);
+    await expect.element(close).not.toBeInTheDocument();
+  } finally {
+    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+  }
+});

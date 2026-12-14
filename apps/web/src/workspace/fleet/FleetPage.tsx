@@ -161,6 +161,7 @@ export function FleetPage({
   const [searchQuery, setSearchQuery] = useState("");
   const [requestedProjectIds, setRequestedProjectIds] = useState<readonly string[]>([]);
   const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
+  const threadCardElements = useRef(new Map<string, HTMLDivElement>());
   const [shelfOpen, setShelfOpen] = useState(false);
   const [canvasWidth, setCanvasWidth] = useState(960);
   const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => new Set());
@@ -324,6 +325,15 @@ export function FleetPage({
     ? graph.cards.filter((c) => c.parentKey === selectedCard.key)
     : [];
 
+  const closeThreadInspector = () => {
+    const returnKey = selectedCardKey;
+    setSelectedCardKey(null);
+    if (!returnKey) return;
+    requestAnimationFrame(() => {
+      const origin = threadCardElements.current.get(returnKey) ?? searchInputRef.current;
+      origin?.focus({ preventScroll: true });
+    });
+  };
   const isSearching = searchQuery.trim().length > 0;
   const clearSearch = () => {
     setSearchQuery("");
@@ -433,6 +443,8 @@ export function FleetPage({
       if (event.key === "Escape") {
         if (isEditable) {
           target.blur();
+        } else if (target?.closest("[data-fleet-thread-inspector]")) {
+          closeThreadInspector();
         } else {
           setSelectedCardKey(null);
         }
@@ -1129,13 +1141,29 @@ export function FleetPage({
                   key={card.key}
                   data-fleet-thread={card.key}
                   data-fleet-interactive="true"
+                  ref={(element) => {
+                    if (element) threadCardElements.current.set(card.key, element);
+                    else threadCardElements.current.delete(card.key);
+                  }}
+                  role="group"
+                  aria-label={card.title || gt`Untitled thread`}
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (
+                      event.target !== event.currentTarget ||
+                      (event.key !== "Enter" && event.key !== " ")
+                    )
+                      return;
+                    event.preventDefault();
+                    setSelectedCardKey(card.key);
+                  }}
                   onPointerDown={(event) => handleNodePointerDown(event, card.key, card.x, card.y)}
                   onClick={() => {
                     if (dragStateRef.current?.mode === "node" && dragStateRef.current.moved) return;
                     setSelectedCardKey(card.key);
                   }}
                   className={cn(
-                    "pointer-events-auto absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border bg-card px-2.5 py-2 shadow-xs transition-all hover:shadow-md",
+                    "pointer-events-auto absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border bg-card px-2.5 py-2 shadow-xs transition-all hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
                     dimmed && "opacity-30",
                     selected
                       ? "border-primary ring-2 ring-primary/25"
@@ -1295,6 +1323,7 @@ export function FleetPage({
         {/* Right Quick-Peek Inspector Drawer */}
         {selectedCard ? (
           <aside
+            data-fleet-thread-inspector=""
             data-glass-host={webglGlassActive ? "" : undefined}
             className="ade-glass-surface fleet-topology-inspector relative z-10 flex min-h-0 shrink-0 flex-col border-border/70 bg-card/95"
           >
@@ -1311,7 +1340,7 @@ export function FleetPage({
               <button
                 type="button"
                 aria-label={gt`Close inspector`}
-                onClick={() => setSelectedCardKey(null)}
+                onClick={closeThreadInspector}
                 className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <XIcon className="size-4" />
