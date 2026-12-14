@@ -436,7 +436,8 @@ html[data-ui-style="liquid-glass"]
     [data-mcp-server-editor],
     [data-branch-naming-fields],
     [data-device-host-editor],
-    [data-custom-model-editor]
+    [data-custom-model-editor],
+    [data-browser-device-toolbar]
   )
   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"]) {
   border-radius: var(--lg-radius-control);
@@ -448,7 +449,8 @@ html[data-ui-style="liquid-glass"]
     [data-mcp-server-editor],
     [data-branch-naming-fields],
     [data-device-host-editor],
-    [data-custom-model-editor]
+    [data-custom-model-editor],
+    [data-browser-device-toolbar]
   )
   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"])
   :where([data-slot="input"], [data-slot="textarea"]) {
@@ -460,7 +462,8 @@ html[data-ui-style="liquid-glass"]
     [data-mcp-server-editor],
     [data-branch-naming-fields],
     [data-device-host-editor],
-    [data-custom-model-editor]
+    [data-custom-model-editor],
+    [data-browser-device-toolbar]
   )
   :is(
     [data-slot="input-control"],
@@ -506,6 +509,14 @@ html[data-ui-style="liquid-glass"]
   [data-custom-model-add-choice] {
     margin-inline-start: 0;
   }
+}
+
+html[data-ui-style="liquid-glass"] [data-browser-device-toolbar] {
+  background-color: var(--lg-surface-subtle);
+  border-bottom-color: var(--lg-border-outer);
+  box-shadow: var(--lg-specular-bottom);
+  backdrop-filter: var(--lg-blur-standard);
+  -webkit-backdrop-filter: var(--lg-blur-standard);
 }
 
 html[data-ui-style="liquid-glass"] [data-preview-history-remove] {
