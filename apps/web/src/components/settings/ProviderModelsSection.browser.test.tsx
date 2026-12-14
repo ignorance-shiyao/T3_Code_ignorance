@@ -88,3 +88,24 @@ it("returns focus to the same Edit button when a custom model edit is cancelled"
   await expect.element(edit).toHaveFocus();
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it("returns focus to Add custom model after cancelling a new draft", async () => {
+  const onChange = vi.fn(async () => true);
+  await using screen = await render(section({ onChange }));
+  const trigger = screen.getByRole("button", { name: "Add custom model", exact: true });
+  const input = screen.getByRole("textbox");
+  for (const keyboard of [true, false]) {
+    await userEvent.click(trigger);
+    await expect.element(input).toHaveFocus();
+    await expect.element(input).toHaveValue("");
+    await userEvent.fill(input, "unsaved-model");
+    if (keyboard) {
+      await userEvent.keyboard("{Escape}");
+    } else {
+      await userEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    }
+    await expect.element(input).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+  }
+  expect(onChange).not.toHaveBeenCalled();
+});

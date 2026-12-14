@@ -144,6 +144,13 @@ export function ProviderModelsSection({
   const [isAdding, setIsAdding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const addAttemptRef = useRef(0);
+  const restoreAddFocusRef = useRef(false);
+  const bindAddButton = (button: HTMLButtonElement | null) => {
+    if (button && restoreAddFocusRef.current) {
+      restoreAddFocusRef.current = false;
+      button.focus();
+    }
+  };
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
@@ -247,6 +254,8 @@ export function ProviderModelsSection({
 
   const cancelAdd = () => {
     addAttemptRef.current += 1;
+    // The trigger remounts only after the add form closes.
+    restoreAddFocusRef.current = true;
     setInput("");
     setError(null);
     setIsAdding(false);
@@ -415,6 +424,7 @@ export function ProviderModelsSection({
         </div>
         {driverKind !== "antigravity" && !isAdding ? (
           <Button
+            ref={bindAddButton}
             type="button"
             size="xs"
             variant="ghost-muted"
