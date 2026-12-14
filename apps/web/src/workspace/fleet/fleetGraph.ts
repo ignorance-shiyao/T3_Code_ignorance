@@ -88,6 +88,9 @@ export interface FleetProjectFrame {
   readonly projectName: string;
   readonly color: string;
   readonly count: number;
+  readonly attentionCount: number;
+  readonly activeCount: number;
+  readonly collapsed: boolean;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -389,6 +392,16 @@ function buildConnectorPath(
   return `M ${startX} ${ay} C ${midX} ${ay}, ${midX} ${by}, ${endX} ${by}`;
 }
 
+function buildProjectConnector(hub: FleetHubNode, frame: FleetProjectFrame): string {
+  const fromX = hub.x + hub.w / 2;
+  const fromY = hub.y + hub.h;
+  if (frame.y <= fromY + 28) return buildConnectorPath(hub, { ...frame, h: FRAME_HEAD_Y });
+  const channelX = frame.x - FRAME_GAP_X / 2;
+  const channelY = fromY + 12;
+  const headerY = frame.y + FRAME_HEAD_Y / 2;
+  return `M ${fromX} ${fromY} V ${channelY} H ${channelX} V ${headerY} H ${frame.x}`;
+}
+
 function statusSortRank(status: FleetNodeStatus): number {
   switch (status) {
     case "approval":
@@ -414,6 +427,8 @@ export function buildFleetGraph(input: {
   readonly pinnedKeys: ReadonlySet<string>;
   readonly customPositions: Readonly<Record<string, FleetPoint>>;
   readonly nowMs: number;
+  readonly viewportWidth?: number;
+  readonly collapsedProjectKeys?: ReadonlySet<string>;
 }): FleetGraphResult {
   const {
     environments,
@@ -425,6 +440,8 @@ export function buildFleetGraph(input: {
     pinnedKeys,
     customPositions,
     nowMs,
+    viewportWidth = 960,
+    collapsedProjectKeys = new Set<string>(),
   } = input;
 
   const activeThreads = threads.filter((t) => t.archivedAt === null && t.deletedAt === null);
@@ -541,7 +558,11 @@ export function buildFleetGraph(input: {
     const parentRef = resolveParentRef(thread);
     if (parentRef && visibleKeys.has(parentRef.key)) {
       const parentThread = allByKey.get(parentRef.key);
-      if (parentThread && parentThread.environmentId === thread.environmentId) {
+      if (
+        parentThread &&
+        parentThread.environmentId === thread.environmentId &&
+        (!groupByProject || parentThread.projectId === thread.projectId)
+      ) {
         sameEnvParent.set(key, parentRef.key);
         const list = childrenByParent.get(parentRef.key) ?? [];
         list.push(thread);
@@ -563,6 +584,15 @@ export function buildFleetGraph(input: {
   const cards: FleetCardNode[] = [];
   const cardByKey = new Map<string, FleetCardNode>();
   const hubByEnv = new Map<EnvironmentId, FleetHubNode>();
+  const frameByThread = new Map<string, FleetProjectFrame>();
+  const frameSlotWidth = CARD_WIDTH + FRAME_PAD_X * 2 + CHILD_INDENT_X * 2;
+  const widthPerHost = (Math.max(1, viewportWidth) - 56) / Math.min(2, Math.max(1, envMap.size));
+  const frameSlots = Math.max(
+    1,
+    Math.floor((widthPerHost + FRAME_GAP_X) / (frameSlotWidth + FRAME_GAP_X)),
+  );
+  let runningCount = 0;
+  let attentionTotal = 0;
 
   let colX = 32;
   const hubY = 24;
@@ -594,6 +624,9 @@ export function buildFleetGraph(input: {
         });
       }
     }
+
+    runningCount += activeCount;
+    attentionTotal += attentionCount;
 
     const roots = sortThreads(
       envThreads.filter(
@@ -671,9 +704,8 @@ export function buildFleetGraph(input: {
       }
 
       const entries = [...projectBuckets.entries()];
-      const maxFrameCols = entries.length >= 3 ? 3 : Math.max(1, entries.length);
+      const maxFrameCols = Math.min(entries.length, frameSlots);
       const colBottomY = Array.from({ length: maxFrameCols }, () => contentTopY);
-      const frameSlotWidth = CARD_WIDTH + FRAME_PAD_X * 2 + CHILD_INDENT_X;
 
       for (const [projectId, bucket] of entries) {
         let bestCol = 0;
@@ -686,35 +718,47 @@ export function buildFleetGraph(input: {
         const frameTop = colBottomY[bestCol] ?? contentTopY;
         const flatItems = bucket.roots.flatMap((root) => flattenSubtree(root, 0));
 
+        const key = `frame::${env.environmentId}::${projectId}`;
+        const collapsed = normalizedQuery.length === 0 && collapsedProjectKeys.has(key);
         let yCursor = frameTop + FRAME_HEAD_Y;
         let maxIndent = 0;
-        const placedInFrame: FleetCardNode[] = [];
+        let groupActive = 0;
+        let groupAttention = 0;
         for (const item of flatItems) {
-          const indent = Math.min(item.depth, 2) * CHILD_INDENT_X;
-          maxIndent = Math.max(maxIndent, indent);
-          placedInFrame.push(
-            makeCard(item.thread, item.depth, frameLeft + FRAME_PAD_X + indent, yCursor),
-          );
-          yCursor += CARD_HEIGHT + CARD_GAP_Y;
+          const status = classifyThreadStatus(item.thread);
+          if (status === "running") groupActive++;
+          if (status === "approval" || status === "input") groupAttention++;
+          if (!collapsed) {
+            const indent = Math.min(item.depth, 2) * CHILD_INDENT_X;
+            maxIndent = Math.max(maxIndent, indent);
+            makeCard(item.thread, item.depth, frameLeft + FRAME_PAD_X + indent, yCursor);
+            yCursor += CARD_HEIGHT + CARD_GAP_Y;
+          }
         }
 
         const frameW = CARD_WIDTH + maxIndent + FRAME_PAD_X * 2;
-        const frameH = Math.max(
-          FRAME_HEAD_Y + CARD_HEIGHT + FRAME_PAD_BOTTOM,
-          yCursor - CARD_GAP_Y - frameTop + FRAME_PAD_BOTTOM,
-        );
-        frames.push({
-          key: `frame::${env.environmentId}::${projectId}`,
+        const frameH = collapsed
+          ? FRAME_HEAD_Y + 4
+          : yCursor - CARD_GAP_Y - frameTop + FRAME_PAD_BOTTOM;
+        const frame = {
+          key,
           environmentId: env.environmentId,
           projectId,
           projectName: bucket.name,
           color: projectColorForId(projectId),
-          count: placedInFrame.length,
+          count: flatItems.length,
+          attentionCount: groupAttention,
+          activeCount: groupActive,
+          collapsed,
           x: frameLeft,
           y: frameTop,
           w: frameW,
           h: frameH,
-        });
+        };
+        frames.push(frame);
+        for (const item of flatItems) {
+          frameByThread.set(fleetThreadKey(item.thread.environmentId, item.thread.id), frame);
+        }
         colBottomY[bestCol] = frameTop + frameH + FRAME_GAP_Y;
         contentMaxRight = Math.max(contentMaxRight, frameLeft + frameW);
       }
@@ -767,40 +811,41 @@ export function buildFleetGraph(input: {
     colX = Math.max(colX + HUB_WIDTH, contentMaxRight) + HOST_COLUMN_GAP;
   }
 
-  // Build SVG connector edges (Hub -> Root Card, Parent Card -> Child/Delegated Card).
   const edges: FleetEdge[] = [];
+  const frameHead = (frame: FleetProjectFrame) => ({ ...frame, h: FRAME_HEAD_Y });
+  for (const frame of frames) {
+    const hub = hubByEnv.get(frame.environmentId);
+    if (!hub) continue;
+    edges.push({
+      id: `edge::${hub.key}->${frame.key}`,
+      fromKey: hub.key,
+      toKey: frame.key,
+      path: buildProjectConnector(hub, frame),
+      color: frame.color,
+      active: frame.activeCount > 0,
+      remote: false,
+      attention: frame.attentionCount > 0,
+    });
+  }
   for (const card of cards) {
-    const active = card.status === "running";
-    const attention = card.status === "approval" || card.status === "input";
-    if (card.parentKey) {
-      const parentCard = cardByKey.get(card.parentKey);
-      if (parentCard) {
-        edges.push({
-          id: `edge::${parentCard.key}->${card.key}`,
-          fromKey: parentCard.key,
-          toKey: card.key,
-          path: buildConnectorPath(parentCard, card),
-          color: card.projectColor,
-          active,
-          remote: card.parentIsRemote,
-          attention,
-        });
-        continue;
-      }
-    }
-    const hub = hubByEnv.get(card.environmentId);
-    if (hub) {
-      edges.push({
-        id: `edge::${hub.key}->${card.key}`,
-        fromKey: hub.key,
-        toKey: card.key,
-        path: buildConnectorPath(hub, card),
-        color: card.projectColor,
-        active,
-        remote: false,
-        attention,
-      });
-    }
+    const parent = card.parentKey ? cardByKey.get(card.parentKey) : undefined;
+    const parentFrame = card.parentKey ? frameByThread.get(card.parentKey) : undefined;
+    const ownFrame = frameByThread.get(card.key);
+    const anchor =
+      parent ??
+      (parentFrame?.collapsed ? frameHead(parentFrame) : undefined) ??
+      (ownFrame ? frameHead(ownFrame) : hubByEnv.get(card.environmentId));
+    if (!anchor) continue;
+    edges.push({
+      id: `edge::${anchor.key}->${card.key}`,
+      fromKey: anchor.key,
+      toKey: card.key,
+      path: buildConnectorPath(anchor, card),
+      color: card.projectColor,
+      active: card.status === "running",
+      remote: (parent !== undefined || parentFrame?.collapsed === true) && card.parentIsRemote,
+      attention: card.status === "approval" || card.status === "input",
+    });
   }
 
   const allBoxes: Array<{
@@ -829,13 +874,6 @@ export function buildFleetGraph(input: {
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 30);
 
-  let runningCount = 0;
-  let attentionCount = 0;
-  for (const card of cards) {
-    if (card.status === "running") runningCount += 1;
-    if (card.status === "approval" || card.status === "input") attentionCount += 1;
-  }
-
   const projects: FleetProjectLegendItem[] = [...projectLegendMap.entries()]
     .map(([projectId, info]) => ({
       projectId,
@@ -854,9 +892,9 @@ export function buildFleetGraph(input: {
     shelfThreads: sortedShelf,
     bounds,
     summary: {
-      totalNodes: cards.length,
+      totalNodes: visibleKeys.size,
       runningCount,
-      attentionCount,
+      attentionCount: attentionTotal,
       onlineHosts: hubs.filter((h) => h.connected).length,
       totalHosts: hubs.length,
     },

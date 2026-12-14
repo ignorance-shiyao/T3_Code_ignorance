@@ -7,6 +7,7 @@ import {
   AlertCircleIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ChevronUpIcon,
   CpuIcon,
   FolderKanbanIcon,
@@ -32,6 +33,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
+import { observeResize } from "../../lib/observeResize";
 import { useProjects } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
@@ -61,7 +63,7 @@ interface ViewportState {
   readonly scale: number;
 }
 
-const MIN_SCALE = 0.45;
+const MIN_SCALE = 0.2;
 const MAX_SCALE = 1.65;
 
 const fleetHostResourcesAtom = Atom.family((environmentIdsKey: string) =>
@@ -84,6 +86,16 @@ const fleetHostResourcesAtom = Atom.family((environmentIdsKey: string) =>
 
 function clampScale(scale: number): number {
   return Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.round(scale * 100) / 100));
+}
+
+function zoomAt(view: ViewportState, scale: number, x: number, y: number): ViewportState {
+  const next = clampScale(scale);
+  const ratio = next / view.scale;
+  return {
+    x: x - (x - view.x) * ratio,
+    y: y - (y - view.y) * ratio,
+    scale: next,
+  };
 }
 
 function formatRelativeTime(iso: string, nowMs: number): string {
@@ -144,10 +156,21 @@ export function FleetPage({
   const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null);
   const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [canvasWidth, setCanvasWidth] = useState(960);
+  const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => new Set());
   const [viewport, setViewport] = useState<ViewportState>({ x: 20, y: 16, scale: 1 });
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- viewport width tracks the canvas element, including embedded layouts
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    return observeResize(canvas, (entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width && width > 0) setCanvasWidth(Math.round(width));
+    });
+  }, []);
   const dragStateRef = useRef<
     | {
         readonly mode: "pan";
@@ -266,6 +289,8 @@ export function FleetPage({
     pinnedKeys: pinnedSet,
     customPositions: prefs.positions,
     nowMs,
+    viewportWidth: canvasWidth,
+    collapsedProjectKeys: collapsedProjects,
   });
 
   const selectedCard = graph.cards.find((c) => c.key === selectedCardKey) ?? null;
@@ -274,11 +299,52 @@ export function FleetPage({
     ? graph.cards.filter((c) => c.parentKey === selectedCard.key)
     : [];
 
+  const isSearching = searchQuery.trim().length > 0;
+  const zoomFromCenter = (delta: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const x = canvas.clientWidth / 2;
+    const y = canvas.clientHeight / 2;
+    setViewport((view) => zoomAt(view, view.scale + delta, x, y));
+  };
+
+  const toggleProject = (key: string) => {
+    if (isSearching) return;
+    const frame = graph.frames.find((item) => item.key === key);
+    if (!frame) return;
+    if (
+      !frame.collapsed &&
+      selectedCard?.environmentId === frame.environmentId &&
+      selectedCard.projectId === frame.projectId
+    ) {
+      setSelectedCardKey(null);
+    }
+    setCollapsedProjects((prev) => {
+      const next = new Set(prev);
+      if (prev.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const collapseAllProjects = () => {
+    setCollapsedProjects((prev) => new Set([...prev, ...graph.frames.map((frame) => frame.key)]));
+    setSelectedCardKey(null);
+  };
+
+  const expandAllProjects = () => {
+    setCollapsedProjects((prev) => {
+      const next = new Set(prev);
+      for (const frame of graph.frames) next.delete(frame.key);
+      return next;
+    });
+  };
+
   const fitCanvas = () => {
     const el = canvasRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const pad = 48;
+    const pad = Math.min(48, rect.width * 0.08, rect.height * 0.08);
     const scaleX = (rect.width - pad * 2) / Math.max(1, graph.bounds.width);
     const scaleY = (rect.height - pad * 2) / Math.max(1, graph.bounds.height);
     const nextScale = clampScale(Math.min(1, scaleX, scaleY));
@@ -316,10 +382,10 @@ export function FleetPage({
         searchInputRef.current?.focus();
       } else if (event.key === "+" || event.key === "=") {
         event.preventDefault();
-        setViewport((v) => ({ ...v, scale: clampScale(v.scale + 0.12) }));
+        zoomFromCenter(0.12);
       } else if (event.key === "-") {
         event.preventDefault();
-        setViewport((v) => ({ ...v, scale: clampScale(v.scale - 0.12) }));
+        zoomFromCenter(-0.12);
       } else if (event.key === "0") {
         event.preventDefault();
         setViewport({ x: 24, y: 24, scale: 1 });
@@ -428,7 +494,10 @@ export function FleetPage({
     if (event.ctrlKey || event.metaKey) {
       event.preventDefault();
       const factor = event.deltaY < 0 ? 1.08 : 0.92;
-      setViewport((v) => ({ ...v, scale: clampScale(v.scale * factor) }));
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      setViewport((v) => zoomAt(v, v.scale * factor, x, y));
     } else {
       setViewport((v) => ({
         ...v,
@@ -575,7 +644,7 @@ export function FleetPage({
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder={gt`Search agents (/)`}
-              className="h-8 w-44 rounded-lg border border-border/70 bg-background pr-7 pl-8 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="h-8 w-36 rounded-lg border border-border/70 bg-background pr-7 pl-8 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary sm:w-44"
             />
             {searchQuery ? (
               <button
@@ -594,7 +663,7 @@ export function FleetPage({
             <button
               type="button"
               aria-label={gt`Zoom out`}
-              onClick={() => setViewport((v) => ({ ...v, scale: clampScale(v.scale - 0.12) }))}
+              onClick={() => zoomFromCenter(-0.12)}
               className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <MinusIcon className="size-3.5" />
@@ -610,7 +679,7 @@ export function FleetPage({
             <button
               type="button"
               aria-label={gt`Zoom in`}
-              onClick={() => setViewport((v) => ({ ...v, scale: clampScale(v.scale + 0.12) }))}
+              onClick={() => zoomFromCenter(0.12)}
               className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <PlusIcon className="size-3.5" />
@@ -649,48 +718,74 @@ export function FleetPage({
       </header>
 
       {/* Compact Project Color Legend Strip */}
-      {graph.projects.length > 1 ? (
-        <div className="relative z-10 flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border/50 bg-background/80 px-5 py-1.5">
-          <button
-            type="button"
-            onClick={() => setFocusedProjectId(null)}
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium transition-colors",
-              focusedProjectId === null
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {gt`All`} ({graph.summary.totalNodes})
-          </button>
-          {graph.projects.map((proj) => {
-            const active = focusedProjectId === proj.projectId;
-            return (
-              <button
-                key={proj.projectId}
-                type="button"
-                onClick={() =>
-                  setFocusedProjectId((current) =>
-                    current === proj.projectId ? null : proj.projectId,
-                  )
-                }
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-3xs font-medium transition-all",
-                  active
-                    ? "border-foreground/30 bg-accent text-foreground shadow-2xs"
-                    : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-                )}
+      {graph.frames.length > 0 || graph.projects.length > 1 ? (
+        <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 bg-background/80 px-3 py-1.5 sm:px-5">
+          {graph.frames.length > 0 ? (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={collapseAllProjects}
+                disabled={isSearching || graph.frames.every((frame) => frame.collapsed)}
               >
-                <span
-                  aria-hidden="true"
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: proj.color }}
-                />
-                <span className="max-w-36 truncate">{proj.projectName}</span>
-                <span className="tabular-nums opacity-70">{proj.count}</span>
-              </button>
-            );
-          })}
+                <ChevronRightIcon className="size-3.5" />
+                {gt`Collapse all`}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={expandAllProjects}
+                disabled={isSearching || graph.frames.every((frame) => !frame.collapsed)}
+              >
+                <ChevronDownIcon className="size-3.5" />
+                {gt`Expand all`}
+              </Button>
+            </div>
+          ) : null}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+            <button
+              type="button"
+              aria-pressed={focusedProjectId === null}
+              onClick={() => setFocusedProjectId(null)}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium transition-colors",
+                focusedProjectId === null
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {gt`All`} ({graph.summary.totalNodes})
+            </button>
+            {graph.projects.map((proj) => {
+              const active = focusedProjectId === proj.projectId;
+              return (
+                <button
+                  key={proj.projectId}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    setFocusedProjectId((current) =>
+                      current === proj.projectId ? null : proj.projectId,
+                    )
+                  }
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-3xs font-medium transition-all",
+                    active
+                      ? "border-foreground/30 bg-accent text-foreground shadow-2xs"
+                      : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: proj.color }}
+                  />
+                  <span className="max-w-36 truncate">{proj.projectName}</span>
+                  <span className="tabular-nums opacity-70">{proj.count}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
@@ -698,6 +793,7 @@ export function FleetPage({
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
           ref={canvasRef}
+          data-fleet-canvas=""
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -713,6 +809,7 @@ export function FleetPage({
         >
           {/* Transformed World Layer */}
           <div
+            data-fleet-viewport=""
             className="pointer-events-none absolute top-0 left-0 origin-top-left"
             style={{
               transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
@@ -744,46 +841,59 @@ export function FleetPage({
               ))}
             </svg>
 
-            {/* Project Grouping Frames (Color-Coded) */}
             {graph.frames.map((frame) => {
               const dimmed = focusedProjectId !== null && focusedProjectId !== frame.projectId;
+              const linked =
+                selectedCard?.projectId === frame.projectId &&
+                selectedCard.environmentId === frame.environmentId;
+              const name = frame.projectName;
               return (
                 <div
                   key={frame.key}
+                  data-fleet-project={frame.key}
                   className={cn(
                     "pointer-events-none absolute rounded-2xl border border-dashed transition-opacity",
                     dimmed && "opacity-30",
+                    linked && "ring-2 ring-primary/45",
                   )}
                   style={{
                     left: frame.x,
                     top: frame.y,
                     width: frame.w,
                     height: frame.h,
-                    backgroundColor: `color-mix(in srgb, ${frame.color} 5%, var(--color-card))`,
-                    borderColor: `color-mix(in srgb, ${frame.color} 38%, transparent)`,
+                    backgroundColor: `color-mix(in srgb, ${frame.color} 8%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${frame.color} 48%, transparent)`,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-2xs font-semibold">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: frame.color }}
-                      />
-                      <span className="truncate" style={{ color: frame.color }}>
-                        {frame.projectName}
-                      </span>
-                    </span>
+                  <button
+                    type="button"
+                    data-fleet-interactive="true"
+                    aria-expanded={!frame.collapsed}
+                    aria-label={frame.collapsed ? gt`Expand ${{ name }}` : gt`Collapse ${{ name }}`}
+                    disabled={isSearching}
+                    onClick={() => toggleProject(frame.key)}
+                    className="pointer-events-auto flex h-7 w-full min-w-0 items-center gap-1.5 rounded-t-2xl px-2.5 text-left text-2xs font-semibold hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none"
+                  >
+                    {frame.collapsed ? (
+                      <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
+                    )}
                     <span
-                      className="shrink-0 rounded-full px-1.5 py-0.5 text-3xs font-medium tabular-nums"
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${frame.color} 14%, transparent)`,
-                        color: frame.color,
-                      }}
-                    >
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: frame.color }}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{frame.projectName}</span>
+                    {frame.attentionCount > 0 ? (
+                      <AlertCircleIcon className="size-3 shrink-0 text-destructive" />
+                    ) : frame.activeCount > 0 ? (
+                      <span className="size-2 shrink-0 rounded-full bg-success" />
+                    ) : null}
+                    <span className="shrink-0 rounded-full bg-background/85 px-1.5 text-3xs tabular-nums">
                       {frame.count}
                     </span>
-                  </div>
+                  </button>
                 </div>
               );
             })}
@@ -882,6 +992,7 @@ export function FleetPage({
               return (
                 <div
                   key={card.key}
+                  data-fleet-thread={card.key}
                   data-fleet-interactive="true"
                   onPointerDown={(event) => handleNodePointerDown(event, card.key, card.x, card.y)}
                   onClick={() => {
@@ -999,7 +1110,7 @@ export function FleetPage({
           </div>
 
           {/* Empty State Overlay */}
-          {graph.cards.length === 0 ? (
+          {graph.cards.length === 0 && graph.frames.length === 0 ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
               <div className="pointer-events-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-border/70 bg-card/90 p-6 text-center shadow-sm">
                 <div className="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">

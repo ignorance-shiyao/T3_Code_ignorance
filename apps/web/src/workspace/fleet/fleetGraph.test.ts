@@ -268,3 +268,69 @@ describe("fleetGraph", () => {
     expect(f1!.y).toBe(f2!.y);
   });
 });
+
+describe("Fleet project layout", () => {
+  const build = (
+    threads: readonly FleetThreadInput[],
+    viewportWidth: number,
+    collapsedProjectKeys: ReadonlySet<string> = new Set(),
+  ) =>
+    buildFleetGraph({
+      environments: [makeEnv(ENV_LOCAL)],
+      threads,
+      range: "7d",
+      groupByProject: true,
+      environmentFilter: "all",
+      searchQuery: "",
+      pinnedKeys: new Set(),
+      customPositions: {},
+      nowMs: NOW_MS,
+      viewportWidth,
+      collapsedProjectKeys,
+    });
+
+  it("adds columns to fill the canvas without letting neighboring project frames overlap", () => {
+    const threads = Array.from({ length: 8 }, (_, i) =>
+      makeThread(`item-${i}`, { projectId: `project-${i}` as ProjectId }),
+    );
+    const narrow = build(threads, 420);
+    const wide = build(threads, 1700);
+    expect(new Set(narrow.frames.map((frame) => frame.x)).size).toBe(1);
+    expect(new Set(wide.frames.map((frame) => frame.x)).size).toBeGreaterThan(3);
+    expect(wide.bounds.height).toBeLessThan(narrow.bounds.height);
+    for (const a of wide.frames) {
+      for (const b of wide.frames) {
+        if (a.key === b.key) continue;
+        expect(a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("keeps each task with its own project and reconnects visible lineage to a collapsed parent project", () => {
+    const parent = makeThread("orchestrator", { runtimeStatus: "running" });
+    const child = makeThread("benchmark", {
+      projectId: PROJ_B,
+      projectName: "Benchmark",
+      parentThreadId: parent.id,
+    });
+    const threads = [parent, child, makeThread("review")];
+    const full = build(threads, 1200);
+    const parentFrame = full.frames.find((frame) => frame.projectId === PROJ_A)!;
+    expect(full.frames.map((frame) => frame.count)).toEqual([2, 1]);
+    expect(
+      full.edges.find((edge) => edge.toKey === fleetThreadKey(ENV_LOCAL, child.id))?.fromKey,
+    ).toBe(fleetThreadKey(ENV_LOCAL, parent.id));
+
+    const collapsed = build(threads, 1200, new Set([parentFrame.key]));
+    expect(collapsed.cards.map((card) => card.threadId)).toEqual([child.id]);
+    expect(collapsed.frames.find((frame) => frame.key === parentFrame.key)?.count).toBe(2);
+    expect(collapsed.summary.totalNodes).toBe(3);
+    expect(collapsed.summary.runningCount).toBe(1);
+    expect(collapsed.shelfThreads).toEqual(full.shelfThreads);
+    expect(
+      collapsed.edges.find((edge) => edge.toKey === fleetThreadKey(ENV_LOCAL, child.id))?.fromKey,
+    ).toBe(parentFrame.key);
+  });
+});
