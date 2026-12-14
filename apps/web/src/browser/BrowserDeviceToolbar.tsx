@@ -237,6 +237,20 @@ export function BrowserDeviceToolbar({
       <form
         className="m-0 flex min-w-0 shrink-0 items-center gap-0.5 border-0 p-0"
         aria-label={gt`Viewport dimensions`}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === "Enter") {
+            if (pending || customSize === null || !customValid) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) applyCustomSize();
+            return;
+          }
+          if (event.key !== "Escape" || (customSize === null && !event.repeat)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (customSize !== null) setCustomSize(null);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           applyCustomSize();
