@@ -197,3 +197,66 @@ it("returns focus to the exact New task opener on Escape or Cancel", async () =>
   await expect.element(column).toHaveFocus();
   expect(startTurn).not.toHaveBeenCalled();
 });
+
+it("opens a task through a keyboard-operable title in list view without dispatching it", async () => {
+  const key = "t3.agent-board.v1";
+  localStorage.removeItem(key);
+  startTurn.mockClear();
+  try {
+    await page.viewport(1280, 800);
+    await using screen = await render(<AgentBoardPage />);
+    const board = screen.getByRole("tab", { name: "Board", exact: true });
+    await board.click();
+    for (const title of ["Alpha sample task", "Beta sample task"]) {
+      await screen.getByText("New task", { exact: true }).click();
+      const form = screen.getByRole("dialog", { name: "New task" });
+      await form.getByRole("textbox", { name: /^Title/ }).fill(title);
+      await form.getByRole("textbox", { name: /^Goal/ }).fill("Check the local fixture");
+      const auto = form.getByRole("checkbox", { name: "Start orchestration immediately" });
+      if (
+        (auto.element() as HTMLInputElement).checked ||
+        auto.element().getAttribute("aria-checked") === "true"
+      )
+        await auto.click();
+      await expect.element(auto).not.toBeChecked();
+      await form.getByRole("button", { name: "Save task" }).click();
+    }
+    await screen.getByRole("button", { name: "List view", exact: true }).click();
+    const table = screen.getByRole("table");
+    const alpha = table.getByRole("button", { name: "Alpha sample task", exact: true });
+    await expect.element(alpha, { timeout: 2_000 }).toBeVisible();
+    const previousCell = alpha
+      .element()
+      .closest("tr")
+      ?.previousElementSibling?.querySelector("button");
+    const beforeAlpha =
+      previousCell ?? screen.getByRole("button", { name: "Board view", exact: true }).element();
+    (beforeAlpha as HTMLElement).focus();
+    await userEvent.tab();
+    await expect.element(alpha).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const details = screen.getByLabelText("Task details");
+    await expect
+      .element(details.getByRole("heading", { name: "Alpha sample task", exact: true }))
+      .toBeVisible();
+    await expect.element(alpha).toHaveAttribute("aria-current", "true");
+    await expect.element(alpha).toHaveFocus();
+    const beta = table.getByRole("button", { name: "Beta sample task", exact: true });
+    (beta.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Space}");
+    await expect
+      .element(details.getByRole("heading", { name: "Beta sample task", exact: true }))
+      .toBeVisible();
+    await expect.element(beta).toHaveAttribute("aria-current", "true");
+    await table
+      .getByRole("row", { name: /Alpha sample task/ })
+      .getByRole("cell", { name: "Board fixture", exact: true })
+      .click();
+    await expect
+      .element(details.getByRole("heading", { name: "Alpha sample task", exact: true }))
+      .toBeVisible();
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem(key);
+  }
+});

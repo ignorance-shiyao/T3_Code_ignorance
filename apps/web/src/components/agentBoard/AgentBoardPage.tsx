@@ -1141,13 +1141,14 @@ export function AgentBoardPage() {
                         const st = boardStatus(task, statuses.get(task.id));
                         const pct = boardProgress(task, st);
                         const prio = task.priority ?? "medium";
+                        const openDetails = () => {
+                          setSelected(task.id);
+                          setError("");
+                        };
                         return (
                           <tr
                             key={task.id}
-                            onClick={() => {
-                              setSelected(task.id);
-                              setError("");
-                            }}
+                            onClick={openDetails}
                             className={`cursor-pointer border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/35 ${selected === task.id ? "bg-primary/5" : ""}`}
                           >
                             <td className="px-3.5 py-2.5">
@@ -1158,7 +1159,17 @@ export function AgentBoardPage() {
                               </span>
                             </td>
                             <td className="px-3.5 py-2.5 font-medium text-foreground">
-                              {task.title}
+                              <button
+                                type="button"
+                                aria-current={selected === task.id ? "true" : undefined}
+                                className="w-full rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openDetails();
+                                }}
+                              >
+                                {task.title}
+                              </button>
                             </td>
                             <td className="px-3.5 py-2.5 text-muted-foreground">
                               {projectByKey.get(scopedKey(task.environmentId, task.projectId))
