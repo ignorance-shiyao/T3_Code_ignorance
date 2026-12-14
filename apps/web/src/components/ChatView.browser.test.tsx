@@ -926,7 +926,8 @@ it("keeps chat and navigation aligned across layout and material changes", async
   expect(rail.querySelector('.ade-rail-pages [aria-label="Usage"]')).toBeNull();
   const usage = page.getByRole("button", { name: "Open usage details", exact: true });
   await expect.element(usage).toBeVisible();
-  await expect.element(usage).toHaveTextContent("46%");
+  await expect.element(usage.getByText("46", { exact: true })).toBeVisible();
+  await expect.element(usage, { timeout: 2_000 }).toHaveAccessibleDescription(/Codex.*46% left/);
   await userEvent.click(usage);
   await vi.waitFor(() => expect(document.querySelector("[data-usage-page]")).not.toBeNull());
   expect(usage.element().getAttribute("aria-current")).toBe("page");

@@ -813,6 +813,7 @@ export function SidebarFooterQuotaPill({
   readonly layout?: "horizontal" | "vertical";
 } = {}) {
   const gt = useGT();
+  const locale = useLocale();
   const navigate = useNavigate();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
@@ -892,6 +893,25 @@ export function SidebarFooterQuotaPill({
       );
     }
 
+    const displayedQuotas = quotas.flatMap((quota) => {
+      const window = pickQuotaWindow(quota.windows, "5h");
+      if (!window) return [];
+      return [
+        {
+          id: quota.id,
+          label: quota.label,
+          windowLabel: window.label,
+          remaining: clampQuotaPercent(window.remainingPercent),
+        },
+      ];
+    });
+    const description = new Intl.ListFormat(locale).format(
+      displayedQuotas.map(({ label: provider, windowLabel, remaining }) => {
+        const label = windowLabel ? `${provider} (${windowLabel})` : provider;
+        return gt`${{ label }}: ${{ remaining }}% left`;
+      }),
+    );
+
     return (
       <>
         <Popover open={hoverOpen} onOpenChange={setHoverOpen}>
@@ -900,6 +920,7 @@ export function SidebarFooterQuotaPill({
               <button
                 type="button"
                 aria-label={label}
+                aria-description={description || undefined}
                 aria-current={active ? "page" : undefined}
                 onMouseEnter={() => {
                   cancelHoverClose();
@@ -923,19 +944,14 @@ export function SidebarFooterQuotaPill({
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {quotas.map((q, index) => {
-                  const targetWindow = pickQuotaWindow(q.windows, "5h");
-                  if (!targetWindow) return null;
-                  const pct = clampQuotaPercent(targetWindow.remainingPercent);
-                  return (
-                    <span key={q.id} className="flex flex-col items-center gap-1.5">
-                      {index > 0 ? (
-                        <span aria-hidden="true" className="h-px w-6 bg-border/55" />
-                      ) : null}
-                      <QuotaSignalRing driverId={q.id} percent={pct} />
-                    </span>
-                  );
-                })}
+                {displayedQuotas.map(({ id, remaining }, index) => (
+                  <span key={id} className="flex flex-col items-center gap-1.5">
+                    {index > 0 ? (
+                      <span aria-hidden="true" className="h-px w-6 bg-border/55" />
+                    ) : null}
+                    <QuotaSignalRing driverId={id} percent={remaining} />
+                  </span>
+                ))}
               </button>
             }
           />
