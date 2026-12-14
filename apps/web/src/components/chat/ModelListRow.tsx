@@ -95,6 +95,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
       )}
     >
       <div
+        data-slot="model-picker-grid-card"
         className={cn(
           "relative flex h-26 min-w-0 flex-1 flex-col justify-between gap-1 overflow-hidden rounded-xl border bg-popover py-2 ps-3 pe-1.5 text-left",
           modelTileAccent(props.driverKind),

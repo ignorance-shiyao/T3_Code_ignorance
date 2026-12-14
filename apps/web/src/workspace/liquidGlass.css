@@ -616,6 +616,14 @@ html[data-ui-style="liquid-glass"]
   outline-offset: 1px;
 }
 
+/* Model tiles borrow the shared card tint; the popup remains the only optical host. */
+html[data-ui-style="liquid-glass"]
+  [data-model-picker-content]
+  [data-slot="model-picker-grid-card"] {
+  background-color: var(--lg-surface-card);
+  border-radius: var(--lg-radius-card);
+}
+
 html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
   box-shadow: var(--lg-specular-top), var(--lg-shadow-floating);
 }

@@ -324,3 +324,52 @@ it.each([
     }
   },
 );
+
+it.each([
+  ["dark", "liquid-glass", false],
+  ["light", "liquid-glass", false],
+  ["dark", "liquid-glass", true],
+  ["light", "flat", false],
+] as const)(
+  "uses the docked model grid card surface in %s %s (reduce transparency %s)",
+  async (appearance, uiStyle, reducedTransparency) => {
+    const previousAppearance = getThemeSnapshot().appearanceMode;
+    const previousStyle = readUiStylePreferences();
+    const sample = document.createElement("span");
+    try {
+      await act(() => {
+        setAppearanceMode(appearance);
+        updateUiStylePreferences({ uiStyle, reducedTransparency, reducedMotion: true });
+      });
+      await using screen = await render(<Picker docked />);
+      await screen.getByRole("button", { name: "Choose model" }).click();
+      await page.getByRole("button", { name: "Card view" }).click();
+      const option = page.getByRole("option", { name: /Target model/ });
+      await expect.element(option).toBeVisible();
+      const card = option
+        .element()
+        .querySelector<HTMLElement>('[data-slot="combobox-item-content"] > div')!;
+      card.after(sample);
+      sample.style.backgroundColor =
+        uiStyle === "flat" ? "var(--popover)" : "var(--lg-surface-card)";
+      const background = getComputedStyle(sample).backgroundColor;
+      expect(background).not.toBe("rgba(0, 0, 0, 0)");
+      await expect.poll(() => getComputedStyle(card).backgroundColor).toBe(background);
+      expect(getComputedStyle(card).borderRadius).toBe(uiStyle === "flat" ? "12px" : "14px");
+      expect(getComputedStyle(card).backdropFilter).toBe("none");
+
+      await option.click();
+      await expect
+        .element(screen.getByRole("status", { name: "Selected model" }))
+        .toHaveTextContent("target");
+      await page.getByRole("button", { name: "List view" }).click();
+      await expect.element(page.getByRole("option", { name: /Target model/ })).toBeVisible();
+    } finally {
+      sample.remove();
+      await act(() => {
+        setAppearanceMode(previousAppearance);
+        updateUiStylePreferences(previousStyle);
+      });
+    }
+  },
+);
