@@ -50,6 +50,56 @@ describe("PreviewPanelShell focus", () => {
 });
 
 describe("PreviewPanelShell resize", () => {
+  it("lets the keyboard reach an inline preview separator and adjust its width", async () => {
+    const storageKey = "test:preview-panel-keyboard-width";
+    const panel = (mode: "inline" | "sheet", open: boolean, maximized = false) => (
+      <div style={{ width: 1000 }}>
+        <PreviewPanelShell
+          mode={mode}
+          defaultWidth={400}
+          widthStorageKey={storageKey}
+          open={open}
+          maximized={maximized}
+        >
+          <div role="region" aria-label="Panel content" />
+        </PreviewPanelShell>
+      </div>
+    );
+    try {
+      using _width = stubGlobal("innerWidth", 1200);
+      await using screen = await render(panel("inline", true));
+      const handle = screen.getByRole("separator", { name: "Workspace panel" });
+      await expect.element(handle, { timeout: 2_000 }).toHaveAttribute("tabindex", "0");
+      await userEvent.tab();
+      await expect.element(handle).toHaveFocus();
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "400");
+      await expect.element(handle).toHaveAttribute("aria-valuemin", "360");
+      await expect.element(handle).toHaveAttribute("aria-valuemax", "640");
+      await userEvent.keyboard("{ArrowLeft}");
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "416");
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "400");
+      await userEvent.keyboard("{Control>}{ArrowLeft}{/Control}");
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "400");
+      await userEvent.keyboard("{Home}{ArrowRight}");
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "360");
+      await userEvent.keyboard("{End}{ArrowLeft}");
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "640");
+      await expect.element(handle).toHaveFocus();
+      expect(localStorage.getItem(storageKey)).toBe("640");
+      await screen.rerender(panel("inline", false));
+      await expect.element(handle).not.toBeInTheDocument();
+      await screen.rerender(panel("inline", true, true));
+      await expect.element(handle).not.toBeInTheDocument();
+      await screen.rerender(panel("sheet", true));
+      await expect.element(handle).not.toBeInTheDocument();
+      await screen.rerender(panel("inline", true));
+      await expect.element(handle).toHaveAttribute("aria-valuenow", "640");
+    } finally {
+      localStorage.removeItem(storageKey);
+    }
+  });
+
   it("resizes the clipped content without changing the width property on its descendants", async () => {
     const storageKey = "test:preview-panel-live-width";
     const styles = document.createElement("style");
