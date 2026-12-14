@@ -270,6 +270,7 @@ export function UsageCustomDateRangePopover({
     <Popover open={open} onOpenChange={handleOpenChange} modal={anchor ? "trap-focus" : undefined}>
       {trigger ? <PopoverTrigger render={trigger} /> : null}
       <PopoverPopup
+        data-usage-date-picker=""
         anchor={anchor}
         initialFocus={anchor ? firstDateField : undefined}
         finalFocus={anchor}

@@ -91,3 +91,39 @@ it("opens mobile dates from the real period selector and restores focus after ev
   await userEvent.keyboard("{Escape}");
   await close();
 }, 60000);
+
+it("dismisses a compact date picker immediately when its responsive anchor becomes hidden", async () => {
+  await page.viewport(414, 896);
+  saveUsagePagePreferences({ metric: "cost", windowDays: 30 });
+  const container = document.createElement("div");
+  container.style.width = "320px";
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <UsagePage />
+    </RegistryContext.Provider>,
+    { container, router: "/usage" },
+  );
+  const period = screen.getByRole("combobox", { name: "Usage period" });
+  await expect.element(period).toBeVisible();
+  period.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const custom = page.getByRole("option", { name: "Custom", exact: true });
+  await expect.element(custom).toBeVisible();
+  custom.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const caption = page.getByText("Custom date range", { exact: true });
+  await expect.element(caption).toBeVisible();
+  await page.viewport(1360, 760);
+  container.style.width = "1360px";
+  await expect.element(caption).not.toBeInTheDocument();
+  const wide = screen.getByRole("button", { name: "Custom", exact: true });
+  await expect.element(wide).toHaveFocus();
+  wide.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(caption).toBeVisible();
+  await page.viewport(414, 896);
+  container.style.width = "320px";
+  await expect.element(caption).not.toBeInTheDocument();
+  await expect.element(period).toHaveFocus();
+  await expect.element(period).toHaveTextContent("30 days");
+}, 25000);

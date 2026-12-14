@@ -245,7 +245,46 @@ export function UsagePage() {
   };
   const [customPopoverTarget, setCustomPopoverTarget] = useState<"desktop" | "mobile" | null>(null);
   const mobilePeriodTrigger = useRef<HTMLButtonElement>(null);
+  const desktopPeriodTrigger = useRef<HTMLButtonElement>(null);
   const openMobileDateOnClose = useRef(false);
+  const responsivePeriodFocus = useRef<{
+    previous: HTMLButtonElement;
+    next: HTMLButtonElement;
+  } | null>(null);
+  useEffect(() => {
+    if (customPopoverTarget === null) {
+      const handoff = responsivePeriodFocus.current;
+      if (!handoff) return;
+      responsivePeriodFocus.current = null;
+      const id = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (
+          active === document.body ||
+          active === handoff.previous ||
+          active?.closest("[data-usage-date-picker]")
+        ) {
+          if (handoff.next.getClientRects().length > 0) handoff.next.focus({ preventScroll: true });
+        }
+      });
+      return () => cancelAnimationFrame(id);
+    }
+    const previous =
+      customPopoverTarget === "mobile" ? mobilePeriodTrigger.current : desktopPeriodTrigger.current;
+    const next =
+      customPopoverTarget === "mobile" ? desktopPeriodTrigger.current : mobilePeriodTrigger.current;
+    if (!previous || !next) return;
+    const closeWhenHidden = () => {
+      if (previous.getClientRects().length > 0 || next.getClientRects().length === 0) return;
+      responsivePeriodFocus.current = { previous, next };
+      openMobileDateOnClose.current = false;
+      setCustomPopoverTarget(null);
+    };
+    const observer = new ResizeObserver(closeWhenHidden);
+    observer.observe(previous);
+    observer.observe(next);
+    closeWhenHidden();
+    return () => observer.disconnect();
+  }, [customPopoverTarget]);
   const [windowSelection, setWindowSelection] = useState(() => {
     const todayIso = formatLocalIsoDate(new Date());
     const defaultCustomSince = makeWindow(30, undefined, "day").sinceDay;
@@ -681,6 +720,7 @@ export function UsagePage() {
               onApply={selectCustomWindow}
               trigger={
                 <Toggle
+                  ref={desktopPeriodTrigger}
                   value="custom"
                   title={
                     windowMode === "custom"
