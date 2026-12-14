@@ -813,16 +813,26 @@ export function FleetPage({
                 ? focusedProjects.map((project) => projectOptionValue(project.projectId))
                 : [""]
             }
-            onValueChange={(values) => {
-              if (values.includes("") && focusedProjects.length) {
+            onValueChange={(values, details) => {
+              // Base UI can reconcile its mounted items to an empty list when the host changes.
+              // Only a deliberate item activation should update the requested projects.
+              if (details.reason !== "item-press") return;
+              if (
+                (values.includes("") && focusedProjects.length > 0) ||
+                (values.length === 0 && focusedProjects.length === 0)
+              ) {
                 setRequestedProjectIds([]);
                 return;
               }
-              setRequestedProjectIds(
-                graph.projects
-                  .filter((project) => values.includes(projectOptionValue(project.projectId)))
-                  .map((project) => project.projectId),
-              );
+              const available = new Set<string>(graph.projects.map((project) => project.projectId));
+              const selected = graph.projects
+                .filter((project) => values.includes(projectOptionValue(project.projectId)))
+                .map((project) => project.projectId);
+              // Host and time filters scope this menu, not the underlying requested selections.
+              setRequestedProjectIds((previous) => [
+                ...previous.filter((projectId) => !available.has(projectId)),
+                ...selected,
+              ]);
             }}
           >
             <SelectTrigger
