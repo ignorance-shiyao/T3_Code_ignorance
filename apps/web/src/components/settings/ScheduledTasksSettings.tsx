@@ -994,7 +994,7 @@ function WebhookDeliveriesDialog({
         if (!next) onClose();
       }}
     >
-      <DialogPopup className="max-w-2xl">
+      <DialogPopup className="max-w-2xl" data-scheduled-task-deliveries="">
         <DialogHeader>
           <DialogTitle>
             <T>
@@ -1080,6 +1080,7 @@ function WebhookDeliveriesDialog({
                 <li key={delivery.id}>
                   <button
                     type="button"
+                    data-scheduled-delivery-row=""
                     className="flex w-full flex-wrap items-center gap-2 py-2 text-left text-sm hover:bg-accent/40"
                     onClick={() => setSelectedId(delivery.id)}
                   >
@@ -1142,7 +1143,10 @@ function DeliveryBlock({ title, children }: { title: string; children: ReactNode
   return (
     <div className="space-y-1">
       <Label>{title}</Label>
-      <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
+      <pre
+        data-scheduled-delivery-block=""
+        className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all"
+      >
         {children}
       </pre>
     </div>

@@ -69,6 +69,25 @@ const state = vi.hoisted(() => ({
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
 }));
+
+const demoDelivery = {
+  id: "fixture-delivery",
+  taskId: "nightly",
+  receivedAt: "2026-11-03T00:00:00.000Z",
+  method: "POST",
+  contentType: "text/plain",
+  bodyBytes: 22,
+  outcome: "accepted",
+  signatureVerified: false,
+  missingFields: [],
+  error: null,
+  query: "",
+  headers: { "content-type": "text/plain" },
+  body: "<sample>note</sample>",
+  bodyTruncated: false,
+  renderedPrompt: "(example prompt)",
+};
+
 const secondaryId = EnvironmentId.make("secondary");
 const permissions = new Map<string, Atom.Writable<boolean>>();
 type TaskList = { readonly tasks: ReadonlyArray<ScheduledTask>; readonly timeZone: string };
@@ -152,6 +171,8 @@ vi.mock(import("../../state/server"), async (original) => {
         run: state.remove,
       },
       providersValueAtom: (() => state.providers) as never,
+      scheduledTaskWebhookDeliveries: (() => "fixture-delivery-list") as never,
+      scheduledTaskWebhookDelivery: (() => "fixture-delivery-detail") as never,
       scheduledTasksLive: (({ environmentId }: { environmentId: string }) =>
         taskList(environmentId)) as never,
       upsertScheduledTask: {
@@ -174,9 +195,13 @@ vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: ((request: unknown) => ({
     data:
-      request === null || request === threadFamilyRead
-        ? request
-        : { tasks: state.tasksLoaded ? state.tasks : [] },
+      request === "fixture-delivery-list"
+        ? { deliveries: [demoDelivery] }
+        : request === "fixture-delivery-detail"
+          ? { delivery: demoDelivery }
+          : request === null || request === threadFamilyRead
+            ? request
+            : { tasks: state.tasksLoaded ? state.tasks : [] },
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -250,6 +275,32 @@ async function fillTitleAndPrompt() {
 }
 
 describe("ScheduledTasksSettings", () => {
+  it("gives actual delivery payload previews a continuous glass rim without interpreting text", async () => {
+    setup();
+    state.tasks = [{ ...task, schedule: { type: "webhook", signature: null } }];
+    const root = document.documentElement;
+    const saved = root.getAttribute("data-ui-style");
+    try {
+      await using screen = await render(<ScheduledTasksSettings />);
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Review issues" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Deliveries", exact: true }));
+      await userEvent.click(page.getByRole("button", { name: /POST/ }));
+      const payload = page.getByText("<sample>note</sample>", { exact: true });
+      await expect.element(payload).toBeVisible();
+      expect(payload.element().querySelector("sample")).toBeNull();
+      root.dataset.uiStyle = "liquid-glass";
+      await expect.poll(() => getComputedStyle(payload.element()).borderRadius).toBe("10px");
+      expect(getComputedStyle(payload.element()).borderLeftWidth).toBe(
+        getComputedStyle(payload.element()).borderRightWidth,
+      );
+      await userEvent.click(page.getByRole("button", { name: "Back", exact: true }));
+      await expect.element(page.getByRole("button", { name: /POST/ })).toBeVisible();
+    } finally {
+      if (saved === null) root.removeAttribute("data-ui-style");
+      else root.setAttribute("data-ui-style", saved);
+    }
+  }, 25000);
+
   it("gives the task editor fields the same glass edge in light and dark, with a solid fallback", async () => {
     setup();
     const root = document.documentElement;

@@ -459,6 +459,33 @@ html[data-ui-style="liquid-glass"]
   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
 }
 
+html[data-ui-style="liquid-glass"]
+  [data-scheduled-task-deliveries]
+  :is([data-scheduled-delivery-row], [data-scheduled-delivery-block]) {
+  border-radius: var(--lg-radius-control);
+}
+html[data-ui-style="liquid-glass"]
+  [data-scheduled-task-deliveries]
+  [data-scheduled-delivery-block] {
+  background-color: var(--lg-surface-standard);
+  border: 1px solid var(--lg-border-outer);
+  box-shadow: var(--lg-specular-top);
+}
+html[data-ui-style="liquid-glass"] [data-scheduled-task-deliveries] [data-scheduled-delivery-row] {
+  padding-inline: 0.5rem;
+}
+html[data-ui-style="liquid-glass"]
+  [data-scheduled-task-deliveries]
+  [data-scheduled-delivery-row]:hover {
+  background-color: var(--lg-surface-subtle);
+}
+html[data-ui-style="liquid-glass"]
+  [data-scheduled-task-deliveries]
+  [data-scheduled-delivery-row]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 @keyframes lg-surface-enter {
   from {
     opacity: 0;
