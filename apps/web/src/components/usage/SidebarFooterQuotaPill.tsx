@@ -821,6 +821,8 @@ export function SidebarFooterQuotaPill({
   const [open, setOpen] = useState(false);
   const [hoverOpen, setHoverOpen] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const windowInactive = useRef(false);
+  const ignoreRestoredFocus = useRef(false);
   const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
 
   const cancelHoverClose = () => {
@@ -838,15 +840,37 @@ export function SidebarFooterQuotaPill({
     }, 140);
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending hover-close timeout on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the hover card with native window activation
   useEffect(() => {
-    return () => {
+    if (layout !== "vertical") return;
+    const clearCloseTimer = () => {
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
         closeTimerRef.current = null;
       }
     };
-  }, []);
+    const onWindowBlur = () => {
+      windowInactive.current = true;
+      ignoreRestoredFocus.current = true;
+      clearCloseTimer();
+      setHoverOpen(false);
+    };
+    const onWindowFocus = () => {
+      windowInactive.current = false;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") ignoreRestoredFocus.current = false;
+    };
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      clearCloseTimer();
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [layout]);
   const quotaSignature = quotas
     .flatMap((q) => q.windows.map((w) => `${q.id}:${w.key}:${w.remainingPercent}`))
     .join("|");
@@ -914,7 +938,13 @@ export function SidebarFooterQuotaPill({
 
     return (
       <>
-        <Popover open={hoverOpen} onOpenChange={setHoverOpen}>
+        <Popover
+          open={hoverOpen}
+          onOpenChange={(nextOpen) => {
+            // This preview opens only for hover or keyboard focus; a click navigates.
+            if (!nextOpen) setHoverOpen(false);
+          }}
+        >
           <PopoverTrigger
             render={
               <button
@@ -923,11 +953,19 @@ export function SidebarFooterQuotaPill({
                 aria-description={description || undefined}
                 aria-current={active ? "page" : undefined}
                 onMouseEnter={() => {
+                  if (windowInactive.current) return;
                   cancelHoverClose();
                   setHoverOpen(true);
                 }}
                 onMouseLeave={scheduleHoverClose}
-                onFocus={() => {
+                onFocus={(event) => {
+                  if (
+                    windowInactive.current ||
+                    (ignoreRestoredFocus.current && event.relatedTarget === null) ||
+                    !event.currentTarget.matches(":focus-visible")
+                  )
+                    return;
+                  ignoreRestoredFocus.current = false;
                   cancelHoverClose();
                   setHoverOpen(true);
                 }}
@@ -959,10 +997,12 @@ export function SidebarFooterQuotaPill({
             side="right"
             align="end"
             sideOffset={10}
+            initialFocus={false}
+            finalFocus={false}
             onMouseEnter={cancelHoverClose}
             onMouseLeave={scheduleHoverClose}
           >
-            {hoverOpen ? <RailQuotaHoverCard quotas={quotas} now={now} /> : null}
+            <RailQuotaHoverCard quotas={quotas} now={now} />
           </PopoverPopup>
         </Popover>
         {resetCelebration}
