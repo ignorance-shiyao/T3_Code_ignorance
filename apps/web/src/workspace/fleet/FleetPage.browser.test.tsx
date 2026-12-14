@@ -124,9 +124,15 @@ it("folds all project cards, resizes to one mobile column and keeps zoom centere
   expect(
     screen.getByRole("heading", { name: "No live agents running right now" }).query(),
   ).toBeNull();
-  await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
   const canvas = document.querySelector<HTMLElement>("[data-fleet-canvas]")!;
   const layer = document.querySelector<HTMLElement>("[data-fleet-viewport]")!;
+  const getCenter = () => {
+    const matrix = new DOMMatrix(getComputedStyle(layer).transform);
+    return { scale: matrix.a, x: (canvas.clientWidth / 2 - matrix.e) / matrix.a };
+  };
+  const initialCenter = getCenter();
+  await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+  await expect.poll(() => getCenter().x).not.toBe(initialCenter.x);
   const bounds = canvas.getBoundingClientRect();
   expect(
     projectFrames().every((frame) => {
@@ -134,10 +140,6 @@ it("folds all project cards, resizes to one mobile column and keeps zoom centere
       return rect.left >= bounds.left && rect.right <= bounds.right;
     }),
   ).toBe(true);
-  const getCenter = () => {
-    const matrix = new DOMMatrix(getComputedStyle(layer).transform);
-    return { scale: matrix.a, x: (canvas.clientWidth / 2 - matrix.e) / matrix.a };
-  };
   const before = getCenter();
   await screen.getByRole("button", { name: "Zoom in" }).click();
   await expect.poll(() => getCenter().scale).toBeGreaterThan(before.scale);
