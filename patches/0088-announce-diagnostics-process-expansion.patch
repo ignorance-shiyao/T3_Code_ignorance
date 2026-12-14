@@ -1,0 +1,91 @@
+From 00c9f65f9cd6f689705ebb39dab3bf273f417292 Mon Sep 17 00:00:00 2001
+From: Frontend verification <frontend-validation@localhost>
+Date: Sun, 13 Dec 2026 21:31:19 -0500
+Subject: [PATCH] fix(web): expose diagnostics process expansion state
+
+Reflect the current disclosure state on the existing button while preserving keyboard focus and read-only process diagnostics.
+---
+ .../settings/DiagnosticsSettings.tsx          |  3 +-
+ .../ProcessDiagnosticsTable.browser.test.tsx  | 49 +++++++++++++++++++
+ 2 files changed, 51 insertions(+), 1 deletion(-)
+ create mode 100644 apps/web/src/components/settings/ProcessDiagnosticsTable.browser.test.tsx
+
+diff --git a/apps/web/src/components/settings/DiagnosticsSettings.tsx b/apps/web/src/components/settings/DiagnosticsSettings.tsx
+index 9f11b0d1..97f595a9 100644
+--- a/apps/web/src/components/settings/DiagnosticsSettings.tsx
++++ b/apps/web/src/components/settings/DiagnosticsSettings.tsx
+@@ -275,6 +275,7 @@ function ProcessNameCell({
+           size="icon-micro"
+           variant="ghost-muted"
+           aria-label={isExpanded ? gt`Collapse ${{ name }}` : gt`Expand ${{ name }}`}
++          aria-expanded={isExpanded}
+           onClick={() => onToggle(process.pid)}
+         >
+           {isExpanded ? (
+@@ -318,7 +319,7 @@ function visibleProcessTree(
+   return visible;
+ }
+ 
+-function ProcessDiagnosticsTable({
++export function ProcessDiagnosticsTable({
+   processes,
+   canMaintainEnvironment,
+   signalingPid,
+diff --git a/apps/web/src/components/settings/ProcessDiagnosticsTable.browser.test.tsx b/apps/web/src/components/settings/ProcessDiagnosticsTable.browser.test.tsx
+new file mode 100644
+index 00000000..79547d67
+--- /dev/null
++++ b/apps/web/src/components/settings/ProcessDiagnosticsTable.browser.test.tsx
+@@ -0,0 +1,49 @@
++import type { ServerProcessDiagnosticsEntry } from "@t3tools/contracts";
++import { Option } from "effect";
++import { expect, it, vi } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++import { ProcessDiagnosticsTable } from "./DiagnosticsSettings";
++
++const common = {
++  startTimeMs: 20,
++  pgid: Option.none(),
++  status: "running",
++  cpuPercent: 2.1,
++  rssBytes: 1024,
++  elapsed: "00:15",
++} as const;
++const processes = [
++  { ...common, pid: 8001, ppid: 10, command: "sample-parent", depth: 0, childPids: [8002] },
++  { ...common, pid: 8002, ppid: 8001, command: "sample-child", depth: 1, childPids: [] },
++  { ...common, pid: 8003, ppid: 10, command: "sample-peer", depth: 0, childPids: [] },
++] as const satisfies ReadonlyArray<ServerProcessDiagnosticsEntry>;
++
++it("reports process tree expansion without disturbing keyboard focus", async () => {
++  const onSignal = vi.fn();
++  await using screen = await render(
++    <ProcessDiagnosticsTable
++      processes={processes}
++      canMaintainEnvironment={false}
++      signalingPid={null}
++      onSignal={onSignal}
++    />,
++  );
++  const collapse = screen.getByRole("button", { name: "Collapse sample-parent", exact: true });
++  const expand = screen.getByRole("button", { name: "Expand sample-parent", exact: true });
++  const child = screen.getByRole("row", { name: /sample-child/ });
++  const peer = screen.getByRole("row", { name: /sample-peer/ });
++  await expect.element(collapse).toHaveAttribute("aria-expanded", "true");
++  await expect.element(child).toBeVisible();
++  await userEvent.tab();
++  await expect.element(collapse).toHaveFocus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(expand).toHaveAttribute("aria-expanded", "false");
++  await expect.element(expand).toHaveFocus();
++  await expect.element(child).not.toBeInTheDocument();
++  await expect.element(peer).toBeVisible();
++  await userEvent.keyboard("{Space}");
++  await expect.element(collapse).toHaveAttribute("aria-expanded", "true");
++  await expect.element(child).toBeVisible();
++  expect(onSignal).not.toHaveBeenCalled();
++});
+-- 
+2.56.1
+
