@@ -1102,6 +1102,7 @@ function RightPanelTab(
     id: surface.id,
     disabled: props.dragDisabled,
   });
+  const pendingRenameFocus = useRef(false);
   const translation = CSS.Translate.toString(transform);
   const { tabListRef } = props;
   const groupTranslation = props.selected && isDragging ? translation : undefined;
@@ -1203,6 +1204,7 @@ function RightPanelTab(
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key !== "Enter" && event.key !== "Escape") return;
             event.preventDefault();
+            pendingRenameFocus.current = true;
             if (event.key === "Escape") event.currentTarget.value = title;
             event.currentTarget.blur();
           }}
@@ -1212,6 +1214,11 @@ function RightPanelTab(
           render={
             <button
               type="button"
+              ref={(element) => {
+                if (!element || !pendingRenameFocus.current) return;
+                pendingRenameFocus.current = false;
+                element.focus({ preventScroll: true });
+              }}
               onKeyDown={(event) => {
                 if (event.key === "F2" && props.canRename) {
                   event.preventDefault();
@@ -1227,7 +1234,7 @@ function RightPanelTab(
                   onStartRename(surface.id);
                 }
               }}
-              className="cursor-pointer flex min-w-0 items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
+              className="cursor-pointer flex min-w-0 items-center rounded-sm before:absolute before:inset-0 before:-z-10 before:rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               aria-pressed={props.active || props.selected}
               aria-label={
                 tabActivityState === null

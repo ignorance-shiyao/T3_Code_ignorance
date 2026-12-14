@@ -252,9 +252,31 @@ it("renames a terminal tab in place and leaves its name intact on Escape", async
   await screen.rerender(panel(terminal, { ...options, terminalLabelsById: new Map(names) }));
   const renamedTab = page.getByRole("button", { name: "Dev server", exact: true });
   await expect.element(renamedTab).toBeVisible();
-  await renamedTab.dblClick();
+  expect(document.activeElement).toBe(renamedTab.element());
+  await userEvent.keyboard("{F2}");
   await userEvent.fill(input, "Discard this");
   await userEvent.keyboard("{Escape}");
   await expect.element(input).not.toBeInTheDocument();
   expect(names.get("one")).toBe("Dev server");
+  expect(document.activeElement).toBe(renamedTab.element());
+});
+
+it("keeps the device tab focused when Escape cancels keyboard rename", async () => {
+  const device: RightPanelSurface = {
+    id: "device:fixture",
+    kind: "device",
+    title: "Example device",
+  };
+  const rename = vi.fn();
+  await using _screen = await render(panel(device, { surfaces: [device], onRenameDevice: rename }));
+  const tab = page.getByRole("button", { name: "Example device", exact: true });
+  (tab.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{F2}");
+  await userEvent.fill(
+    page.getByRole("textbox", { name: "Device tab name" }),
+    "Discarded device label",
+  );
+  await userEvent.keyboard("{Escape}");
+  expect(document.activeElement).toBe(tab.element());
+  expect(rename).not.toHaveBeenCalled();
 });
