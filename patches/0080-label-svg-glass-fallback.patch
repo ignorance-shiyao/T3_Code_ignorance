@@ -1,0 +1,109 @@
+From 27aee51e5ca0776369126ff8139149d5f66b41c8 Mon Sep 17 00:00:00 2001
+From: T3 Frontend Maintenance
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 19:29:33 -0500
+Subject: [PATCH] fix(web): label the SVG glass fallback correctly
+
+Use the active optical engine to label the preview instead of describing SVG refraction as uniform CSS blur.
+---
+ .../OpticalRefractionBench.browser.test.tsx   | 33 +++++++++++++++++++
+ .../src/workspace/OpticalRefractionBench.tsx  | 31 +++++++++--------
+ 2 files changed, 51 insertions(+), 13 deletions(-)
+ create mode 100644 apps/web/src/workspace/OpticalRefractionBench.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/OpticalRefractionBench.browser.test.tsx b/apps/web/src/workspace/OpticalRefractionBench.browser.test.tsx
+new file mode 100644
+index 00000000..e2c85abe
+--- /dev/null
++++ b/apps/web/src/workspace/OpticalRefractionBench.browser.test.tsx
+@@ -0,0 +1,33 @@
++import "~/index.css";
++
++import { expect, it, vi } from "vite-plus/test";
++import { act, render } from "../../test/render";
++import { OpticalRefractionBench } from "./OpticalRefractionBench";
++import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
++
++vi.mock(import("./liquid-glass-ui/webGL2Support"), () => ({
++  detectWebGL2Support: () => false,
++}));
++
++it("describes SVG refraction correctly on systems without WebGL2", async () => {
++  const initial = readUiStylePreferences();
++  try {
++    await act(() =>
++      updateUiStylePreferences({
++        uiStyle: "liquid-glass",
++        reducedMotion: false,
++        reducedTransparency: false,
++      }),
++    );
++    await using screen = await render(<OpticalRefractionBench />);
++    const active = document.querySelector("[data-optical-engine-badge]");
++    const lens = document.querySelector('[data-optical-bench-lens="webgl2"]');
++    expect(active?.getAttribute("data-optical-engine-badge")).toBe("svg-optical");
++    expect(lens?.textContent).toContain("SVG Optical Refraction Active");
++    expect(lens?.textContent).not.toContain("Uniform blur, no edge bending");
++    expect(lens?.querySelector("canvas")).toBeNull();
++    await expect.element(screen.getByRole("slider", { name: "Shift backdrop" })).toBeVisible();
++  } finally {
++    await act(() => updateUiStylePreferences(initial));
++  }
++});
+diff --git a/apps/web/src/workspace/OpticalRefractionBench.tsx b/apps/web/src/workspace/OpticalRefractionBench.tsx
+index 2078f66c..1895473b 100644
+--- a/apps/web/src/workspace/OpticalRefractionBench.tsx
++++ b/apps/web/src/workspace/OpticalRefractionBench.tsx
+@@ -32,6 +32,15 @@ export function OpticalRefractionBench() {
+         ? "css-fallback"
+         : fallbackMode;
+ 
++  const engineLabel =
++    activeEngine === "webgl2"
++      ? gt`WebGL2 Optical Engine Active`
++      : activeEngine === "svg-optical"
++        ? gt`SVG Optical Refraction Active`
++        : activeEngine === "css-fallback"
++          ? gt`CSS Material Fallback`
++          : gt`Paused (Reduced Transparency)`;
++
+   return (
+     <div
+       data-optical-bench="true"
+@@ -52,13 +61,7 @@ export function OpticalRefractionBench() {
+           data-optical-engine-badge={activeEngine}
+           className="inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-3xs font-medium text-foreground"
+         >
+-          {activeEngine === "webgl2"
+-            ? gt`WebGL2 Optical Engine Active`
+-            : activeEngine === "svg-optical"
+-              ? gt`SVG Optical Refraction Active`
+-              : activeEngine === "css-fallback"
+-                ? gt`CSS Material Fallback`
+-                : gt`Paused (Reduced Transparency)`}
++          {engineLabel}
+         </span>
+       </div>
+ 
+@@ -111,13 +114,15 @@ export function OpticalRefractionBench() {
+           >
+             <T3GlassLayer material="clear" swell pull />
+             <span className="relative z-10 text-xs font-semibold text-foreground">
+-              {webglGlassActive ? gt`Liquid Glass (WebGL2)` : gt`CSS Material Fallback`}
+-            </span>
+-            <span className="relative z-10 mt-0.5 text-3xs text-foreground/75">
+-              {webglGlassActive
+-                ? gt`Refraction + spring swell + pull`
+-                : gt`Uniform blur, no edge bending`}
++              {webglGlassActive ? gt`Liquid Glass (WebGL2)` : engineLabel}
+             </span>
++            {activeEngine === "webgl2" || activeEngine === "css-fallback" ? (
++              <span className="relative z-10 mt-0.5 text-3xs text-foreground/75">
++                {webglGlassActive
++                  ? gt`Refraction + spring swell + pull`
++                  : gt`Uniform blur, no edge bending`}
++              </span>
++            ) : null}
+           </div>
+ 
+           <div
