@@ -186,3 +186,28 @@ it("keeps the selected thread card inside the narrow canvas after opening its in
     else localStorage.setItem(FLEET_STORAGE_KEY, saved);
   }
 });
+
+it("announces the off-canvas shelf state and returns focus when Escape closes it", async () => {
+  const previous = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await using screen = await render(<FleetPage />);
+    const toggle = screen.getByRole("button", { name: /Off-canvas threads/ });
+    (toggle.element() as HTMLElement).focus();
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    const controls = toggle.element().getAttribute("aria-controls");
+    const shelf = controls ? document.getElementById(controls) : null;
+    expect(shelf?.hidden).toBe(true);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(shelf?.hidden).toBe(false);
+    await expect.element(toggle).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect.element(toggle).toHaveFocus();
+    expect(shelf?.hidden).toBe(true);
+  } finally {
+    if (previous === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previous);
+  }
+});

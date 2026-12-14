@@ -163,6 +163,8 @@ export function FleetPage({
   const [selectedCardKey, setSelectedCardKey] = useState<string | null>(null);
   const threadCardElements = useRef(new Map<string, HTMLDivElement>());
   const [shelfOpen, setShelfOpen] = useState(false);
+  const shelfId = useId();
+  const shelfToggleRef = useRef<HTMLButtonElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(960);
   const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => new Set());
   const [viewport, setViewport] = useState<ViewportState>({ x: 20, y: 16, scale: 1 });
@@ -1536,11 +1538,28 @@ export function FleetPage({
       </div>
 
       {/* Bottom Collapsible Unpinned Shelf */}
-      <footer className="relative z-20 shrink-0 border-t border-border/70 bg-card/90">
+      <footer
+        className="relative z-20 shrink-0 border-t border-border/70 bg-card/90"
+        onKeyDown={(event) => {
+          if (
+            !shelfOpen ||
+            event.key !== "Escape" ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing
+          )
+            return;
+          event.preventDefault();
+          setShelfOpen(false);
+          shelfToggleRef.current?.focus({ preventScroll: true });
+        }}
+      >
         <button
+          ref={shelfToggleRef}
           type="button"
+          aria-expanded={shelfOpen}
+          aria-controls={shelfId}
           onClick={() => setShelfOpen((open) => !open)}
-          className="flex w-full items-center justify-between px-5 py-2 text-xs text-muted-foreground hover:text-foreground"
+          className="flex w-full items-center justify-between px-5 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
         >
           <span className="flex items-center gap-2 font-medium">
             <LayersIcon className="size-3.5" />
@@ -1556,52 +1575,57 @@ export function FleetPage({
           )}
         </button>
 
-        {shelfOpen ? (
-          <div className="flex gap-2 overflow-x-auto border-t border-border/60 px-5 py-2.5">
-            {graph.shelfThreads.length === 0 ? (
-              <span className="text-xs text-muted-foreground">
-                {gt`All active threads are already on the canvas.`}
-              </span>
-            ) : (
-              graph.shelfThreads.map((thread) => {
-                const key = fleetThreadKey(thread.environmentId, thread.id);
-                return (
-                  <div
-                    key={key}
-                    className="flex w-60 shrink-0 items-center justify-between gap-2 rounded-xl border border-border/70 bg-background px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-medium text-foreground">
-                        {thread.title || gt`Untitled thread`}
-                      </div>
-                      <div className="truncate text-3xs text-muted-foreground">
-                        {thread.projectName} · {formatRelativeTime(thread.updatedAt, nowMs)}
-                      </div>
+        <div
+          id={shelfId}
+          hidden={!shelfOpen}
+          className={cn(
+            "gap-2 overflow-x-auto border-t border-border/60 px-5 py-2.5",
+            shelfOpen ? "flex" : "hidden",
+          )}
+        >
+          {!shelfOpen ? null : graph.shelfThreads.length === 0 ? (
+            <span className="text-xs text-muted-foreground">
+              {gt`All active threads are already on the canvas.`}
+            </span>
+          ) : (
+            graph.shelfThreads.map((thread) => {
+              const key = fleetThreadKey(thread.environmentId, thread.id);
+              return (
+                <div
+                  key={key}
+                  className="flex w-60 shrink-0 items-center justify-between gap-2 rounded-xl border border-border/70 bg-background px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-medium text-foreground">
+                      {thread.title || gt`Untitled thread`}
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        aria-label={gt`Pin to canvas`}
-                        onClick={() => togglePin(key)}
-                        className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        <PinIcon className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={gt`Open thread`}
-                        onClick={() => openThread(thread.environmentId, thread.id)}
-                        className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                      >
-                        <ArrowUpRightIcon className="size-3.5" />
-                      </button>
+                    <div className="truncate text-3xs text-muted-foreground">
+                      {thread.projectName} · {formatRelativeTime(thread.updatedAt, nowMs)}
                     </div>
                   </div>
-                );
-              })
-            )}
-          </div>
-        ) : null}
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={gt`Pin to canvas`}
+                      onClick={() => togglePin(key)}
+                      className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <PinIcon className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={gt`Open thread`}
+                      onClick={() => openThread(thread.environmentId, thread.id)}
+                      className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <ArrowUpRightIcon className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </footer>
     </div>
   );
