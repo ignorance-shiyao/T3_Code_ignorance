@@ -77,3 +77,45 @@ it("lets keyboard users move between usage periods without a pointer", async () 
   await expect.element(tooltip).not.toBeInTheDocument();
   await expect.element(plot).toHaveFocus();
 });
+
+it("shows a total in the tooltip only when it adds information", async () => {
+  const days = ["2026-11-01"];
+  const view = (providers: UsageProviderKind[], reported = providers) => {
+    const byProvider = new Map(
+      reported.map((provider, index) => [
+        provider,
+        { costUsd: 0, totalTokens: 1100 * (index + 1) },
+      ]),
+    );
+    const totalTokens = [...byProvider.values()].reduce((sum, row) => sum + row.totalTokens, 0);
+    const daily: DailyTotals[] = [{ day: days[0]!, totalTokens, costUsd: 0, byProvider }];
+    return (
+      <UsageProviderChart
+        providers={providers}
+        days={days}
+        daily={daily}
+        hours={[]}
+        hourly={[]}
+        metric="tokens"
+        referenceTime={undefined}
+        resolution="day"
+        timeZone="America/New_York"
+        hour12={false}
+      />
+    );
+  };
+  await using screen = await render(view(["codex"]));
+  const plot = screen.getByRole("group", { name: "Daily processed tokens by provider" });
+  (plot.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Home}");
+  const tooltip = screen.getByRole("tooltip");
+  await expect.element(tooltip).toBeVisible();
+  await expect.element(tooltip.getByText("Codex", { exact: true })).toBeVisible();
+  await expect.element(tooltip.getByText("Total", { exact: true })).not.toBeInTheDocument();
+  await screen.rerender(view(["codex", "claude"]));
+  await expect.element(tooltip.getByText("Total", { exact: true })).toBeVisible();
+  await expect.poll(() => tooltip.element().textContent).toContain("3.30K");
+  await screen.rerender(view(["codex"], ["codex", "claude"]));
+  await expect.element(tooltip.getByText("Total", { exact: true })).toBeVisible();
+  await expect.poll(() => tooltip.element().textContent).toContain("3.30K");
+});

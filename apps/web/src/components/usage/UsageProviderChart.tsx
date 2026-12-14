@@ -249,6 +249,11 @@ function UsageChartTooltip({
   readonly format: (value: number) => string;
 }) {
   const partial = providers.some((provider) => loadingProviders.has(provider));
+  const onlyProvider = providers.length === 1 ? providers[0] : undefined;
+  const duplicateTotal =
+    onlyProvider !== undefined &&
+    (column?.total ?? 0) ===
+      (column?.bands.find((band) => band.provider === onlyProvider)?.value ?? 0);
   return (
     <div
       ref={tooltipRef}
@@ -285,14 +290,18 @@ function UsageChartTooltip({
           </div>
         );
       })}
-      <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-1">
-        <span className="text-muted-foreground">
-          <T>Total</T>
-        </span>
-        <span className={cn("tabular-nums", partial ? "text-muted-foreground" : "text-foreground")}>
-          {format(column?.total ?? 0)}
-        </span>
-      </div>
+      {duplicateTotal ? null : (
+        <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-1">
+          <span className="text-muted-foreground">
+            <T>Total</T>
+          </span>
+          <span
+            className={cn("tabular-nums", partial ? "text-muted-foreground" : "text-foreground")}
+          >
+            {format(column?.total ?? 0)}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
