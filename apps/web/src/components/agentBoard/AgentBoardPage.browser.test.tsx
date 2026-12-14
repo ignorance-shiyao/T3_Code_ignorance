@@ -260,3 +260,39 @@ it("opens a task through a keyboard-operable title in list view without dispatch
     localStorage.removeItem(key);
   }
 });
+
+it("clears only the task search by keyboard and returns focus without resetting filters", async () => {
+  const key = "t3.agent-board.surface-tab.v1";
+  const previous = localStorage.getItem(key);
+  using _savedTab = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    },
+  };
+  localStorage.setItem(key, "board");
+  await page.viewport(390, 844);
+  await using screen = await render(<AgentBoardPage />);
+  await screen.getByRole("button", { name: "All projects", exact: true }).click();
+  await page.getByRole("button", { name: "Board fixture", exact: true }).click();
+  await screen.getByRole("button", { name: "All priorities", exact: true }).click();
+  await page.getByRole("button", { name: /^P0/ }).click();
+  await screen.getByRole("button", { name: "Manual order", exact: true }).click();
+  await page.getByRole("button", { name: "Sort by schedule", exact: true }).click();
+
+  const input = screen.getByRole("searchbox", { name: "Search tasks" });
+  await input.fill("synthetic query");
+  await userEvent.tab();
+  const clear = screen.getByRole("button", { name: "Clear search", exact: true });
+  await expect.element(clear).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(input).toHaveValue("");
+  await expect.element(input).toHaveFocus();
+  await expect
+    .element(screen.getByRole("button", { name: "Board fixture", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /^P0/ })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Sort by schedule", exact: true }))
+    .toBeVisible();
+});

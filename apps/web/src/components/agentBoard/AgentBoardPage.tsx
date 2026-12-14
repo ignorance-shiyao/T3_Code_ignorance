@@ -341,6 +341,7 @@ export function AgentBoardPage() {
   const [filter, setFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
   const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [sortMode, setSortMode] = useState<BoardSortMode>("manual");
   const [surfaceTab, setSurfaceTab] = useState<"board" | "topology">(() => {
     try {
@@ -1027,13 +1028,29 @@ export function AgentBoardPage() {
                     className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                   />
                   <input
+                    ref={searchInputRef}
                     type="search"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
                     placeholder={gt`Search tasks...`}
                     aria-label={gt`Search tasks`}
-                    className="h-8 w-full rounded-lg border border-input bg-card pr-3 pl-8 text-xs text-foreground shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none"
+                    className="h-8 w-full rounded-lg border border-input bg-card pr-8 pl-8 text-xs text-foreground shadow-xs transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
                   />
+                  {searchQuery !== "" ? (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={gt`Clear search`}
+                      className="absolute right-0.5 top-1/2 -translate-y-1/2"
+                      onClick={() => {
+                        setSearchQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                    >
+                      <XIcon aria-hidden />
+                    </Button>
+                  ) : null}
                 </div>
                 <BoardSelect
                   compact
