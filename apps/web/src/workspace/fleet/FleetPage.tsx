@@ -939,7 +939,7 @@ export function FleetPage({
           {/* Transformed World Layer */}
           <div
             data-fleet-viewport=""
-            className="pointer-events-none absolute top-0 left-0 origin-top-left"
+            className="pointer-events-none absolute top-0 left-0 origin-top-left transition-none"
             style={{
               transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
             }}

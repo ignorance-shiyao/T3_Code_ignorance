@@ -140,7 +140,9 @@ it("folds all project cards, resizes to one mobile column and keeps zoom centere
       return rect.left >= bounds.left && rect.right <= bounds.right;
     }),
   ).toBe(true);
+  const fitted = new DOMMatrix(layer.style.transform);
   const before = getCenter();
+  expect(before.x).toBeCloseTo((canvas.clientWidth / 2 - fitted.e) / fitted.a, 2);
   await screen.getByRole("button", { name: "Zoom in" }).click();
   await expect.poll(() => getCenter().scale).toBeGreaterThan(before.scale);
   const after = getCenter();
