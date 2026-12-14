@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { EnvironmentId, ProjectId, type PullRequestDetailView } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const state = vi.hoisted(() => ({
   update: vi.fn(),
@@ -191,4 +191,65 @@ it("ticks a description checkbox placed after an attachment and edits from the t
     screen.container.querySelector<HTMLButtonElement>('[aria-label="Edit description"]')!.click(),
   );
   expect(screen.container.querySelector("textarea")!.value).toBe(ticked);
+});
+
+const replyFixture: PullRequestDetailView = {
+  ...detail,
+  commentCount: 3,
+  reviewThreads: [
+    {
+      id: "review-thread",
+      path: "example/empty-state.ts",
+      line: 3,
+      side: "right",
+      isResolved: false,
+      isOutdated: false,
+      comments: [
+        {
+          id: "root-comment",
+          author: { login: "reviewer", name: null, avatarUrl: null },
+          body: "Check the fallback when the label is missing.",
+          createdAt: "2026-09-01T00:00:00Z",
+          url: null,
+        },
+        {
+          id: "first-reply",
+          author: { login: "contributor", name: null, avatarUrl: null },
+          body: "Added an empty-label test.",
+          createdAt: "2026-09-01T00:05:00Z",
+          url: null,
+        },
+        {
+          id: "second-reply",
+          author: { login: "reviewer", name: null, avatarUrl: null },
+          body: "The new case covers the fallback.",
+          createdAt: "2026-09-01T00:10:00Z",
+          url: null,
+        },
+      ],
+    },
+  ],
+};
+
+it("keeps narrow PR replies indented and ordered without a side rule", async () => {
+  setup();
+  await page.viewport(390, 760);
+  await using screen = await render(replyFixture);
+  const parent = screen
+    .getByText("Check the fallback when the label is missing.")
+    .element()
+    .closest("article")!;
+  const first = screen.getByText("Added an empty-label test.").element().closest("article")!;
+  const second = screen
+    .getByText("The new case covers the fallback.")
+    .element()
+    .closest("article")!;
+  const replies = first.closest("ul") ?? first.parentElement!;
+  expect(getComputedStyle(replies).borderLeftWidth).toBe("0px");
+  expect(replies.tagName).toBe("UL");
+  expect(first.getBoundingClientRect().left).toBeGreaterThan(parent.getBoundingClientRect().left);
+  expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(
+    parent.getBoundingClientRect().right,
+  );
+  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

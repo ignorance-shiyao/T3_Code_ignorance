@@ -931,9 +931,13 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     const thread = item.kind === "thread" ? item.thread : undefined;
     const replies =
       item.kind === "thread" && item.replies.length > 0 ? (
-        <div className="ml-4 space-y-2 border-l-2 border-border/60 pl-3">
-          {item.replies.map((reply) => renderCommentCard(reply, undefined, { reply: true }))}
-        </div>
+        <ul role="list" className="ms-3 min-w-0 list-none space-y-2 sm:ms-6">
+          {item.replies.map((reply) => (
+            <li key={reply.id} className="min-w-0">
+              {renderCommentCard(reply, undefined, { reply: true })}
+            </li>
+          ))}
+        </ul>
       ) : null;
     const moreReplies =
       item.kind === "thread" && item.hasMoreReplies ? (
