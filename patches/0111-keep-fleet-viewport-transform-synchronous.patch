@@ -1,0 +1,38 @@
+From fc0a5aebb7cf3bf4d06c0bb36a475124cb44061e Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 06:27:53 -0500
+Subject: [PATCH] Keep Fleet viewport transforms synchronous
+
+Prevent the global reduced-motion duration from starting a transform transition on the directly manipulated canvas.
+---
+ apps/web/src/workspace/fleet/FleetPage.browser.test.tsx | 2 ++
+ apps/web/src/workspace/fleet/FleetPage.tsx              | 2 +-
+ 2 files changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+index 5c68c6f6..bb7d6eba 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+@@ -138,7 +138,9 @@ it("folds all project cards, resizes to one mobile column and keeps zoom centere
+     const matrix = new DOMMatrix(getComputedStyle(layer).transform);
+     return { scale: matrix.a, x: (canvas.clientWidth / 2 - matrix.e) / matrix.a };
+   };
++  const fitted = new DOMMatrix(layer.style.transform);
+   const before = getCenter();
++  expect(before.x).toBeCloseTo((canvas.clientWidth / 2 - fitted.e) / fitted.a, 2);
+   await screen.getByRole("button", { name: "Zoom in" }).click();
+   await expect.poll(() => getCenter().scale).toBeGreaterThan(before.scale);
+   const after = getCenter();
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index c32fa7c0..d7dc0f71 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -939,7 +939,7 @@ export function FleetPage({
+           {/* Transformed World Layer */}
+           <div
+             data-fleet-viewport=""
+-            className="pointer-events-none absolute top-0 left-0 origin-top-left"
++            className="pointer-events-none absolute top-0 left-0 origin-top-left transition-none"
+             style={{
+               transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
+             }}
