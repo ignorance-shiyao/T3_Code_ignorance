@@ -94,6 +94,7 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
       onKeyDown={handleFindKeyDown}
     >
       <InputGroup
+        data-preview-find-control=""
         variant="popover"
         size="lg"
         role="search"
