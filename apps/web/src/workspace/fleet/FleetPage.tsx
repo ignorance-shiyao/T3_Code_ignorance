@@ -325,6 +325,7 @@ export function FleetPage({
     ? graph.cards.filter((c) => c.parentKey === selectedCard.key)
     : [];
 
+  const closeInspectorButton = useRef<HTMLButtonElement>(null);
   const closeThreadInspector = () => {
     const returnKey = selectedCardKey;
     setSelectedCardKey(null);
@@ -1156,6 +1157,7 @@ export function FleetPage({
                       return;
                     event.preventDefault();
                     setSelectedCardKey(card.key);
+                    requestAnimationFrame(() => closeInspectorButton.current?.focus());
                   }}
                   onPointerDown={(event) => handleNodePointerDown(event, card.key, card.x, card.y)}
                   onClick={() => {
@@ -1339,9 +1341,10 @@ export function FleetPage({
               </span>
               <button
                 type="button"
+                ref={closeInspectorButton}
                 aria-label={gt`Close inspector`}
                 onClick={closeThreadInspector}
-                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
               >
                 <XIcon className="size-4" />
               </button>

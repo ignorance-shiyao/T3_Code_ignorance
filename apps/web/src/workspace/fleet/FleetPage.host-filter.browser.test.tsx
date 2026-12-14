@@ -218,11 +218,12 @@ it("opens a thread card from the keyboard and restores its focus when closing de
     await userEvent.keyboard("{Enter}");
     const close = screen.getByRole("button", { name: "Close inspector" });
     await expect.element(close).toBeVisible();
-    await act(() => (close.element() as HTMLElement).focus());
+    await expect.poll(() => document.activeElement === close.element()).toBe(true);
     await userEvent.keyboard("{Escape}");
     await expect.poll(() => document.activeElement === thread).toBe(true);
     await expect.element(close).not.toBeInTheDocument();
-    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard(" ");
+    await expect.poll(() => document.activeElement === close.element()).toBe(true);
     await userEvent.click(close);
     await expect.poll(() => document.activeElement === thread).toBe(true);
     await expect.element(close).not.toBeInTheDocument();
