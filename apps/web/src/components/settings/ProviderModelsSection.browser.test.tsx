@@ -72,3 +72,19 @@ it("keeps custom model drafts until they save, so a failed save can be retried",
   await act(() => saves[4]!(true));
   await expect.element(displayName).not.toBeInTheDocument();
 });
+
+it("returns focus to the same Edit button when a custom model edit is cancelled", async () => {
+  const saved = { slug: "fixture-model", name: "Fixture model", capabilities: null };
+  const onChange = vi.fn(async () => true);
+  await using screen = await render(
+    section({ models: [{ ...saved, isCustom: true }], customModels: [saved], onChange }),
+  );
+  const edit = screen.getByRole("button", { name: "Edit fixture-model", exact: true });
+  const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
+  await userEvent.click(edit);
+  await userEvent.fill(displayName, "Unsaved model");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(displayName).not.toBeInTheDocument();
+  await expect.element(edit).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
+});

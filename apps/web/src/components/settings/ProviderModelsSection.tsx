@@ -148,6 +148,7 @@ export function ProviderModelsSection({
   const [error, setError] = useState<string | null>(null);
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const editAttemptRef = useRef(0);
+  const editTriggerRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const scrollToSlugRef = useRef<string | null>(null);
   // A row toggled on its own keeps its placement until a bulk toggle or remount regroups the list.
@@ -305,9 +306,10 @@ export function ProviderModelsSection({
     onModelOrderChange(next);
   };
 
-  const handleToggleEdit = useStableCallback((slug: string) => {
+  const handleToggleEdit = useStableCallback((slug: string, trigger: HTMLButtonElement) => {
     if (!canManageCustomModels) return;
     editAttemptRef.current += 1;
+    editTriggerRef.current = trigger;
     setEditingSlug((current) => (current === slug ? null : slug));
   });
   const rowHandlers = {
@@ -467,7 +469,10 @@ export function ProviderModelsSection({
                   }}
                   onCancel={() => {
                     editAttemptRef.current += 1;
+                    const trigger = editTriggerRef.current;
+                    editTriggerRef.current = null;
                     setEditingSlug(null);
+                    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
                   }}
                 />
               ) : null}
@@ -549,7 +554,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
   readonly onToggleFavorite: (slug: string) => void;
   readonly onMove: (slug: string, direction: -1 | 1) => void;
   readonly onSetHidden: (slug: string, hidden: boolean) => void;
-  readonly onToggleEdit: (slug: string) => void;
+  readonly onToggleEdit: (slug: string, trigger: HTMLButtonElement) => void;
   readonly onRemove: (slug: string) => void;
 }) {
   const gt = useGT();
@@ -671,7 +676,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
                   variant="ghost-muted"
                   disabled={!canManageCustomModels}
                   aria-label={gt`Edit ${{ name: model.slug }}`}
-                  onClick={() => onToggleEdit(model.slug)}
+                  onClick={(event) => onToggleEdit(model.slug, event.currentTarget)}
                 />
               }
               label={
