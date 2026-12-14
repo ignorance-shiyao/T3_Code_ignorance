@@ -145,6 +145,7 @@ export function FleetPage({
   const gt = useGT();
   const locale = useLocale();
   const projectScopeId = useId();
+  const zoomStatusId = useId();
   const navigate = useNavigate();
   const registry = useContext(RegistryContext);
   const webglGlassActive = useWebGL2GlassActive();
@@ -721,6 +722,9 @@ export function FleetPage({
           </div>
 
           {/* Zoom & Layout Controls */}
+          <span id={zoomStatusId} role="status" aria-atomic="true" className="sr-only">
+            {Math.round(viewport.scale * 100)}%
+          </span>
           <div className="inline-flex items-center rounded-lg border border-border/70 bg-background/80 p-0.5">
             <button
               type="button"
@@ -733,6 +737,7 @@ export function FleetPage({
             <button
               type="button"
               aria-label={gt`Reset zoom`}
+              aria-describedby={zoomStatusId}
               onClick={() => setViewport({ x: 24, y: 24, scale: 1 })}
               className="px-1.5 text-2xs font-medium text-muted-foreground tabular-nums hover:text-foreground"
             >

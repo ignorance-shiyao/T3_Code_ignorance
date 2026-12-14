@@ -146,3 +146,22 @@ it("uses a Glass surface and visible keyboard outline on the native host filter"
     });
   }
 });
+
+it("provides the current topology scale to the reset button while retaining zoom focus", async () => {
+  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await using screen = await render(<FleetPage />);
+    const plus = screen.getByRole("button", { name: "Zoom in", exact: true });
+    const reset = screen.getByRole("button", { name: "Reset zoom", exact: true });
+    await expect.element(reset).toHaveAccessibleDescription("100%");
+    await userEvent.click(plus);
+    await expect.element(reset).toHaveAccessibleDescription("112%");
+    await expect.element(plus).toHaveFocus();
+    await userEvent.keyboard("-");
+    await expect.element(reset).toHaveAccessibleDescription("100%");
+  } finally {
+    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+  }
+});
