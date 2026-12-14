@@ -486,7 +486,8 @@ html[data-ui-style="liquid-glass"]
   outline-offset: -2px;
 }
 
-html[data-ui-style="liquid-glass"] :is([data-agent-mcp-filter], [data-keybindings-search]) {
+html[data-ui-style="liquid-glass"]
+  :is([data-agent-mcp-filter], [data-keybindings-search], [data-license-search]) {
   background-color: var(--lg-surface-standard);
   border-radius: var(--lg-radius-control);
 }
@@ -496,7 +497,10 @@ html[data-ui-style="liquid-glass"] [data-agent-mcp-filter]:not(:focus-visible, :
   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
 }
 html[data-ui-style="liquid-glass"]
-  [data-keybindings-search]:not(:focus-within, :has(:disabled, [aria-invalid="true"])) {
+  :is([data-keybindings-search], [data-license-search]):not(
+    :focus-within,
+    :has(:disabled, [aria-invalid="true"])
+  ) {
   border-color: var(--lg-border-outer);
   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
 }

@@ -200,7 +200,7 @@ function LicenseHeaderAction({
       <div className="hidden sm:block">
         <LicenseCount filteredCount={filteredCount} totalCount={totalCount} />
       </div>
-      <InputGroup className="w-36 sm:w-44">
+      <InputGroup className="w-36 sm:w-44" data-license-search="">
         <InputGroupAddon>
           <SearchIcon aria-hidden className="size-3" />
         </InputGroupAddon>
@@ -212,7 +212,7 @@ function LicenseHeaderAction({
           }}
           onChange={(event) => onQueryChange(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
+            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
             event.preventDefault();
             event.stopPropagation();
             // Unmounting the focused input lets the dialog move focus to a control whose
