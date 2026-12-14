@@ -6,6 +6,7 @@ import {
   ExternalLink,
   MousePointerClick,
   PanelTop,
+  UserRound,
 } from "lucide-react";
 import {
   type FormEvent,
@@ -16,6 +17,7 @@ import {
 } from "react";
 import { T, useGT } from "gt-react";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Tooltip, TooltipTrigger } from "~/components/ui/tooltip";
@@ -49,7 +51,7 @@ interface Props {
   pickDisabled?: boolean | undefined;
   pickDisabledReason?: string | undefined;
   trailingActions?: ReactNode;
-  leadingActions?: ReactNode;
+  profileName?: string | undefined;
 }
 
 const NOOP = () => {};
@@ -79,7 +81,7 @@ export function PreviewChromeRow({
   pickDisabled,
   pickDisabledReason,
   trailingActions,
-  leadingActions,
+  profileName,
 }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState(url);
@@ -94,10 +96,10 @@ export function PreviewChromeRow({
   };
 
   return (
-    <div className="relative">
+    <div className="@container/preview-chrome relative">
       <form
         onSubmit={submit}
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
+        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 @max-[26rem]/preview-chrome:gap-0.5 @max-[26rem]/preview-chrome:px-1.5 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
       >
         <div className="flex items-center gap-0.5" role="group" aria-label={gt`Navigation`}>
@@ -156,7 +158,20 @@ export function PreviewChromeRow({
           </SharedTooltipTrigger>
         </div>
 
-        {leadingActions}
+        {profileName ? (
+          <SharedTooltipTrigger
+            render={<span data-preview-profile className="inline-flex max-w-28 shrink-0" />}
+            label={profileName}
+          >
+            <Badge variant="outline" className="max-w-full @max-[26rem]/preview-chrome:hidden">
+              <span className="truncate">{profileName}</span>
+            </Badge>
+            <span className="hidden size-5 items-center justify-center rounded-md text-muted-foreground @max-[26rem]/preview-chrome:inline-flex">
+              <UserRound aria-hidden className="size-3" />
+              <span className="sr-only">{profileName}</span>
+            </span>
+          </SharedTooltipTrigger>
+        ) : null}
 
         <InputGroup variant="ghost" className="group/address h-7 flex-1">
           <Tooltip>

@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
+import { Button } from "../ui/button";
 import { PreviewChromeRow } from "./PreviewChromeRow";
 
 it("reaches Open in system browser directly from the address bar using Tab", async () => {
@@ -47,4 +48,62 @@ it("reaches Open in system browser directly from the address bar using Tab", asy
   await expect.element(field).toHaveValue("https://example.invalid/");
   await expect.element(field).not.toHaveFocus();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it("preserves the address field and menu in a 360px preview with a long profile name", async () => {
+  const submit = vi.fn();
+  const noop = () => {};
+  const profileName = "Synthetic Workspace Profile";
+  function Fixture({ width }: { width: number }) {
+    const input = useRef<HTMLInputElement>(null);
+    return (
+      <section data-preview-panel-mode="inline" style={{ width }}>
+        <PreviewChromeRow
+          url="https://example.invalid/"
+          loading={false}
+          canGoBack
+          canGoForward
+          refreshDisabled={false}
+          urlInputRef={input}
+          onBack={noop}
+          onForward={noop}
+          onRefresh={noop}
+          onStopLoading={noop}
+          onSubmit={submit}
+          onOpenInBrowser={noop}
+          onCapture={noop}
+          onPickElement={noop}
+          onPictureInPicture={noop}
+          profileName={profileName}
+          trailingActions={
+            <>
+              <Button variant="ghost" size="icon-xs" type="button" aria-label="Pop preview" />
+              <Button variant="ghost" size="icon-xs" type="button" aria-label="Preview menu" />
+            </>
+          }
+        />
+      </section>
+    );
+  }
+
+  await using screen = await render(<Fixture width={360} />, { router: false });
+  const field = screen.getByRole("textbox", { name: "Search or enter URL" });
+  const menu = screen.getByRole("button", { name: "Preview menu" });
+  const form = field.element().closest("form")!;
+  const badge = form.querySelector("[data-preview-profile]")!;
+  await expect
+    .poll(() => Math.round(field.element().getBoundingClientRect().width))
+    .toBeGreaterThanOrEqual(72);
+  expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth + 1);
+  expect(menu.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    form.getBoundingClientRect().right,
+  );
+  expect(badge.getBoundingClientRect().width).toBeLessThan(30);
+
+  await field.fill("https://example.invalid/demo");
+  await userEvent.keyboard("{Enter}");
+  expect(submit).toHaveBeenCalledExactlyOnceWith("https://example.invalid/demo");
+  await screen.rerender(<Fixture width={700} />);
+  await expect.poll(() => badge.getBoundingClientRect().width).toBeGreaterThan(80);
+  expect(getComputedStyle(badge.querySelector("[data-slot=badge]")!).display).not.toBe("none");
 });
