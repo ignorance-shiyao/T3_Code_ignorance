@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
+import { useRenderedAppearance } from "../../hooks/useTheme";
 import { GlassLayer, type GlassMaterial, type GlassOptics } from "./vendor/glass-layer";
 import { GlassLens } from "./vendor/glass-lens";
 import { useReducedMotion, useReducedTransparency, useUiStyle } from "../uiStyleStore";
@@ -198,12 +199,31 @@ export function T3GlassButton({
 }
 
 const TOOLBAR_OPTICS: GlassOptics = {
-  light: 0.28,
-  borderAlpha: 0.34,
-  cursorLight: true,
-  dark: { tint: 0.48 },
+  bendMode: "bezel",
+  bendDepth: 0.36,
+  refraction: 1.6,
+  dispersion: 0.28,
+  rimShine: 0.72,
+  light: 0.38,
+  borderColor: "#ffffff",
+  borderAlpha: 0.42,
+  cursorLight: false,
+  dark: { tint: 0.84, borderAlpha: 0.24 },
 };
 
 export function T3GlassToolbarLayer() {
-  return <T3GlassPanelLayer tint={0.46} blur={3} optics={TOOLBAR_OPTICS} />;
+  const appearance = useRenderedAppearance();
+  // A cached backdrop may still carry the prior scheme during a transition.
+  // Resolve the tint from app appearance, and refresh only this optical layer.
+  return (
+    <T3GlassPanelLayer
+      key={appearance}
+      tint={0.47}
+      blur={3}
+      optics={{
+        ...TOOLBAR_OPTICS,
+        tintColor: appearance === "dark" ? "#202a3a" : "#f5f9ff",
+      }}
+    />
+  );
 }

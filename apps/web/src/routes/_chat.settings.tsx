@@ -168,7 +168,7 @@ function SettingsContentLayout() {
           <header
             data-workspace-toolbar=""
             data-glass-host={glass ? "" : undefined}
-            className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2"
+            className="relative flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2"
           >
             {glass ? <T3GlassToolbarLayer /> : null}
             <SettingsBreadcrumb pathname={pathname} />

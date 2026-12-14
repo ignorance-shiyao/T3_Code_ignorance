@@ -176,6 +176,7 @@ export function PullRequestsColumn({
   return (
     <div
       {...contentArea}
+      data-glass-workspace=""
       inert={maximizedAway}
       className={cn(
         "@container/pr-list flex min-h-0 min-w-0 flex-col overflow-x-hidden bg-background",

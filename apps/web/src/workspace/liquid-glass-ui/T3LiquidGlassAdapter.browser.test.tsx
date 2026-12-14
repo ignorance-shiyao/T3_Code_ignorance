@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
+import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
 import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
 import { T3GlassButton } from "./T3LiquidGlassAdapter";
 
@@ -88,4 +90,35 @@ it("keeps glass actions available without WebGL motion when either motion prefer
   expect(button.element().querySelector("canvas")).toBeNull();
   await button.click();
   expect(action).toHaveBeenCalledTimes(2);
+});
+
+it("switches the rendered toolbar tone without replacing its interactive controls", async () => {
+  const initial = readUiStylePreferences();
+  const appearance = getThemeSnapshot().appearanceMode;
+  using _restore = {
+    [Symbol.dispose]() {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(initial);
+    },
+  };
+  setAppearanceMode("light");
+  updateUiStylePreferences({
+    uiStyle: "liquid-glass",
+    reducedTransparency: false,
+    reducedMotion: false,
+  });
+  await using screen = await render(
+    <WorkspacePageHeader className="h-12 w-80 rounded-xl">
+      <button type="button">Refresh list</button>
+    </WorkspacePageHeader>,
+  );
+  const header = screen.getByRole("banner");
+  const button = screen.getByRole("button", { name: "Refresh list" });
+  await expect.element(header).toHaveAttribute("data-glass-ready", "");
+  await expect.element(header).toHaveAttribute("data-glass-tone", "light");
+  await button.click();
+  await act(() => setAppearanceMode("dark"));
+  await expect.element(header).toHaveAttribute("data-glass-ready", "");
+  await expect.element(header).toHaveAttribute("data-glass-tone", "dark");
+  await expect.element(button).toHaveFocus();
 });

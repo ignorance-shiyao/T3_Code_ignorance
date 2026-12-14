@@ -1125,7 +1125,10 @@ export function WorkflowInbox({
           hidden={listHidden}
           className="flex min-h-0 w-full flex-col border-r md:w-[42%] md:max-w-[620px] md:min-w-[340px]"
         >
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
+          <div
+            data-workspace-filters=""
+            className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5"
+          >
             <div className="relative min-w-36 flex-1">
               <Input
                 ref={filterInput}

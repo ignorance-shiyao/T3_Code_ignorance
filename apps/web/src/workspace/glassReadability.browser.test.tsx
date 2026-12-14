@@ -16,7 +16,8 @@ it("protects popup text as the backdrop scrolls and restores glass over empty sp
   };
   updateUiStylePreferences({
     uiStyle: "liquid-glass",
-    reducedMotion: true,
+    // The quiet-backdrop observer is intentionally disabled in static motion mode.
+    reducedMotion: false,
     reducedTransparency: false,
   });
   await using screen = await render(

@@ -9,6 +9,9 @@ import {
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
 
 import { act, render } from "../../../test/render";
 
@@ -207,4 +210,43 @@ describe("IssuesPage selection", () => {
     await expect.element(row).toHaveAttribute("aria-current", "true");
     expect(panelOpen()).toBe(true);
   });
+});
+
+it("keeps issue search focused across the layered and opaque glass modes", async () => {
+  const prefs = readUiStylePreferences();
+  using _restore = { [Symbol.dispose]: () => updateUiStylePreferences(prefs) };
+  using setupState = setup();
+  state.search = { who: "all", status: "open" };
+  setupState.registry.set(answers, [
+    [environmentId, issuePage("7", "Check thermal dashboard filters", "next")],
+  ]);
+  updateUiStylePreferences({
+    uiStyle: "liquid-glass",
+    reducedMotion: true,
+    reducedTransparency: false,
+  });
+  await using screen = await render(
+    <RegistryContext value={setupState.registry}>
+      <div data-slot="sidebar-wrapper" className="fixed inset-0 flex">
+        <IssuesPage />
+      </div>
+    </RegistryContext>,
+  );
+  const header = screen.container.querySelector<HTMLElement>("[data-workspace-toolbar]")!;
+  const search = screen.getByRole("searchbox");
+  await expect.element(search).toBeVisible();
+  await userEvent.click(search);
+  await userEvent.keyboard("thermal");
+  await expect.element(search).toHaveValue("thermal");
+  expect(getComputedStyle(header.parentElement!).backgroundImage).not.toBe("none");
+  expect(header.querySelector("canvas")).toBeNull();
+  await act(() => updateUiStylePreferences({ reducedTransparency: true }));
+  expect(getComputedStyle(header.parentElement!).backgroundImage).toBe("none");
+  await vi.waitFor(() => expect(getComputedStyle(header).backdropFilter).toBe("none"));
+  expect(header.querySelector("canvas")).toBeNull();
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("thermal");
+  await act(() => updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false }));
+  expect(getComputedStyle(header.parentElement!).backgroundImage).toBe("none");
+  await expect.element(search).toHaveFocus();
 });
