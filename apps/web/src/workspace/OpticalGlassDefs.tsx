@@ -9,7 +9,7 @@ import {
   resolveOpticalGlassEngineMode,
   type OpticalGlassPresetId,
 } from "./opticalGlassEngine";
-import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
+import { useReducedMotion, useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 const PRESET_ORDER: ReadonlyArray<OpticalGlassPresetId> = ["composer", "rail", "popover", "pill"];
 
@@ -79,7 +79,8 @@ function applyDynamicOpticalToElement(el: HTMLElement): void {
 export function OpticalGlassDefs() {
   const { uiStyle } = useUiStyle();
   const reducedTransparency = useReducedTransparency();
-  const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency);
+  const reducedMotion = useReducedMotion();
+  const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency || reducedMotion);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks real DOM sizes of floating optical overlays & releases dynamic SVG <filter> nodes on mode exit
   useEffect(() => {

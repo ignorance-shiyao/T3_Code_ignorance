@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useGT } from "gt-react";
 import { T3GlassLayer, useWebGL2GlassActive } from "./liquid-glass-ui/T3LiquidGlassAdapter";
 import { resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
-import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
+import { useReducedMotion, useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 const RULER_TOP = ["00 · 10 · 20", "30 · 40 · 50", "60 · 70 · 80", "90 · 100"];
 const RULER_BOTTOM = ["1.50", "2.00", "2.50", "3.00", "3.50"];
@@ -15,6 +15,7 @@ export function OpticalRefractionBench() {
   const gt = useGT();
   const { uiStyle } = useUiStyle();
   const reducedTransparency = useReducedTransparency();
+  const reducedMotion = useReducedMotion();
   const webglGlassActive = useWebGL2GlassActive();
   const [offsetX, setOffsetX] = useState(0);
 
@@ -22,12 +23,14 @@ export function OpticalRefractionBench() {
     return null;
   }
 
-  const fallbackMode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency);
+  const fallbackMode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency || reducedMotion);
   const activeEngine = reducedTransparency
     ? "disabled"
     : webglGlassActive
       ? "webgl2"
-      : fallbackMode;
+      : reducedMotion
+        ? "css-fallback"
+        : fallbackMode;
 
   return (
     <div
@@ -39,9 +42,11 @@ export function OpticalRefractionBench() {
           <div className="text-xs font-medium text-foreground">
             {gt`Optical refraction preview`}
           </div>
-          <p className="text-2xs text-muted-foreground">
-            {gt`Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).`}
-          </p>
+          {webglGlassActive ? (
+            <p className="text-2xs text-muted-foreground">
+              {gt`Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).`}
+            </p>
+          ) : null}
         </div>
         <span
           data-optical-engine-badge={activeEngine}
@@ -106,10 +111,12 @@ export function OpticalRefractionBench() {
           >
             <T3GlassLayer material="clear" swell pull />
             <span className="relative z-10 text-xs font-semibold text-foreground">
-              {gt`Liquid Glass (WebGL2)`}
+              {webglGlassActive ? gt`Liquid Glass (WebGL2)` : gt`CSS Material Fallback`}
             </span>
             <span className="relative z-10 mt-0.5 text-3xs text-foreground/75">
-              {gt`Refraction + spring swell + pull`}
+              {webglGlassActive
+                ? gt`Refraction + spring swell + pull`
+                : gt`Uniform blur, no edge bending`}
             </span>
           </div>
 

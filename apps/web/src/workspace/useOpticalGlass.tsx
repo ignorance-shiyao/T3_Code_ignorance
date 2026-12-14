@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
 import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
-import { useReducedTransparency, useUiStyle } from "./uiStyleStore";
+import { useReducedMotion, useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 export interface UseOpticalGlassOptions {
   /** Displacement intensity scale passed to SVG <feDisplacementMap>. Default 18. */
@@ -27,7 +27,8 @@ export function useOpticalGlass<T extends HTMLElement = HTMLElement>(
   const ref = useRef<T | null>(null);
   const { uiStyle } = useUiStyle();
   const reducedTransparency = useReducedTransparency();
-  const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency);
+  const reducedMotion = useReducedMotion();
+  const mode = resolveOpticalGlassEngineMode(uiStyle, reducedTransparency || reducedMotion);
   const strength = options.strength ?? 18;
   const blurPx = options.blurPx ?? 2.5;
   const saturation = options.saturation ?? 1.5;

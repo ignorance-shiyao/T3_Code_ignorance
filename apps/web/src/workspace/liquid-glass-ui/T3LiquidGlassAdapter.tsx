@@ -1,13 +1,14 @@
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import { GlassLayer, type GlassMaterial, type GlassOptics } from "./vendor/glass-layer";
 import { GlassLens } from "./vendor/glass-lens";
-import { useReducedTransparency, useUiStyle } from "../uiStyleStore";
+import { useReducedMotion, useReducedTransparency, useUiStyle } from "../uiStyleStore";
 import { detectWebGL2Support } from "./webGL2Support";
 
 export function useWebGL2GlassActive(): boolean {
   const { uiStyle } = useUiStyle();
   const reducedTransparency = useReducedTransparency();
-  if (uiStyle !== "liquid-glass" || reducedTransparency) {
+  const reducedMotion = useReducedMotion();
+  if (uiStyle !== "liquid-glass" || reducedTransparency || reducedMotion) {
     return false;
   }
   return detectWebGL2Support();
@@ -65,9 +66,8 @@ export function T3GlassPanelLayer({
   readonly live?: boolean;
   readonly optics?: GlassOptics;
 }) {
-  const { uiStyle } = useUiStyle();
-  const reducedTransparency = useReducedTransparency();
-  if (uiStyle !== "liquid-glass" || reducedTransparency || !detectWebGL2Support()) {
+  const webglActive = useWebGL2GlassActive();
+  if (!webglActive) {
     return null;
   }
   const mergedOptics: GlassOptics = {
@@ -100,7 +100,7 @@ export function T3GlassPanelLayer({
 
 /**
  * T3 Code adapter over OneMoreThink's WebGL2 <GlassLayer> for interactive pill controls.
- * Renders nothing in T3 Flat or Reduced Transparency mode (zero WebGL2 context init).
+ * Renders nothing in T3 Flat, Reduced Transparency, or Reduced Motion mode.
  */
 export function T3GlassLayer({
   material = "clear",
@@ -108,19 +108,9 @@ export function T3GlassLayer({
   pull = false,
   ...rest
 }: T3GlassLayerProps) {
-  const { uiStyle, reducedMotion } = useUiStyle();
-  const reducedTransparency = useReducedTransparency();
-  if (uiStyle !== "liquid-glass" || reducedTransparency || !detectWebGL2Support()) {
-    return null;
-  }
-  return (
-    <GlassLayer
-      material={material}
-      swell={reducedMotion ? false : swell}
-      pull={reducedMotion ? false : pull}
-      {...rest}
-    />
-  );
+  const webglActive = useWebGL2GlassActive();
+  if (!webglActive) return null;
+  return <GlassLayer material={material} swell={swell} pull={pull} {...rest} />;
 }
 
 /**
@@ -128,17 +118,8 @@ export function T3GlassLayer({
  * Renders nothing in T3 Flat, Reduced Transparency, or Reduced Motion mode.
  */
 export function T3GlassLens({ value }: { readonly value: string }) {
-  const { uiStyle, reducedMotion } = useUiStyle();
-  const reducedTransparency = useReducedTransparency();
-  if (
-    uiStyle !== "liquid-glass" ||
-    reducedTransparency ||
-    reducedMotion ||
-    !detectWebGL2Support()
-  ) {
-    return null;
-  }
-  return <GlassLens value={value} />;
+  const webglActive = useWebGL2GlassActive();
+  return webglActive ? <GlassLens value={value} /> : null;
 }
 
 /**

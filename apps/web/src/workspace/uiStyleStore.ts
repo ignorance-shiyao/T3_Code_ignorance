@@ -15,6 +15,7 @@ export interface UiStylePreferences {
 const STORAGE_KEY = "t3code:ui-style:v1";
 const CHANGE_EVENT = "t3-ui-style-change";
 const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce)";
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 function getSystemTransparencyQuery(): MediaQueryList | undefined {
   return typeof window === "undefined" ? undefined : window.matchMedia?.(REDUCED_TRANSPARENCY);
@@ -22,6 +23,14 @@ function getSystemTransparencyQuery(): MediaQueryList | undefined {
 
 function shouldReduceTransparency(prefs: UiStylePreferences): boolean {
   return prefs.reducedTransparency || getSystemTransparencyQuery()?.matches === true;
+}
+
+function getSystemMotionQuery(): MediaQueryList | undefined {
+  return typeof window === "undefined" ? undefined : window.matchMedia?.(REDUCED_MOTION);
+}
+
+function shouldReduceMotion(prefs: UiStylePreferences): boolean {
+  return prefs.reducedMotion || getSystemMotionQuery()?.matches === true;
 }
 
 const DEFAULT_PREFS: UiStylePreferences = {
@@ -56,13 +65,14 @@ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   const reducedTransparency = shouldReduceTransparency(prefs);
+  const reducedMotion = shouldReduceMotion(prefs);
   root.dataset.uiStyle = prefs.uiStyle;
   if (reducedTransparency) {
     root.dataset.reducedTransparency = "true";
   } else {
     delete root.dataset.reducedTransparency;
   }
-  if (prefs.reducedMotion) {
+  if (reducedMotion) {
     root.dataset.reducedMotion = "true";
   } else {
     delete root.dataset.reducedMotion;
@@ -72,7 +82,7 @@ export function applyUiStyleToDocument(prefs: UiStylePreferences): void {
   } else {
     delete root.dataset.chatBubbleTheme;
   }
-  if (prefs.uiStyle === "liquid-glass" && !reducedTransparency) {
+  if (prefs.uiStyle === "liquid-glass" && !reducedTransparency && !reducedMotion) {
     if (detectWebGL2Support()) {
       root.dataset.opticalGlass = "webgl2";
     } else {
@@ -140,20 +150,23 @@ function subscribe(notify: () => void): () => void {
   };
 }
 
-// All optical surfaces share one native listener. System changes affect the active
+// Optical surfaces share listeners for the two system media preferences. Changes affect the active
 // renderer without writing the application's own switch back to localStorage.
 const opticalSubscribers = new Set<() => void>();
 let observedSystemTransparency: MediaQueryList | undefined;
+let observedSystemMotion: MediaQueryList | undefined;
 
-function onSystemTransparencyChange(): void {
+function onSystemOpticalPreferenceChange(): void {
   applyUiStyleToDocument(getSnapshot());
   for (const notify of opticalSubscribers) notify();
 }
 
-function subscribeToTransparency(notify: () => void): () => void {
+function subscribeToOpticalPreference(notify: () => void): () => void {
   if (opticalSubscribers.size === 0) {
     observedSystemTransparency = getSystemTransparencyQuery();
-    observedSystemTransparency?.addEventListener("change", onSystemTransparencyChange);
+    observedSystemTransparency?.addEventListener("change", onSystemOpticalPreferenceChange);
+    observedSystemMotion = getSystemMotionQuery();
+    observedSystemMotion?.addEventListener("change", onSystemOpticalPreferenceChange);
   }
   opticalSubscribers.add(notify);
   const unsubscribe = subscribe(notify);
@@ -161,16 +174,26 @@ function subscribeToTransparency(notify: () => void): () => void {
     unsubscribe();
     opticalSubscribers.delete(notify);
     if (opticalSubscribers.size === 0) {
-      observedSystemTransparency?.removeEventListener("change", onSystemTransparencyChange);
+      observedSystemTransparency?.removeEventListener("change", onSystemOpticalPreferenceChange);
       observedSystemTransparency = undefined;
+      observedSystemMotion?.removeEventListener("change", onSystemOpticalPreferenceChange);
+      observedSystemMotion = undefined;
     }
   };
 }
 
 export function useReducedTransparency(): boolean {
   return useSyncExternalStore(
-    subscribeToTransparency,
+    subscribeToOpticalPreference,
     () => shouldReduceTransparency(getSnapshot()),
+    () => false,
+  );
+}
+
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(
+    subscribeToOpticalPreference,
+    () => shouldReduceMotion(getSnapshot()),
     () => false,
   );
 }
