@@ -32,6 +32,15 @@ export function OpticalRefractionBench() {
         ? "css-fallback"
         : fallbackMode;
 
+  const engineLabel =
+    activeEngine === "webgl2"
+      ? gt`WebGL2 Optical Engine Active`
+      : activeEngine === "svg-optical"
+        ? gt`SVG Optical Refraction Active`
+        : activeEngine === "css-fallback"
+          ? gt`CSS Material Fallback`
+          : gt`Paused (Reduced Transparency)`;
+
   return (
     <div
       data-optical-bench="true"
@@ -52,13 +61,7 @@ export function OpticalRefractionBench() {
           data-optical-engine-badge={activeEngine}
           className="inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-2 py-0.5 text-3xs font-medium text-foreground"
         >
-          {activeEngine === "webgl2"
-            ? gt`WebGL2 Optical Engine Active`
-            : activeEngine === "svg-optical"
-              ? gt`SVG Optical Refraction Active`
-              : activeEngine === "css-fallback"
-                ? gt`CSS Material Fallback`
-                : gt`Paused (Reduced Transparency)`}
+          {engineLabel}
         </span>
       </div>
 
@@ -111,13 +114,15 @@ export function OpticalRefractionBench() {
           >
             <T3GlassLayer material="clear" swell pull />
             <span className="relative z-10 text-xs font-semibold text-foreground">
-              {webglGlassActive ? gt`Liquid Glass (WebGL2)` : gt`CSS Material Fallback`}
+              {webglGlassActive ? gt`Liquid Glass (WebGL2)` : engineLabel}
             </span>
-            <span className="relative z-10 mt-0.5 text-3xs text-foreground/75">
-              {webglGlassActive
-                ? gt`Refraction + spring swell + pull`
-                : gt`Uniform blur, no edge bending`}
-            </span>
+            {activeEngine === "webgl2" || activeEngine === "css-fallback" ? (
+              <span className="relative z-10 mt-0.5 text-3xs text-foreground/75">
+                {webglGlassActive
+                  ? gt`Refraction + spring swell + pull`
+                  : gt`Uniform blur, no edge bending`}
+              </span>
+            ) : null}
           </div>
 
           <div
