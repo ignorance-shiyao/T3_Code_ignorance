@@ -1,0 +1,80 @@
+From 62de600f49ebe0a8646f15af68ac93da3be55f44 Mon Sep 17 00:00:00 2001
+From: Frontend verification <frontend-validation@localhost>
+Date: Sun, 13 Dec 2026 21:15:45 -0500
+Subject: [PATCH] fix(web): expose the PDF zoom mode and percentage
+
+Keep the current fit-width state and manual zoom text synchronized with the accessible control. Preserve keyboard focus, scroll behavior, and existing rendering.
+---
+ .../files/PdfViewer.browser.test.tsx          | 27 +++++++++++++++++++
+ apps/web/src/components/files/PdfViewer.tsx   |  5 +++-
+ 2 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/files/PdfViewer.browser.test.tsx b/apps/web/src/components/files/PdfViewer.browser.test.tsx
+index d58868ba..f159060f 100644
+--- a/apps/web/src/components/files/PdfViewer.browser.test.tsx
++++ b/apps/web/src/components/files/PdfViewer.browser.test.tsx
+@@ -77,6 +77,33 @@ function testPdf(
+   return new Blob([source], { type: "application/pdf" });
+ }
+ 
++it("exposes fit mode and the current manual zoom to assistive technology", async () => {
++  const url = URL.createObjectURL(testPdf());
++  try {
++    const container = document.createElement("div");
++    container.style.cssText = "display:flex;width:500px;height:600px";
++    await using screen = await render(<PdfViewer src={url} title="Planning PDF" />, {
++      container,
++    });
++    await expect.element(screen.getByText("1 / 2 pages"), { timeout: 10_000 }).toBeVisible();
++    const fit = screen.getByRole("button", { name: "Fit width", exact: true });
++    await expect.element(fit).toHaveAttribute("aria-pressed", "true");
++    await screen.getByRole("button", { name: "Zoom in", exact: true }).click();
++    await expect.element(fit).toHaveAttribute("aria-pressed", "false");
++    const percentage = fit.element().textContent?.trim() ?? "";
++    expect(percentage).toMatch(/^[0-9]+%$/);
++    await expect.element(fit).toHaveAccessibleDescription(percentage);
++    await userEvent.tab({ shift: true });
++    await expect.element(fit).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(fit).toHaveAttribute("aria-pressed", "true");
++    await expect.element(fit).toHaveFocus();
++    await expect.element(fit).not.toHaveAccessibleDescription();
++  } finally {
++    URL.revokeObjectURL(url);
++  }
++});
++
+ it("fits the width, then finds split and rotated text and jumps to its page", async () => {
+   const url = URL.createObjectURL(testPdf());
+   try {
+diff --git a/apps/web/src/components/files/PdfViewer.tsx b/apps/web/src/components/files/PdfViewer.tsx
+index f41f98f2..0c0b5158 100644
+--- a/apps/web/src/components/files/PdfViewer.tsx
++++ b/apps/web/src/components/files/PdfViewer.tsx
+@@ -476,6 +476,7 @@ export default function PdfViewer(props: {
+     };
+     setZoom(value);
+   };
++  const manualZoomLabel = zoom === null ? undefined : `${Math.round(scale * 100)}%`;
+   const stepZoom = (direction: -1 | 1) => {
+     const next = stepPdfZoom(scale, direction);
+     const atLimit = direction < 0 ? next <= PDF_MIN_ZOOM : next >= PDF_MAX_ZOOM;
+@@ -629,12 +630,14 @@ export default function PdfViewer(props: {
+             variant="ghost"
+             className="shrink-0"
+             aria-label={gt`Fit width`}
++            aria-pressed={zoom === null}
++            aria-description={manualZoomLabel}
+             onClick={() => {
+               changeZoom(null);
+               scroll.current?.scrollTo({ left: 0 });
+             }}
+           >
+-            {zoom === null ? gt`Fit width` : `${Math.round(scale * 100)}%`}
++            {manualZoomLabel ?? gt`Fit width`}
+           </Button>
+           <FileSurfaceAction
+             label={gt`Zoom in`}
+-- 
+2.56.1
+
