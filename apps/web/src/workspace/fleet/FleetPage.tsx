@@ -2,7 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, HostResourcesSnapshot, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
@@ -29,7 +29,7 @@ import {
   ServerIcon,
   XIcon,
 } from "lucide-react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger } from "../../components/ui/select";
@@ -143,6 +143,8 @@ export function FleetPage({
   readonly onOpenBoardTask?: (taskId: string) => void;
 } = {}) {
   const gt = useGT();
+  const locale = useLocale();
+  const projectScopeId = useId();
   const navigate = useNavigate();
   const registry = useContext(RegistryContext);
   const webglGlassActive = useWebGL2GlassActive();
@@ -301,6 +303,11 @@ export function FleetPage({
   const focusedProjectIds = new Set(focusedProjects.map((project) => project.projectId));
   const projectsLabel = gt`Projects`;
   const allProjectsLabel = gt`All`;
+  const projectScope = focusedProjects.length
+    ? new Intl.ListFormat(locale, { style: "long", type: "conjunction" }).format(
+        focusedProjects.map((project) => project.projectName),
+      )
+    : allProjectsLabel;
   const projectOptionValue = (id: string) => `project:${id}`;
   const projectFilterItems = [
     { value: "", label: allProjectsLabel },
@@ -765,6 +772,9 @@ export function FleetPage({
               </Button>
             </div>
           ) : null}
+          <span id={projectScopeId} className="sr-only">
+            {projectScope}
+          </span>
           <Select<string, true>
             items={projectFilterItems}
             multiple
@@ -787,6 +797,7 @@ export function FleetPage({
           >
             <SelectTrigger
               aria-label={projectsLabel}
+              aria-describedby={projectScopeId}
               data-fleet-project-picker=""
               className="w-full min-w-0 sm:w-56"
               size="sm"

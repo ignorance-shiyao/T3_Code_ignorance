@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
@@ -187,3 +187,29 @@ it.each(["flat", "liquid-glass"] as const)(
     expect(document.querySelectorAll("[data-fleet-thread]")).toHaveLength(10);
   },
 );
+
+it("keeps the name and selected projects available when the project menu closes", async () => {
+  using _restore = prepareFleet("flat");
+  await page.viewport(390, 844);
+  await using screen = await render(
+    <div className="flex h-dvh flex-col">
+      <FleetPage />
+    </div>,
+  );
+  const picker = screen.getByRole("combobox", { name: "Projects", exact: true });
+  const description = () => {
+    const id = picker.element().getAttribute("aria-describedby");
+    return id && document.getElementById(id)?.textContent;
+  };
+  expect(description()).toBe("All");
+  await picker.click();
+  await page.getByRole("option", { name: /Project 01/ }).click();
+  await page.getByRole("option", { name: /Project 02/ }).click();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(picker).toHaveAttribute("aria-expanded", "false");
+  expect(description()).toBe("Project 01 and Project 02");
+  await picker.click();
+  await page.getByRole("option", { name: /^All/ }).click();
+  await userEvent.keyboard("{Escape}");
+  expect(description()).toBe("All");
+});
