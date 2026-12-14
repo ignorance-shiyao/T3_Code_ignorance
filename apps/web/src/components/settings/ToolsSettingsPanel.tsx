@@ -872,7 +872,12 @@ function AgentMcpServerRows({
           if (value !== null) setAgentFilter(value);
         }}
       >
-        <SelectTrigger aria-label={gt`Show servers from`} className="min-w-40" size="sm">
+        <SelectTrigger
+          aria-label={gt`Show servers from`}
+          className="min-w-0 max-w-full sm:min-w-40"
+          data-agent-mcp-filter=""
+          size="sm"
+        >
           <SelectValue>
             {shown === "all" ? (
               <T>All agents</T>
