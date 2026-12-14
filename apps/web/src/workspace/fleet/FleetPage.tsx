@@ -330,8 +330,36 @@ export function FleetPage({
     : [];
 
   const closeInspectorButton = useRef<HTMLButtonElement>(null);
-  const focusThreadInspector = () => {
-    requestAnimationFrame(() => closeInspectorButton.current?.focus());
+  const openInspectorFrame = useRef<number | null>(null);
+  const showThreadInspector = (key: string, focusByKeyboard: boolean) => {
+    setSelectedCardKey(key);
+    if (openInspectorFrame.current !== null) cancelAnimationFrame(openInspectorFrame.current);
+    openInspectorFrame.current = requestAnimationFrame(() => {
+      openInspectorFrame.current = null;
+      const close = closeInspectorButton.current;
+      if (!close) return;
+      if (focusByKeyboard) close.focus({ preventScroll: true });
+      const canvas = canvasRef.current;
+      const card = threadCardElements.current.get(key);
+      if (
+        !canvas?.parentElement ||
+        !card ||
+        getComputedStyle(canvas.parentElement).flexDirection !== "column"
+      )
+        return;
+      const view = canvas.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const offset = (a: number, b: number, min: number, max: number) => {
+        if (b - a > max - min) return (min + max - a - b) / 2;
+        if (a < min) return min - a;
+        return b > max ? max - b : 0;
+      };
+      const dx = offset(bounds.left, bounds.right, view.left + 2, view.right - 2);
+      const dy = offset(bounds.top, bounds.bottom, view.top + 2, view.bottom - 2);
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        setViewport((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
+      }
+    });
   };
   const closeThreadInspector = () => {
     const returnKey = selectedCardKey;
@@ -1163,13 +1191,12 @@ export function FleetPage({
                     )
                       return;
                     event.preventDefault();
-                    setSelectedCardKey(card.key);
-                    focusThreadInspector();
+                    showThreadInspector(card.key, true);
                   }}
                   onPointerDown={(event) => handleNodePointerDown(event, card.key, card.x, card.y)}
                   onClick={() => {
                     if (dragStateRef.current?.mode === "node" && dragStateRef.current.moved) return;
-                    setSelectedCardKey(card.key);
+                    showThreadInspector(card.key, false);
                   }}
                   className={cn(
                     "pointer-events-auto absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border bg-card px-2.5 py-2 shadow-xs transition-all hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
@@ -1372,8 +1399,7 @@ export function FleetPage({
                   type="button"
                   className="min-w-0 truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
                   onClick={(event) => {
-                    setSelectedCardKey(parentCardOfSelected.key);
-                    if (event.detail === 0) focusThreadInspector();
+                    showThreadInspector(parentCardOfSelected.key, event.detail === 0);
                   }}
                 >
                   {parentCardOfSelected.title || gt`Untitled thread`}
@@ -1464,8 +1490,7 @@ export function FleetPage({
                           key={child.key}
                           type="button"
                           onClick={(event) => {
-                            setSelectedCardKey(child.key);
-                            if (event.detail === 0) focusThreadInspector();
+                            showThreadInspector(child.key, event.detail === 0);
                           }}
                           className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
                         >

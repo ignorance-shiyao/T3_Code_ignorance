@@ -153,3 +153,36 @@ it("keeps the parent navigation visible in a short and narrow inspector", async 
     else localStorage.setItem(FLEET_STORAGE_KEY, saved);
   }
 });
+
+it("keeps the selected thread card inside the narrow canvas after opening its inspector", async () => {
+  const saved = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(390, 620);
+    const container = document.createElement("div");
+    container.style.cssText = "height:620px;display:flex;flex-direction:column;width:100%";
+    await using screen = await render(<FleetPage />, { container });
+    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+    const card = screen.getByRole("group", { name: "Child fixture task" });
+    const element = card.element() as HTMLElement;
+    const canvas = container.querySelector("[data-fleet-canvas]")!;
+    const isInside = () => {
+      const a = element.getBoundingClientRect(),
+        b = canvas.getBoundingClientRect();
+      return (
+        a.top >= b.top - 1 &&
+        a.left >= b.left - 1 &&
+        a.bottom <= b.bottom + 1 &&
+        a.right <= b.right + 1
+      );
+    };
+    await expect.poll(isInside).toBe(true);
+    element.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("button", { name: "Close inspector" })).toHaveFocus();
+    await expect.poll(isInside).toBe(true);
+  } finally {
+    if (saved === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, saved);
+  }
+});
