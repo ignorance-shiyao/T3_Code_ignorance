@@ -57,31 +57,33 @@ export function BranchNamingSettings() {
           ) : null
         }
         control={
-          <Select
-            value={modeMixed ? null : settings.branchNamingMode}
-            onValueChange={(value) => {
-              if (BranchNamingMode.literals.includes(value as BranchNamingMode)) {
-                updateSettings({ branchNamingMode: value as BranchNamingMode });
-              }
-            }}
-          >
-            <SelectTrigger size="sm" aria-label={gt`Worktree branch naming`}>
-              <SelectValue>
-                {(value: BranchNamingMode | null) =>
-                  value === null
-                    ? gt({ context: "values differ across targets" })`Mixed`
-                    : m(MODES[value])
+          <div data-branch-naming-fields className="inline-flex min-w-0">
+            <Select
+              value={modeMixed ? null : settings.branchNamingMode}
+              onValueChange={(value) => {
+                if (BranchNamingMode.literals.includes(value as BranchNamingMode)) {
+                  updateSettings({ branchNamingMode: value as BranchNamingMode });
                 }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {BranchNamingMode.literals.map((mode) => (
-                <SelectItem key={mode} value={mode}>
-                  {m(MODES[mode])}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Worktree branch naming`}>
+                <SelectValue>
+                  {(value: BranchNamingMode | null) =>
+                    value === null
+                      ? gt({ context: "values differ across targets" })`Mixed`
+                      : m(MODES[value])
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {BranchNamingMode.literals.map((mode) => (
+                  <SelectItem key={mode} value={mode}>
+                    {m(MODES[mode])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
         }
       />
       {!modeMixed && settings.branchNamingMode === "static" ? (
@@ -102,25 +104,29 @@ export function BranchNamingSettings() {
             ) : null
           }
           control={
-            <Input
-              key={`${scopeKey}:${prefixMixed}:${settings.branchNamePrefix}`}
-              aria-label={gt`Branch prefix`}
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={() => {
-                prefixEdited.current = true;
-              }}
-              placeholder={
-                prefixMixed ? gt({ context: "values differ across targets" })`Mixed` : gt`No prefix`
-              }
-              defaultValue={prefixMixed ? "" : settings.branchNamePrefix}
-              onBlur={(event) => {
-                const value = event.target.value.trim();
-                if (prefixEdited.current && (prefixMixed || value !== settings.branchNamePrefix))
-                  updateSettings({ branchNamePrefix: value });
-                prefixEdited.current = false;
-              }}
-            />
+            <div data-branch-naming-fields className="w-full min-w-0">
+              <Input
+                key={`${scopeKey}:${prefixMixed}:${settings.branchNamePrefix}`}
+                aria-label={gt`Branch prefix`}
+                autoCapitalize="none"
+                spellCheck={false}
+                onChange={() => {
+                  prefixEdited.current = true;
+                }}
+                placeholder={
+                  prefixMixed
+                    ? gt({ context: "values differ across targets" })`Mixed`
+                    : gt`No prefix`
+                }
+                defaultValue={prefixMixed ? "" : settings.branchNamePrefix}
+                onBlur={(event) => {
+                  const value = event.target.value.trim();
+                  if (prefixEdited.current && (prefixMixed || value !== settings.branchNamePrefix))
+                    updateSettings({ branchNamePrefix: value });
+                  prefixEdited.current = false;
+                }}
+              />
+            </div>
           }
         />
       ) : null}
@@ -139,7 +145,7 @@ export function BranchNamingSettings() {
             ) : null
           }
         >
-          <div className="mt-3 max-w-2xl pb-3.5">
+          <div data-branch-naming-fields className="mt-3 max-w-2xl pb-3.5">
             <Textarea
               key={`${scopeKey}:${instructionsMixed}:${settings.branchNameInstructions}`}
               aria-label={gt`Branch naming instructions`}
