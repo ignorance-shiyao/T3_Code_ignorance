@@ -57,7 +57,7 @@ export function useMcpServerDialog(options: {
         if (!next) setSession(null);
       }}
     >
-      <DialogPopup className="max-w-xl">
+      <DialogPopup className="max-w-xl" data-mcp-server-editor="">
         {session === null ? null : (
           <McpServerForm
             key={session.id}
