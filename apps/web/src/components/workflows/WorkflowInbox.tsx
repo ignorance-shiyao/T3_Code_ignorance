@@ -35,6 +35,7 @@ import {
   Maximize2Icon,
   PanelsTopLeftIcon,
   WorkflowIcon,
+  XIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
@@ -1129,7 +1130,7 @@ export function WorkflowInbox({
             data-workspace-filters=""
             className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5"
           >
-            <div className="relative min-w-36 flex-1">
+            <div className="flex min-w-36 flex-1 items-center gap-1">
               <Input
                 ref={filterInput}
                 data-workflow-filter-input=""
@@ -1147,9 +1148,24 @@ export function WorkflowInbox({
                   }
                 }}
               />
-              {filter.text === "" ? (
-                <Kbd className="absolute top-1/2 right-1.5 -translate-y-1/2">/</Kbd>
-              ) : null}
+              <div className="grid size-7 shrink-0 place-items-center">
+                {filter.text === "" ? (
+                  <Kbd>/</Kbd>
+                ) : (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt`Clear search`}
+                    onClick={() => {
+                      setFilter((current) => ({ ...current, text: "" }));
+                      filterInput.current?.focus();
+                    }}
+                  >
+                    <XIcon aria-hidden />
+                  </Button>
+                )}
+              </div>
             </div>
             {allRuns ? (
               workflowNames.length > 1 ? (

@@ -480,3 +480,53 @@ it.each([
     }
   },
 );
+
+it("clears just the workflow search and keeps the selected order", async () => {
+  setup();
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await browserPage.viewport(390, 820);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => browserPage.viewport(viewport.width, viewport.height),
+  };
+  state.snapshot = {
+    workflows: [],
+    runs: [run("a", "Review source"), run("b", "Inspect preview")],
+    questions: [question("a", 1), question("b", 2)],
+  };
+  await using screen = await render(
+    <WorkflowInbox
+      environmentId={environmentId}
+      scope="needs-you"
+      selectedRunId={null}
+      runOpen={false}
+      onOpenRunDetail={vi.fn()}
+      onCloseRunDetail={vi.fn()}
+      onOpenRun={vi.fn()}
+      shownTab={null}
+      onOpenReference={vi.fn()}
+      onCloseLinked={vi.fn()}
+      onOpenThread={vi.fn()}
+      onOpenDefinitions={vi.fn()}
+    />,
+  );
+  const order = screen.getByRole("combobox", { name: "Order" });
+  await order.click();
+  await browserPage.getByRole("option", { name: "Newest first" }).click();
+  const search = screen.getByRole("searchbox", { name: "Filter questions" });
+  const clear = screen.getByRole("button", { name: "Clear search", exact: true });
+  await expect.element(clear).not.toBeInTheDocument();
+  await userEvent.fill(search, "Review source");
+  await expect.element(screen.getByRole("option", { name: /Review source/ })).toBeVisible();
+  await expect
+    .element(screen.getByRole("option", { name: /Inspect preview/ }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(clear).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(search).toHaveValue("");
+  await expect.element(search).toHaveFocus();
+  await expect.element(clear).not.toBeInTheDocument();
+  await expect.element(order).toHaveTextContent("Newest first");
+  await expect.element(screen.getByRole("option", { name: /Inspect preview/ })).toBeVisible();
+  expect(state.commands).toEqual([]);
+});
