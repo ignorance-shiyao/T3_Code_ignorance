@@ -847,6 +847,15 @@ html.dark[data-ui-style="liquid-glass"] .ade-glass-rail {
   --glass-tint: #212937;
 }
 
+/* Select's inner frame keeps its sizing, but the outer popup owns the glass. */
+html[data-ui-style="liquid-glass"] [data-slot="select-popup"] > .dropdown-glass {
+  background: transparent !important;
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
 /* A popup may paint before its portal has settled. Start protected and only
    expose the backdrop after the overlay has been measured in its final lane. */
 html[data-ui-style="liquid-glass"]

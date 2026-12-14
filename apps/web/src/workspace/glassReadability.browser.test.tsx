@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import "~/index.css";
+import { Select, SelectItem, SelectPopup, SelectTrigger } from "~/components/ui/select";
 import { act, render } from "../../test/render";
 import { OpticalGlassDefs } from "./OpticalGlassDefs";
 import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
@@ -49,4 +51,39 @@ it("protects popup text as the backdrop scrolls and restores glass over empty sp
   await check(true);
   await act(() => updateUiStylePreferences({ reducedTransparency: true }));
   await check(false);
+});
+
+it("gives the Select popup one glass surface and disables blur when transparency is reduced", async () => {
+  const prefs = readUiStylePreferences();
+  using _restore = {
+    [Symbol.dispose]() {
+      updateUiStylePreferences(prefs);
+    },
+  };
+  updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false });
+  await using screen = await render(
+    <Select defaultValue="alpha">
+      <SelectTrigger aria-label="Projects">Projects</SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false} data-glass-quiet="">
+        <SelectItem value="alpha">Alpha</SelectItem>
+        <SelectItem value="beta">Beta</SelectItem>
+      </SelectPopup>
+    </Select>,
+  );
+  await screen.getByRole("combobox", { name: "Projects" }).click();
+  const popup = page
+    .getByRole("option", { name: "Beta" })
+    .element()
+    .closest('[data-slot="select-popup"]')!;
+  const frame = popup.querySelector(":scope > .dropdown-glass")!;
+  const blur = (node: Element) => getComputedStyle(node).backdropFilter;
+  expect(blur(frame)).toContain("blur(");
+
+  await act(() => updateUiStylePreferences({ uiStyle: "liquid-glass" }));
+  expect(blur(popup)).toContain("blur(");
+  expect(blur(frame)).toBe("none");
+
+  await act(() => updateUiStylePreferences({ reducedTransparency: true }));
+  expect(blur(popup)).toBe("none");
+  expect(blur(frame)).toBe("none");
 });
