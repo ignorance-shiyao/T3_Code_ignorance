@@ -1,5 +1,5 @@
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 
@@ -60,6 +60,7 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
   const gt = useGT();
   const m = useMessages();
   const [showDetails, setShowDetails] = useState(false);
+  const detailsId = useId();
   const host = safeHost(url) ?? url;
   const friendly = describePreviewError(description, m);
   const errorLabel = description.length > 0 ? description : `ERR_${Math.abs(code) || "FAILED"}`;
@@ -80,29 +81,32 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
           </T>
         </p>
 
-        {showDetails ? (
-          <div className="mt-6 rounded-lg border border-border bg-muted/40 p-4 text-sm">
-            <p className="mb-2 font-medium text-foreground">
-              <T>Try:</T>
-            </p>
-            <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+        <div
+          id={detailsId}
+          hidden={!showDetails}
+          data-preview-error-details=""
+          className="mt-6 rounded-lg border border-border bg-muted/40 p-4 text-sm"
+        >
+          <p className="mb-2 font-medium text-foreground">
+            <T>Try:</T>
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+            <li>
+              <T>Checking your connection</T>
+            </li>
+            <li>
+              <T>Confirming the dev server is running</T>
+            </li>
+            {move ? (
               <li>
-                <T>Checking your connection</T>
+                <T>Opening it in the environment&rsquo;s browser, which reaches its network</T>
               </li>
-              <li>
-                <T>Confirming the dev server is running</T>
-              </li>
-              {move ? (
-                <li>
-                  <T>Opening it in the environment&rsquo;s browser, which reaches its network</T>
-                </li>
-              ) : null}
-              <li>
-                <T>Checking the proxy and the firewall</T>
-              </li>
-            </ul>
-          </div>
-        ) : null}
+            ) : null}
+            <li>
+              <T>Checking the proxy and the firewall</T>
+            </li>
+          </ul>
+        </div>
 
         <div className="mt-8 text-xs uppercase tracking-wide text-muted-foreground/70">
           {errorLabel}
@@ -113,6 +117,8 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
             type="button"
             variant="outline"
             size="sm"
+            aria-controls={detailsId}
+            aria-expanded={showDetails}
             onClick={() => setShowDetails((value) => !value)}
           >
             {showDetails ? gt`Hide details` : gt`Details`}
