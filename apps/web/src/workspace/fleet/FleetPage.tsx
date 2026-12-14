@@ -1,3 +1,4 @@
+import "./FleetPage.css";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, HostResourcesSnapshot, ThreadId } from "@t3tools/contracts";
@@ -592,7 +593,7 @@ export function FleetPage({
   const hasCustomPositions = Object.keys(prefs.positions).length > 0;
 
   return (
-    <div className="ade-workspace-canvas relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div className="ade-workspace-canvas fleet-topology-surface relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {/* Top Floating Toolbar */}
       <header
         data-glass-host={!embedded && webglGlassActive ? "" : undefined}
@@ -924,7 +925,7 @@ export function FleetPage({
       ) : null}
 
       {/* Main Interactive Topology Canvas */}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div className="fleet-topology-split relative flex min-h-0 flex-1 overflow-hidden">
         <div
           ref={canvasRef}
           data-fleet-canvas=""
@@ -1295,7 +1296,7 @@ export function FleetPage({
         {selectedCard ? (
           <aside
             data-glass-host={webglGlassActive ? "" : undefined}
-            className="ade-glass-surface relative z-10 flex w-80 shrink-0 flex-col border-l border-border/70 bg-card/95"
+            className="ade-glass-surface fleet-topology-inspector relative z-10 flex min-h-0 shrink-0 flex-col border-border/70 bg-card/95"
           >
             <T3GlassPanelLayer tint={0.86} blur={6} />
             <div className="relative z-10 flex items-center justify-between border-b border-border/70 px-4 py-3">
@@ -1317,7 +1318,7 @@ export function FleetPage({
               </button>
             </div>
 
-            <div className="relative z-10 flex-1 space-y-4 overflow-y-auto p-4">
+            <div className="relative z-10 min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
               <div className="space-y-1">
                 <h2 className="text-sm font-semibold leading-snug text-foreground">
                   {selectedCard.title || gt`Untitled thread`}

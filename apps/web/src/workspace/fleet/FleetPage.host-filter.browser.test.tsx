@@ -165,3 +165,39 @@ it("provides the current topology scale to the reset button while retaining zoom
     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
   }
 });
+
+it("keeps the topology canvas readable when a thread inspector is open in a narrow viewport", async () => {
+  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(390, 800);
+    const container = document.createElement("div");
+    container.style.cssText = "height:800px;display:flex;flex-direction:column;width:100%";
+    await using screen = await render(<FleetPage />, { container });
+    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+    const thread = container.querySelector<HTMLElement>("[data-fleet-thread]");
+    expect(thread).not.toBeNull();
+    await userEvent.click(thread!);
+    await expect.element(screen.getByRole("button", { name: "Close inspector" })).toBeVisible();
+    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+    const canvas = container.querySelector("[data-fleet-canvas]")!.getBoundingClientRect();
+    expect(canvas.width).toBeGreaterThan(300);
+    expect(canvas.height).toBeGreaterThan(190);
+    await expect.element(screen.getByRole("button", { name: "Close inspector" })).toBeVisible();
+    await page.viewport(850, 800);
+    container.style.width = "390px";
+    await expect
+      .poll(() => container.querySelector("[data-fleet-canvas]")!.getBoundingClientRect().width)
+      .toBe(390);
+    container.style.width = "100%";
+    await expect
+      .poll(() => container.querySelector("aside")!.getBoundingClientRect().width)
+      .toBe(320);
+    await expect
+      .poll(() => container.querySelector("[data-fleet-canvas]")!.getBoundingClientRect().width)
+      .toBeGreaterThan(450);
+  } finally {
+    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+  }
+});
