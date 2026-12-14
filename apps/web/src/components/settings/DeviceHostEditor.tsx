@@ -100,6 +100,7 @@ function DeviceHostEditorForm({
       : gt`Check access before saving`;
   return (
     <form
+      data-device-host-editor=""
       className="flex min-h-0 flex-col"
       onSubmit={(event) => {
         event.preventDefault();
