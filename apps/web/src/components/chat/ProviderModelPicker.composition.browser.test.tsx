@@ -267,3 +267,60 @@ it("uses the existing optical layer on the docked picker without changing keyboa
     });
   }
 });
+
+it.each([
+  ["dark", "liquid-glass", false],
+  ["light", "liquid-glass", false],
+  ["dark", "liquid-glass", true],
+  ["light", "flat", false],
+] as const)(
+  "keeps the docked model search readable and keyboard visible in %s %s (reduce transparency %s)",
+  async (appearance, uiStyle, reducedTransparency) => {
+    const previousAppearance = getThemeSnapshot().appearanceMode;
+    const previousStyle = readUiStylePreferences();
+    const sample = document.createElement("span");
+    document.body.append(sample);
+    try {
+      await act(() => {
+        setAppearanceMode(appearance);
+        updateUiStylePreferences({ uiStyle, reducedTransparency, reducedMotion: true });
+      });
+      await using screen = await render(<Picker docked />);
+      await screen.getByRole("button", { name: "Choose model" }).click();
+      const input = page.getByPlaceholder("Search models...");
+      await expect.element(input).toHaveFocus();
+      const element = input.element() as HTMLInputElement;
+      const shell = element.closest("label")!;
+      shell.after(sample);
+      expect(document.documentElement.dataset.uiStyle).toBe(uiStyle);
+      sample.style.backgroundColor = reducedTransparency
+        ? "var(--sidebar)"
+        : "var(--lg-surface-standard)";
+      if (uiStyle === "liquid-glass") {
+        const background = getComputedStyle(sample).backgroundColor;
+        expect(background).not.toBe("rgba(0, 0, 0, 0)");
+        await expect.poll(() => getComputedStyle(shell).backgroundColor).toBe(background);
+        await expect.poll(() => getComputedStyle(shell).outlineWidth).toBe("2px");
+        expect(getComputedStyle(shell).outlineStyle).toBe("solid");
+      } else {
+        expect(getComputedStyle(shell).backgroundColor).not.toBe(
+          getComputedStyle(sample).backgroundColor,
+        );
+        expect(getComputedStyle(shell).outlineStyle).toBe("none");
+      }
+      expect(getComputedStyle(shell).backdropFilter).toBe("none");
+      await input.fill("Target");
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(screen.getByRole("status", { name: "Selected model" }))
+        .toHaveTextContent("target");
+      await expect.element(input).toBeVisible();
+    } finally {
+      sample.remove();
+      await act(() => {
+        setAppearanceMode(previousAppearance);
+        updateUiStylePreferences(previousStyle);
+      });
+    }
+  },
+);

@@ -600,6 +600,22 @@ html[data-ui-style="liquid-glass"] input[data-fleet-search]:focus-visible {
   outline-offset: 1px;
 }
 
+/* The docked model search sits on an existing optical surface, so it needs no second filter. */
+html[data-ui-style="liquid-glass"]
+  [data-model-picker-content]
+  [data-slot="combobox-filled-search-shell"] {
+  background-color: var(--lg-surface-standard);
+  border-radius: var(--lg-radius-control);
+  box-shadow: inset 0 0 0 1px var(--lg-border-outer);
+}
+
+html[data-ui-style="liquid-glass"]
+  [data-model-picker-content]
+  [data-slot="combobox-filled-search-shell"]:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
   box-shadow: var(--lg-specular-top), var(--lg-shadow-floating);
 }

@@ -115,7 +115,10 @@ function ComboboxSearchInput({
 }: React.ComponentProps<typeof ComboboxInput> & { variant?: "underline" | "filled" }) {
   if (variant === "filled") {
     return (
-      <label className="flex h-8 min-w-0 cursor-text items-center gap-2 rounded-lg bg-foreground/5 px-2.5 transition-colors focus-within:bg-foreground/8">
+      <label
+        className="flex h-8 min-w-0 cursor-text items-center gap-2 rounded-lg bg-foreground/5 px-2.5 transition-colors focus-within:bg-foreground/8"
+        data-slot="combobox-filled-search-shell"
+      >
         <SearchIcon
           aria-hidden="true"
           className="pointer-events-none size-4 shrink-0 text-muted-foreground/55"
