@@ -1,11 +1,11 @@
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useGT, useLocale } from "gt-react";
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { UsageDay, type UsageSummaryInput } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
 const RANGE_ZH = {
   rangeCaption: "自定义日期范围",
@@ -139,7 +139,8 @@ export interface UsageCustomDateRangePopoverProps {
   readonly sinceDay: string;
   readonly untilDay: string;
   readonly onApply: (sinceDay: string, untilDay: string) => void;
-  readonly trigger: React.ReactElement;
+  readonly trigger?: React.ReactElement;
+  readonly anchor?: RefObject<HTMLButtonElement | null>;
 }
 
 export function UsageCustomDateRangePopover({
@@ -149,10 +150,12 @@ export function UsageCustomDateRangePopover({
   untilDay,
   onApply,
   trigger,
+  anchor,
 }: UsageCustomDateRangePopoverProps) {
   const gt = useGT();
   const locale = useLocale();
   const isZh = locale.toLowerCase().startsWith("zh");
+  const firstDateField = useRef<HTMLButtonElement>(null);
   const [todayIso, setTodayIso] = useState(() => formatLocalIsoDate(new Date()));
 
   const [draftSince, setDraftSince] = useState(sinceDay);
@@ -264,9 +267,26 @@ export function UsageCustomDateRangePopover({
     draftSince <= draftUntil ? [draftSince, draftUntil] : [draftUntil, draftSince];
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger render={trigger} />
-      <PopoverPopup align="end" sideOffset={6} className="w-72">
+    <Popover open={open} onOpenChange={handleOpenChange} modal={anchor ? "trap-focus" : undefined}>
+      {trigger ? <PopoverTrigger render={trigger} /> : null}
+      <PopoverPopup
+        anchor={anchor}
+        initialFocus={anchor ? firstDateField : undefined}
+        finalFocus={anchor}
+        onKeyDown={
+          anchor
+            ? (event) => {
+                if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.stopPropagation();
+                handleOpenChange(false);
+              }
+            : undefined
+        }
+        align="end"
+        sideOffset={6}
+        className="w-72"
+      >
         <div className="space-y-3 p-1">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -277,6 +297,7 @@ export function UsageCustomDateRangePopover({
 
           <div className="grid grid-cols-2 gap-1.5">
             <button
+              ref={firstDateField}
               type="button"
               onClick={() => setPickingEnd(false)}
               className={cn(
@@ -397,9 +418,9 @@ export function UsageCustomDateRangePopover({
           </div>
 
           <div className="flex items-center justify-end gap-1.5 border-t border-border/60 pt-2">
-            <Button type="button" variant="ghost" size="xs" onClick={() => onOpenChange(false)}>
+            <PopoverClose render={<Button type="button" variant="ghost" size="xs" />}>
               {isZh ? RANGE_ZH.cancel : gt`Cancel`}
-            </Button>
+            </PopoverClose>
             <Button
               type="button"
               size="xs"

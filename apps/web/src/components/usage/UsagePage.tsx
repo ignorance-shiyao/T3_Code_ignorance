@@ -244,6 +244,8 @@ export function UsagePage() {
     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
   };
   const [customPopoverTarget, setCustomPopoverTarget] = useState<"desktop" | "mobile" | null>(null);
+  const mobilePeriodTrigger = useRef<HTMLButtonElement>(null);
+  const openMobileDateOnClose = useRef(false);
   const [windowSelection, setWindowSelection] = useState(() => {
     const todayIso = formatLocalIsoDate(new Date());
     const defaultCustomSince = makeWindow(30, undefined, "day").sinceDay;
@@ -721,65 +723,71 @@ export function UsagePage() {
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
         {showingLimits ? null : (
-          <UsageCustomDateRangePopover
-            open={customPopoverTarget === "mobile"}
-            onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "mobile" : null)}
-            sinceDay={customSinceDay}
-            untilDay={customUntilDay}
-            onApply={selectCustomWindow}
-            trigger={
-              <div className="inline-flex">
-                <Select
-                  value={activePeriodValue}
-                  onValueChange={(value) => {
-                    if (!value) return;
-                    if (value === "today") {
-                      selectTodayWindow();
-                      return;
-                    }
-                    if (value === "all") {
-                      selectAllWindow();
-                      return;
-                    }
-                    if (value === "custom") {
-                      setCustomPopoverTarget("mobile");
-                      return;
-                    }
-                    selectWindow(Number(value));
-                  }}
-                >
-                  <SelectTrigger
-                    aria-label={gt`Usage period`}
-                    size="compact"
-                    variant="ghost"
-                    className="w-auto min-w-0"
+          <>
+            <Select
+              value={activePeriodValue}
+              onOpenChangeComplete={(open) => {
+                if (!open && openMobileDateOnClose.current) {
+                  openMobileDateOnClose.current = false;
+                  setCustomPopoverTarget("mobile");
+                }
+              }}
+              onValueChange={(value) => {
+                if (!value) return;
+                if (value === "today") {
+                  selectTodayWindow();
+                  return;
+                }
+                if (value === "all") {
+                  selectAllWindow();
+                  return;
+                }
+                if (value === "custom") {
+                  openMobileDateOnClose.current = true;
+                  return;
+                }
+                selectWindow(Number(value));
+              }}
+            >
+              <SelectTrigger
+                ref={mobilePeriodTrigger}
+                aria-label={gt`Usage period`}
+                size="compact"
+                variant="ghost"
+                className="w-auto min-w-0"
+              >
+                <SelectValue>{windowOptionLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="today" title={todayRangeLabel}>
+                  {todayRangeLabel}
+                </SelectItem>
+                {WINDOW_OPTIONS.map((option) => (
+                  <SelectItem
+                    key={option.days}
+                    value={String(option.days)}
+                    title={shortcutTitle(option)}
                   >
-                    <SelectValue>{windowOptionLabel}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup align="end" alignItemWithTrigger={false}>
-                    <SelectItem value="today" title={todayRangeLabel}>
-                      {todayRangeLabel}
-                    </SelectItem>
-                    {WINDOW_OPTIONS.map((option) => (
-                      <SelectItem
-                        key={option.days}
-                        value={String(option.days)}
-                        title={shortcutTitle(option)}
-                      >
-                        {m(option.label)}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value="all" title={allRangeLabel}>
-                      {allRangeLabel}
-                    </SelectItem>
-                    <SelectItem value="custom" title={customRangeLabel}>
-                      {customRangeLabel}
-                    </SelectItem>
-                  </SelectPopup>
-                </Select>
-              </div>
-            }
-          />
+                    {m(option.label)}
+                  </SelectItem>
+                ))}
+                <SelectItem value="all" title={allRangeLabel}>
+                  {allRangeLabel}
+                </SelectItem>
+                <SelectItem value="custom" title={customRangeLabel}>
+                  {customRangeLabel}
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+            <UsageCustomDateRangePopover
+              open={customPopoverTarget === "mobile"}
+              onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "mobile" : null)}
+              sinceDay={customSinceDay}
+              untilDay={customUntilDay}
+              onApply={selectCustomWindow}
+              anchor={mobilePeriodTrigger}
+            />
+          </>
         )}
         <Select
           value={metric}
