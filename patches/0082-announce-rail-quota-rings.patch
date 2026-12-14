@@ -1,0 +1,102 @@
+From dfcf6bda2554beebf0fe71066a61fddbbb8c6270 Mon Sep 17 00:00:00 2001
+From: OpenAI Dot <dot@example.invalid>
+Date: Sun, 13 Dec 2026 20:19:19 -0500
+Subject: [PATCH] fix(web): announce remaining quota from rail rings
+
+Keep the compact visible count while exposing the remaining percentage for each displayed provider and window to assistive technology. Derive the announcement and rings from the same selected windows to preserve navigation and existing presentation.
+---
+ .../src/components/ChatView.browser.test.tsx  |  3 +-
+ .../usage/SidebarFooterQuotaPill.tsx          | 42 +++++++++++++------
+ 2 files changed, 31 insertions(+), 14 deletions(-)
+
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index 973d23deae0a36c41e96b812e1d628cff4efb86f..baad0354624b630dfd22d6105eb0b1cdee12d7c4 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -926,7 +926,8 @@ it("keeps chat and navigation aligned across layout and material changes", async
+   expect(rail.querySelector('.ade-rail-pages [aria-label="Usage"]')).toBeNull();
+   const usage = page.getByRole("button", { name: "Open usage details", exact: true });
+   await expect.element(usage).toBeVisible();
+-  await expect.element(usage).toHaveTextContent("46%");
++  await expect.element(usage.getByText("46", { exact: true })).toBeVisible();
++  await expect.element(usage, { timeout: 2_000 }).toHaveAccessibleDescription(/Codex.*46% left/);
+   await userEvent.click(usage);
+   await vi.waitFor(() => expect(document.querySelector("[data-usage-page]")).not.toBeNull());
+   expect(usage.element().getAttribute("aria-current")).toBe("page");
+diff --git a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+index bdc2db7da6eb4f37bf1a3917d6875e4f82d6ae9f..92937ae5f4482159d75b45918b1243a1570c9744 100644
+--- a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
++++ b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+@@ -813,6 +813,7 @@ export function SidebarFooterQuotaPill({
+   readonly layout?: "horizontal" | "vertical";
+ } = {}) {
+   const gt = useGT();
++  const locale = useLocale();
+   const navigate = useNavigate();
+   const nowMinute = useNowMinute();
+   const now = Date.parse(`${nowMinute}:00Z`);
+@@ -892,6 +893,25 @@ export function SidebarFooterQuotaPill({
+       );
+     }
+ 
++    const displayedQuotas = quotas.flatMap((quota) => {
++      const window = pickQuotaWindow(quota.windows, "5h");
++      if (!window) return [];
++      return [
++        {
++          id: quota.id,
++          label: quota.label,
++          windowLabel: window.label,
++          remaining: clampQuotaPercent(window.remainingPercent),
++        },
++      ];
++    });
++    const description = new Intl.ListFormat(locale).format(
++      displayedQuotas.map(({ label: provider, windowLabel, remaining }) => {
++        const label = windowLabel ? `${provider} (${windowLabel})` : provider;
++        return gt`${{ label }}: ${{ remaining }}% left`;
++      }),
++    );
++
+     return (
+       <>
+         <Popover open={hoverOpen} onOpenChange={setHoverOpen}>
+@@ -900,6 +920,7 @@ export function SidebarFooterQuotaPill({
+               <button
+                 type="button"
+                 aria-label={label}
++                aria-description={description || undefined}
+                 aria-current={active ? "page" : undefined}
+                 onMouseEnter={() => {
+                   cancelHoverClose();
+@@ -923,19 +944,14 @@ export function SidebarFooterQuotaPill({
+                     : "text-muted-foreground hover:text-foreground",
+                 )}
+               >
+-                {quotas.map((q, index) => {
+-                  const targetWindow = pickQuotaWindow(q.windows, "5h");
+-                  if (!targetWindow) return null;
+-                  const pct = clampQuotaPercent(targetWindow.remainingPercent);
+-                  return (
+-                    <span key={q.id} className="flex flex-col items-center gap-1.5">
+-                      {index > 0 ? (
+-                        <span aria-hidden="true" className="h-px w-6 bg-border/55" />
+-                      ) : null}
+-                      <QuotaSignalRing driverId={q.id} percent={pct} />
+-                    </span>
+-                  );
+-                })}
++                {displayedQuotas.map(({ id, remaining }, index) => (
++                  <span key={id} className="flex flex-col items-center gap-1.5">
++                    {index > 0 ? (
++                      <span aria-hidden="true" className="h-px w-6 bg-border/55" />
++                    ) : null}
++                    <QuotaSignalRing driverId={id} percent={remaining} />
++                  </span>
++                ))}
+               </button>
+             }
+           />
+-- 
+2.56.1
+
