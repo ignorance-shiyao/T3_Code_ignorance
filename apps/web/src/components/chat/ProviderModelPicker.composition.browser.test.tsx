@@ -1,3 +1,4 @@
+import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -208,4 +209,61 @@ it("keeps ArrowUp in the Boolean reasoning group when the docked picker is open"
   await expect.element(on).toHaveFocus();
   await expect.element(on).toHaveAttribute("aria-checked", "true");
   await expect.element(page.getByPlaceholder("Search models...")).not.toHaveFocus();
+});
+
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+
+it("uses the existing optical layer on the docked picker without changing keyboard selection", async () => {
+  const prior = readUiStylePreferences();
+  const priorAppearance = getThemeSnapshot().appearanceMode;
+  try {
+    await act(() => {
+      setAppearanceMode("dark");
+      updateUiStylePreferences({
+        uiStyle: "liquid-glass",
+        reducedTransparency: false,
+        reducedMotion: false,
+      });
+    });
+    await using screen = await render(<Picker docked />);
+    await page.getByRole("button", { name: "Choose model" }).click();
+    const search = page.getByPlaceholder("Search models...");
+    await expect.element(search).toHaveFocus();
+    await expect
+      .poll(() =>
+        document
+          .querySelector('[data-slot="popover-popup"][data-model-picker-optical]')
+          ?.hasAttribute("data-glass-host"),
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        document.querySelector('[data-slot="popover-popup"][data-model-picker-optical] > canvas'),
+      )
+      .not.toBeNull();
+    await expect
+      .poll(
+        () => document.querySelector<HTMLElement>("[data-model-picker-optical]")?.dataset.glassTone,
+      )
+      .toBe("dark");
+    await search.fill("Target");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByRole("status", { name: "Selected model" }))
+      .toHaveTextContent("target");
+    await expect.element(search).toBeVisible();
+    await act(() => updateUiStylePreferences({ reducedMotion: true }));
+    await expect.element(search).toBeVisible();
+    expect(
+      document.querySelector("[data-model-picker-optical]")?.hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(document.querySelector("[data-model-picker-optical] > canvas")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(search).not.toBeInTheDocument();
+  } finally {
+    await act(() => {
+      setAppearanceMode(priorAppearance);
+      updateUiStylePreferences(prior);
+    });
+  }
 });

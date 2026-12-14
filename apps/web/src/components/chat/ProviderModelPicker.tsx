@@ -1,3 +1,8 @@
+import { useRenderedAppearance } from "../../hooks/useTheme";
+import {
+  T3GlassPanelLayer,
+  useWebGL2GlassActive,
+} from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type ProviderInstanceId,
@@ -163,6 +168,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
+  const dockedGlass = useWebGL2GlassActive() && docked;
+  const darkGlass = useRenderedAppearance() === "dark";
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -534,7 +541,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {...(docked
           ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
-        className="before:hidden"
+        className={cn("before:hidden", dockedGlass && "isolate")}
+        data-model-picker-optical={docked ? "" : undefined}
+        data-glass-host={dockedGlass ? "" : undefined}
+        surfaceLayer={
+          dockedGlass ? (
+            <T3GlassPanelLayer
+              tint={0.82}
+              blur={5}
+              optics={
+                darkGlass
+                  ? { tintColor: "#1a1d24", dark: { tint: 0.84 } }
+                  : { tintColor: "#f5f6f8" }
+              }
+            />
+          ) : undefined
+        }
         padding="none"
         touchBackdrop
         {...(docked ? { "aria-label": gt`Model selection` } : {})}
