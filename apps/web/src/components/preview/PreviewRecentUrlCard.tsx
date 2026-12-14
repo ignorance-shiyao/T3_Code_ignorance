@@ -11,7 +11,7 @@ interface Props {
   threadRef: ScopedThreadRef;
   entry: BrowserHistoryEntry;
   onOpen: () => void;
-  onRemove: () => void;
+  onRemove: (trigger: HTMLButtonElement) => void;
 }
 
 export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Props) {
@@ -27,6 +27,7 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
       <button
         type="button"
         onClick={onOpen}
+        data-preview-history-open=""
         className="flex w-full items-center gap-3 px-3 py-3 pr-12 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <PreviewFaviconIcon threadRef={threadRef} url={entry.url} />
@@ -43,7 +44,7 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
       <button
         type="button"
         aria-label={gt`Remove ${{ url: label }} from history`}
-        onClick={onRemove}
+        onClick={(event) => onRemove(event.currentTarget)}
         data-preview-history-remove=""
         className="absolute right-2 grid size-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >

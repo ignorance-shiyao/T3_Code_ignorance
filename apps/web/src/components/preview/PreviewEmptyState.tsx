@@ -1,4 +1,5 @@
 import { T } from "gt-react";
+import { useLayoutEffect, useRef } from "react";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { parseUrl } from "@t3tools/shared/url";
 import { Globe, History, RadioTower } from "lucide-react";
@@ -33,10 +34,34 @@ export function PreviewEmptyState({
     configuredUrls,
   });
   const recents = recentEntries.filter((entry) => parseUrl(entry.url) !== null).slice(0, 8);
+  const recentSection = useRef<HTMLDivElement>(null);
+  const fallbackFocus = useRef<HTMLElement>(null);
+  const pendingFocus = useRef<{ url: string; index: number; trigger: HTMLElement } | null>(null);
+
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current;
+    if (!pending || recents.some((entry) => entry.url === pending.url)) return;
+    pendingFocus.current = null;
+    const active = pending.trigger.ownerDocument.activeElement;
+    if (active && active !== pending.trigger.ownerDocument.body && active !== pending.trigger) {
+      return;
+    }
+    const remaining = recentSection.current?.querySelectorAll<HTMLButtonElement>(
+      "[data-preview-history-open]",
+    );
+    const next =
+      remaining?.[Math.min(pending.index, remaining.length - 1)] ?? fallbackFocus.current;
+    next?.focus();
+  }, [recents]);
 
   if (servers.length === 0 && recents.length === 0) {
     return (
-      <Empty>
+      <Empty
+        tabIndex={-1}
+        ref={(node) => {
+          fallbackFocus.current = node;
+        }}
+      >
         <EmptyMedia variant="icon">
           <Globe className="size-4.5 text-muted-foreground" />
         </EmptyMedia>
@@ -57,7 +82,7 @@ export function PreviewEmptyState({
     <div className="scrollbar-gutter-both flex h-full min-h-0 overflow-y-auto px-5 py-8">
       <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
         {recents.length > 0 ? (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3" ref={recentSection}>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <History className="size-4 shrink-0" />
               <h2 className="font-medium">
@@ -65,13 +90,18 @@ export function PreviewEmptyState({
               </h2>
             </div>
             <DiscoveryList>
-              {recents.map((entry) => (
+              {recents.map((entry, index) => (
                 <PreviewRecentUrlCard
                   key={entry.url}
                   threadRef={threadRef}
                   entry={entry}
                   onOpen={() => onOpenUrl(entry.url)}
-                  onRemove={() => onRemoveRecent(entry.url)}
+                  onRemove={(trigger) => {
+                    if (trigger.ownerDocument.activeElement === trigger) {
+                      pendingFocus.current = { index, url: entry.url, trigger };
+                    }
+                    onRemoveRecent(entry.url);
+                  }}
                 />
               ))}
             </DiscoveryList>
@@ -81,7 +111,13 @@ export function PreviewEmptyState({
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <RadioTower className="size-4 shrink-0" />
-              <h2 className="font-medium">
+              <h2
+                className="font-medium"
+                tabIndex={-1}
+                ref={(node) => {
+                  fallbackFocus.current = node;
+                }}
+              >
                 <T>Local servers</T>
               </h2>
             </div>
