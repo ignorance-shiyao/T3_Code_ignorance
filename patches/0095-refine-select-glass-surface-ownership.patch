@@ -1,0 +1,85 @@
+From 7eccb9b85e00dace45be31e64c0c7439fc9fc8c8 Mon Sep 17 00:00:00 2001
+From: Dot <dot@example.invalid>
+Date: Mon, 14 Dec 2026 00:20:14 -0500
+Subject: [PATCH] Give Select popups one Liquid Glass surface
+
+Removing the inner frame material avoids stacking two blur passes. The outer frame already handles readable backgrounds and reduced transparency, and Flat keeps its existing styling.
+---
+ .../glassReadability.browser.test.tsx         | 37 +++++++++++++++++++
+ apps/web/src/workspace/liquidGlass.css        |  9 +++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/apps/web/src/workspace/glassReadability.browser.test.tsx b/apps/web/src/workspace/glassReadability.browser.test.tsx
+index 7ddf7cb2..9beeca6e 100644
+--- a/apps/web/src/workspace/glassReadability.browser.test.tsx
++++ b/apps/web/src/workspace/glassReadability.browser.test.tsx
+@@ -1,5 +1,7 @@
+ import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
+ import "~/index.css";
++import { Select, SelectItem, SelectPopup, SelectTrigger } from "~/components/ui/select";
+ import { act, render } from "../../test/render";
+ import { OpticalGlassDefs } from "./OpticalGlassDefs";
+ import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
+@@ -50,3 +52,38 @@ it("protects popup text as the backdrop scrolls and restores glass over empty sp
+   await act(() => updateUiStylePreferences({ reducedTransparency: true }));
+   await check(false);
+ });
++
++it("gives the Select popup one glass surface and disables blur when transparency is reduced", async () => {
++  const prefs = readUiStylePreferences();
++  using _restore = {
++    [Symbol.dispose]() {
++      updateUiStylePreferences(prefs);
++    },
++  };
++  updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false });
++  await using screen = await render(
++    <Select defaultValue="alpha">
++      <SelectTrigger aria-label="Projects">Projects</SelectTrigger>
++      <SelectPopup alignItemWithTrigger={false} data-glass-quiet="">
++        <SelectItem value="alpha">Alpha</SelectItem>
++        <SelectItem value="beta">Beta</SelectItem>
++      </SelectPopup>
++    </Select>,
++  );
++  await screen.getByRole("combobox", { name: "Projects" }).click();
++  const popup = page
++    .getByRole("option", { name: "Beta" })
++    .element()
++    .closest('[data-slot="select-popup"]')!;
++  const frame = popup.querySelector(":scope > .dropdown-glass")!;
++  const blur = (node: Element) => getComputedStyle(node).backdropFilter;
++  expect(blur(frame)).toContain("blur(");
++
++  await act(() => updateUiStylePreferences({ uiStyle: "liquid-glass" }));
++  expect(blur(popup)).toContain("blur(");
++  expect(blur(frame)).toBe("none");
++
++  await act(() => updateUiStylePreferences({ reducedTransparency: true }));
++  expect(blur(popup)).toBe("none");
++  expect(blur(frame)).toBe("none");
++});
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 3a6164d0..746519bf 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -847,6 +847,15 @@ html.dark[data-ui-style="liquid-glass"] .ade-glass-rail {
+   --glass-tint: #212937;
+ }
+ 
++/* Select's inner frame keeps its sizing, but the outer popup owns the glass. */
++html[data-ui-style="liquid-glass"] [data-slot="select-popup"] > .dropdown-glass {
++  background: transparent !important;
++  border-color: transparent;
++  -webkit-backdrop-filter: none;
++  backdrop-filter: none;
++  box-shadow: none;
++}
++
+ /* A popup may paint before its portal has settled. Start protected and only
+    expose the backdrop after the overlay has been measured in its final lane. */
+ html[data-ui-style="liquid-glass"]
+-- 
+2.56.1
+
