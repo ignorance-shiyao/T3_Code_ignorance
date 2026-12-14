@@ -23,9 +23,10 @@ import {
   SearchIcon,
   TagIcon,
   UserRoundIcon,
+  XIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { type ElementType, useState } from "react";
+import { type ElementType, useRef, useState } from "react";
 
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
 import { useDebouncedValue } from "~/state/queries";
@@ -117,7 +118,15 @@ export function PullRequestSearchInput({
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
 }) {
+  const gt = useGT();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
+  const query = draft ?? value;
+  const clearSearch = () => {
+    inputRef.current?.focus({ preventScroll: true });
+    setDraft("");
+    onChange("");
+  };
   return (
     <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
       <InputGroupAddon>
@@ -125,9 +134,10 @@ export function PullRequestSearchInput({
       </InputGroupAddon>
       {/* Native search inputs clear on Escape even during IME composition. */}
       <InputGroupInput
+        ref={inputRef}
         type="text"
         role="searchbox"
-        value={draft ?? value}
+        value={query}
         onFocus={() => setDraft(value)}
         onBlur={() => setDraft(null)}
         onChange={(event) => {
@@ -146,12 +156,24 @@ export function PullRequestSearchInput({
           // The pull requests page leaves on an Escape that reaches it.
           event.stopPropagation();
           if (composing) return;
-          setDraft("");
-          onChange("");
+          clearSearch();
         }}
         placeholder={placeholder}
         aria-label={label}
       />
+      {query ? (
+        <InputGroupAddon align="inline-end">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost-muted"
+            aria-label={gt`Clear search`}
+            onClick={clearSearch}
+          >
+            <XIcon aria-hidden />
+          </Button>
+        </InputGroupAddon>
+      ) : null}
     </InputGroup>
   );
 }
