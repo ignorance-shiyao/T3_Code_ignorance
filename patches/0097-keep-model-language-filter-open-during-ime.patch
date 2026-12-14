@@ -1,0 +1,89 @@
+From 73fb2c8b2c2223137eec2e7c6054e950f193ae20 Mon Sep 17 00:00:00 2001
+From: Dot <dot@example.invalid>
+Date: Mon, 14 Dec 2026 00:54:50 -0500
+Subject: [PATCH] Keep the model language filter open during IME Escape
+
+Respect both native composition state and legacy key code 229 without preventing the input method from handling Escape.
+---
+ .../ModelCatalogToolbar.browser.test.tsx      | 49 +++++++++++++++++++
+ .../settings/ModelCatalogToolbar.tsx          |  8 +++
+ 2 files changed, 57 insertions(+)
+ create mode 100644 apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx
+
+diff --git a/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx b/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx
+new file mode 100644
+index 00000000..60de7470
+--- /dev/null
++++ b/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx
+@@ -0,0 +1,49 @@
++import { expect, it } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { act, render } from "../../../test/render";
++import { ModelCatalogToolbar } from "./ModelCatalogToolbar";
++
++it.each([
++  { isComposing: true, keyCode: 27 },
++  { isComposing: false, keyCode: 229 },
++])("keeps the language filter open when an IME handles Escape (%j)", async (ime) => {
++  await using screen = await render(
++    <ModelCatalogToolbar
++      searchLabel="Search speech models"
++      search=""
++      onSearch={() => {}}
++      languages={["en", "zh"]}
++      selectedLanguages={[]}
++      onSelectLanguages={() => {}}
++      sort="name"
++      sortLabels={{ name: "Name" }}
++      onSort={() => {}}
++      downloadedOnly={false}
++      onDownloadedOnly={() => {}}
++    />,
++  );
++  const button = screen.getByRole("button", { name: /^Filter by language/ });
++  await button.click();
++  const input = page.getByPlaceholder("Search languages");
++  await userEvent.fill(input, "chi");
++  await act(() => {
++    const escape = new KeyboardEvent("keydown", {
++      key: "Escape",
++      code: "Escape",
++      bubbles: true,
++      cancelable: true,
++      isComposing: ime.isComposing,
++    });
++    Object.defineProperty(escape, "keyCode", { value: ime.keyCode });
++    input.element().dispatchEvent(escape);
++  });
++  await expect.element(button).toHaveAttribute("aria-expanded", "true");
++  await expect.element(input).toHaveValue("chi");
++  await expect.element(input).toHaveFocus();
++
++  await userEvent.keyboard("{Escape}");
++  await expect.element(button).toHaveAttribute("aria-expanded", "false");
++  await button.click();
++  await expect.element(input).toHaveValue("");
++});
+diff --git a/apps/web/src/components/settings/ModelCatalogToolbar.tsx b/apps/web/src/components/settings/ModelCatalogToolbar.tsx
+index 02dcd1d4..ef85a6e6 100644
+--- a/apps/web/src/components/settings/ModelCatalogToolbar.tsx
++++ b/apps/web/src/components/settings/ModelCatalogToolbar.tsx
+@@ -100,6 +100,14 @@ export function ModelCatalogToolbar<Sort extends string>(props: {
+               placeholder={gt({ context: "spoken languages" })`Search languages`}
+               value={languageSearch}
+               onChange={(e) => setLanguageSearch(e.target.value)}
++              onKeyDown={(event) => {
++                if (
++                  event.key === "Escape" &&
++                  (event.nativeEvent.isComposing || event.keyCode === 229)
++                ) {
++                  event.stopPropagation();
++                }
++              }}
+             />
+             <MenuPrimitive.List>
+               <div
+-- 
+2.56.1
+
