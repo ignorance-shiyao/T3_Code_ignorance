@@ -1348,7 +1348,18 @@ export function FleetPage({
                     </Button>
                   ) : null}
                   {graph.shelfThreads.length > 0 ? (
-                    <Button size="sm" variant="outline" onClick={() => setShelfOpen(true)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={(event) => {
+                        setShelfOpen(true);
+                        if (event.detail === 0) {
+                          requestAnimationFrame(() =>
+                            shelfToggleRef.current?.focus({ preventScroll: true }),
+                          );
+                        }
+                      }}
+                    >
                       {gt`Open shelf (${graph.shelfThreads.length})`}
                     </Button>
                   ) : null}
