@@ -39,6 +39,14 @@ import {
   useReviewCenterItems,
 } from "./reviewCenterStore";
 
+// Native controls share the current document token, including the solid fallback.
+const reviewSelectSurface = {
+  backgroundColor: "var(--lg-surface-standard, var(--background))",
+  // Keep native form menus stable during a palette switch; reduced motion still
+  // sets a duration globally, so opt this control out by property rather than timing.
+  transitionProperty: "none",
+};
+
 export function ReviewCenterPage() {
   const gt = useGT();
   const navigate = useNavigate();
@@ -191,13 +199,14 @@ export function ReviewCenterPage() {
           {availableThreads.length > 0 ? (
             <select
               data-review-select=""
+              style={reviewSelectSurface}
               aria-label={gt`Target thread for feedback`}
               value={selectedThread ? `${selectedThread.environmentId}:${selectedThread.id}` : ""}
               onChange={(event) => {
                 setTargetThreadKey(event.currentTarget.value);
                 setDraftConflict(null);
               }}
-              className="h-7 max-w-44 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+              className="h-7 max-w-44 rounded-md border border-border px-2 text-xs text-foreground"
             >
               {availableThreads.slice(0, 20).map((thread) => {
                 const key = `${thread.environmentId}:${thread.id}`;
@@ -286,10 +295,11 @@ export function ReviewCenterPage() {
             <div className="grid gap-2.5 sm:grid-cols-3">
               <select
                 data-review-select=""
+                style={reviewSelectSurface}
                 aria-label={gt`Feedback type`}
                 value={draftKind}
                 onChange={(event) => setDraftKind(event.currentTarget.value as ReviewItemKind)}
-                className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                className="h-8 rounded-md border border-border px-2.5 text-xs text-foreground"
               >
                 <option value="design_annotation">{gt`Design annotation`}</option>
                 <option value="code_diff">{gt`Code / Diff comment`}</option>
@@ -298,10 +308,11 @@ export function ReviewCenterPage() {
 
               <select
                 data-review-select=""
+                style={reviewSelectSurface}
                 aria-label={gt`Project`}
                 value={draftProjectKey}
                 onChange={(event) => setDraftProjectKey(event.currentTarget.value)}
-                className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                className="h-8 rounded-md border border-border px-2.5 text-xs text-foreground"
               >
                 <option value="">{gt`Any project`}</option>
                 {projects.map((project) => {
@@ -417,12 +428,13 @@ export function ReviewCenterPage() {
 
             <select
               data-review-select=""
+              style={reviewSelectSurface}
               aria-label={gt`Filter by status`}
               value={statusFilter}
               onChange={(event) =>
                 setStatusFilter(event.currentTarget.value as ReviewItemStatus | "all")
               }
-              className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+              className="h-7 rounded-md border border-border px-2 text-xs text-foreground"
             >
               <option value="all">{gt`All statuses`}</option>
               <option value="pending">{gt`Pending`}</option>

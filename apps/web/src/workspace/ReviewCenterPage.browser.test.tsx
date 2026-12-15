@@ -226,10 +226,10 @@ it("keeps the Review Center title and details on the same dark field surface", a
 });
 
 it("keeps Review Center's native select controls consistent across glass modes", async () => {
-  const { getThemeSnapshot, setAppearanceMode } = await import("../hooks/useTheme");
-  const { readUiStylePreferences, updateUiStylePreferences } = await import("./uiStyleStore");
+  const { applyUiStyleToDocument, readUiStylePreferences } = await import("./uiStyleStore");
   const settings = readUiStylePreferences();
-  const appearance = getThemeSnapshot().appearanceMode;
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
   const canvas = document.createElement("canvas");
   canvas.width = 1;
   canvas.height = 1;
@@ -259,10 +259,10 @@ it("keeps Review Center's native select controls consistent across glass modes",
       ["dark", "liquid-glass", false],
       ["dark", "liquid-glass", true],
     ] as const) {
-      await act(() => {
-        setAppearanceMode(mode);
-        updateUiStylePreferences({ uiStyle, reducedTransparency, reducedMotion: true });
-      });
+      // Exercise the real document styling without writing preferences shared by
+      // the other browser suites on the same origin.
+      root.classList.toggle("dark", mode === "dark");
+      applyUiStyleToDocument({ ...settings, uiStyle, reducedTransparency, reducedMotion: true });
       const token = uiStyle === "flat" ? "--background" : "--lg-surface-standard";
       const css = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
       expect(css).not.toBe("");
@@ -271,7 +271,9 @@ it("keeps Review Center's native select controls consistent across glass modes",
       for (const control of controls) {
         const element = control.element();
         expect(element.tagName).toBe("SELECT");
-        await expect.poll(() => rgba(getComputedStyle(element).backgroundColor)).toEqual(expected);
+        const cssOnControl = getComputedStyle(element);
+        expect(cssOnControl.transitionProperty).toBe("none");
+        expect(rgba(cssOnControl.backgroundColor)).toEqual(expected);
         expect(getComputedStyle(element).backdropFilter).toBe("none");
         if (uiStyle === "liquid-glass")
           expect(getComputedStyle(element).borderLeftWidth).toBe(
@@ -282,9 +284,7 @@ it("keeps Review Center's native select controls consistent across glass modes",
       await expect.element(type).toHaveValue("code_diff");
     }
   } finally {
-    await act(() => {
-      setAppearanceMode(appearance);
-      updateUiStylePreferences(settings);
-    });
+    root.classList.toggle("dark", wasDark);
+    applyUiStyleToDocument(settings);
   }
 });

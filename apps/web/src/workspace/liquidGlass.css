@@ -799,9 +799,13 @@ html[data-ui-style="liquid-glass"] .ade-workspace-canvas div.rounded-xl.border {
 /* Match the toolbar surface without replacing native inputs or selection controls. */
 html[data-ui-style="liquid-glass"] select[data-home-project-filter],
 html[data-ui-style="liquid-glass"] select[data-fleet-host-filter],
-html[data-ui-style="liquid-glass"] select[data-review-select],
 html[data-ui-style="liquid-glass"] input[data-fleet-search] {
   background-color: var(--lg-surface-standard);
+  border-color: var(--lg-border-outer);
+  border-radius: var(--lg-radius-control);
+}
+
+html[data-ui-style="liquid-glass"] select[data-review-select] {
   border-color: var(--lg-border-outer);
   border-radius: var(--lg-radius-control);
 }
