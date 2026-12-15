@@ -1,6 +1,6 @@
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useGT, useLocale } from "gt-react";
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { UsageDay, type UsageSummaryInput } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
@@ -24,6 +24,7 @@ const RANGE_ZH = {
 } as const;
 
 const WEEKDAYS_EN = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
+const CALENDAR_DAY_OFFSETS = new Map([["ArrowLeft", -1], ["ArrowRight", 1], ["ArrowUp", -7], ["ArrowDown", 7]]);
 
 function getLocalTimeZone(): string {
   try {
@@ -156,6 +157,7 @@ export function UsageCustomDateRangePopover({
   const locale = useLocale();
   const isZh = locale.toLowerCase().startsWith("zh");
   const firstDateField = useRef<HTMLButtonElement>(null);
+  const pendingCalendarFocus = useRef<string | null>(null);
   const [todayIso, setTodayIso] = useState(() => formatLocalIsoDate(new Date()));
 
   const [draftSince, setDraftSince] = useState(sinceDay);
@@ -166,6 +168,7 @@ export function UsageCustomDateRangePopover({
   const [viewMonth, setViewMonth] = useState(initialParts.month - 1);
 
   const handleOpenChange = (nextOpen: boolean) => {
+    pendingCalendarFocus.current = null;
     if (nextOpen) {
       const openingDay = formatLocalIsoDate(new Date());
       setTodayIso(openingDay);
@@ -227,6 +230,29 @@ export function UsageCustomDateRangePopover({
   };
 
   const cells = buildMonthGrid(viewYear, viewMonth);
+  const navigateCalendarDays = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const step = CALENDAR_DAY_OFFSETS.get(event.key);
+    const target = event.target;
+    if (step === undefined || !(target instanceof HTMLButtonElement)) return;
+    const iso = target.dataset.calendarDay;
+    if (!iso) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = addDaysIso(iso, step);
+    if (next > todayIso) return;
+    const nextDay = event.currentTarget.querySelector<HTMLButtonElement>(`[data-calendar-day="${next}"]`);
+    if (nextDay) {
+      nextDay.focus({preventScroll:true});
+      return;
+    }
+    const {year, month} = parseIsoParts(next);
+    pendingCalendarFocus.current = next;
+    setViewYear(year);
+    setViewMonth(month - 1);
+  };
+
   const weekdays = isZh ? RANGE_ZH.weekdays : WEEKDAYS_EN;
   const monthLabel = isZh
     ? `${viewYear}年${viewMonth + 1}月`
@@ -379,7 +405,7 @@ export function UsageCustomDateRangePopover({
               </Button>
             </div>
 
-            <div className="grid grid-cols-7 gap-0.5 text-center">
+            <div className="grid grid-cols-7 gap-0.5 text-center" onKeyDown={navigateCalendarDays}>
               {weekdays.map((wd) => (
                 <div key={wd} className="py-0.5 text-3xs font-medium text-muted-foreground">
                   {wd}
@@ -400,6 +426,13 @@ export function UsageCustomDateRangePopover({
                   <button
                     key={iso}
                     type="button"
+                    data-calendar-day={iso}
+                    ref={(day) => {
+                      if (day && pendingCalendarFocus.current === iso) {
+                        pendingCalendarFocus.current = null;
+                        day.focus({preventScroll:true});
+                      }
+                    }}
                     disabled={isDisabled}
                     onClick={() => handleDayClick(iso)}
                     className={cn(

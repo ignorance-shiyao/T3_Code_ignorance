@@ -81,3 +81,31 @@ it("refreshes local calendar shortcuts after closing and reopening across midnig
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   expect(report).toHaveBeenCalledExactlyOnceWith("2026-03-01", "2026-03-01");
 });
+
+it("moves day focus across month boundaries without moving a range endpoint until activation", async () => {
+  vi.setSystemTime(new Date(2026, 2, 8, 12));
+  using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
+  const apply = vi.fn();
+  function Fixture() {
+    const [open, setOpen] = useState(false);
+    return <UsageCustomDateRangePopover open={open} onOpenChange={setOpen}
+      sinceDay="2026-03-03" untilDay="2026-03-04" onApply={apply} trigger={<Button>Custom range</Button>} />;
+  }
+  await page.viewport(390,580);
+  await using screen = await render(<Fixture />);
+  await screen.getByRole("button", { name:"Custom range" }).click();
+  const day = (name:string) => page.getByRole("button", { name, exact:true });
+  (day("1").element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(page.getByText("Feb 2026",{exact:true})).toBeVisible();
+  await expect.element(day("28")).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByText("Mar 2026",{exact:true})).toBeVisible();
+  await expect.element(day("7")).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+  await expect.element(day("8")).toHaveFocus();
+  await expect.element(day("9")).toBeDisabled();
+  expect(apply).not.toHaveBeenCalled();
+  await page.getByRole("button",{name:"Apply",exact:true}).click();
+  expect(apply).toHaveBeenCalledExactlyOnceWith("2026-03-03","2026-03-04");
+});
