@@ -76,3 +76,49 @@ it.each(["blur", "hidden"] as const)(
   },
   15000,
 );
+
+it(
+  "stops a settling selected lens even when focus is lost after the pointer was released",
+  async () => {
+    const prior = readUiStylePreferences();
+    try {
+      updateUiStylePreferences({
+        uiStyle: "liquid-glass",
+        reducedMotion: false,
+        reducedTransparency: false,
+      });
+      await using screen = await render(<Fixture />);
+      const target = screen.getByRole("radio", { name: "All", exact: true });
+      const group = target.element().closest("[data-glass-host]")!;
+      const canvas = group.querySelector("canvas");
+      expect(canvas).not.toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 160));
+      const bounds = target.element().getBoundingClientRect();
+      const pointer = (x: number) => ({
+        pointerId: 15,
+        pointerType: "mouse",
+        button: 0,
+        bubbles: true,
+        clientX: x,
+        clientY: bounds.y + bounds.height / 2,
+      });
+      const x = bounds.x + bounds.width / 2;
+      target.element().dispatchEvent(new PointerEvent("pointerdown", pointer(x)));
+      window.dispatchEvent(new PointerEvent("pointermove", pointer(x + 6)));
+      await expect.poll(() => group.hasAttribute("data-glass-moving"), { timeout: 5000 }).toBe(true);
+      window.dispatchEvent(new PointerEvent("pointerup", pointer(x + 6)));
+      // A native pointerup has happened, but the optical lens has not yet settled.
+      expect(group.hasAttribute("data-glass-moving")).toBe(true);
+      window.dispatchEvent(new FocusEvent("blur"));
+      expect(group.hasAttribute("data-glass-moving")).toBe(false);
+      expect(group.querySelector("canvas")).toBe(canvas);
+      await expect.element(target).toHaveAttribute("aria-checked", "true");
+      await expect
+        .element(screen.getByRole("radio", { name: "Active", exact: true }))
+        .toHaveAttribute("aria-checked", "false");
+    } finally {
+      updateUiStylePreferences(prior);
+    }
+  },
+  15000,
+);

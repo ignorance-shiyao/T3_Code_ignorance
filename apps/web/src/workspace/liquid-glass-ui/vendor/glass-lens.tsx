@@ -602,8 +602,9 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
     }
     // T3: an interrupted drag must not commit the hovered option, or leave the
     // selected highlight hidden by a lens whose pointerup went to another window.
+    // A released pointer can also leave a settling highlight behind.
     const onWindowBlur = () => {
-      if (finger === -1 && !pressed && !apart) return
+      if (finger === -1 && !pressed && !apart && !active && !leaving && !fade) return
       finger = -1
       pressed = moved = false
       dragX = dragY = null
@@ -613,7 +614,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
       holdTimer = graceTimer = 0
-      if (active || apart || fade) stop()
+      if (active || apart || leaving || fade) stop()
       engine.wake()
     }
     const onVisibilityChange = () => {
