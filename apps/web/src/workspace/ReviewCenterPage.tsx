@@ -15,7 +15,7 @@ import {
   SendIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type MouseEvent, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -58,6 +58,7 @@ export function ReviewCenterPage() {
 
   const [kindFilter, setKindFilter] = useState<ReviewItemKind | "all">("all");
   const [statusFilter, setStatusFilter] = useState<ReviewItemStatus | "all">("all");
+  const statusControl = useRef<HTMLSelectElement>(null);
   const [draftKind, setDraftKind] = useState<ReviewItemKind>("design_annotation");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftDesignTarget, setDraftDesignTarget] = useState("");
@@ -98,6 +99,15 @@ export function ReviewCenterPage() {
     if (statusFilter !== "all" && item.status !== statusFilter) return false;
     return true;
   });
+
+  const changeStatus = (event: MouseEvent<HTMLButtonElement>, id: string, state: ReviewItemStatus) => {
+    // A keyboard user's active action would be removed by the current filter.
+    // Send them back to that filter so they can continue or find the updated item.
+    if (event.detail === 0 && statusFilter !== "all" && statusFilter !== state) {
+      statusControl.current?.focus();
+    }
+    transitionReviewItem(id, state);
+  };
 
   const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
 
@@ -428,6 +438,7 @@ export function ReviewCenterPage() {
 
             <select
               data-review-select=""
+              ref={statusControl}
               style={reviewSelectSurface}
               aria-label={gt`Filter by status`}
               value={statusFilter}
@@ -501,7 +512,7 @@ export function ReviewCenterPage() {
                           type="button"
                           size="xs"
                           variant="outline"
-                          onClick={() => transitionReviewItem(item.id, "in_progress")}
+                          onClick={(event) => changeStatus(event, item.id, "in_progress")}
                         >
                           {gt`Start fix`}
                         </Button>
@@ -511,7 +522,7 @@ export function ReviewCenterPage() {
                           type="button"
                           size="xs"
                           variant="outline"
-                          onClick={() => transitionReviewItem(item.id, "needs_reverify")}
+                          onClick={(event) => changeStatus(event, item.id, "needs_reverify")}
                         >
                           {gt`Ready to reverify`}
                         </Button>
@@ -520,7 +531,7 @@ export function ReviewCenterPage() {
                         <Button
                           type="button"
                           size="xs"
-                          onClick={() => transitionReviewItem(item.id, "resolved")}
+                          onClick={(event) => changeStatus(event, item.id, "resolved")}
                         >
                           {gt`Resolve`}
                         </Button>
@@ -529,7 +540,7 @@ export function ReviewCenterPage() {
                           type="button"
                           size="xs"
                           variant="outline"
-                          onClick={() => transitionReviewItem(item.id, "reopened")}
+                          onClick={(event) => changeStatus(event, item.id, "reopened")}
                         >
                           <RotateCcwIcon className="size-3" />
                           <span>{gt`Reopen`}</span>
