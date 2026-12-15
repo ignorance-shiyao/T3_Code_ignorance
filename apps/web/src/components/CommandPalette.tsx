@@ -3610,22 +3610,7 @@ function OpenCommandPaletteDialog(props: {
     setQuery("");
   }
 
-  const footerTrailing = canOpenProjectFromFileManager ? (
-    <CommandFooterAction
-      disabled={isPickingProjectFolder || workspaceFolderPending}
-      onClick={() => {
-        void handleOpenProjectFromFileManager();
-      }}
-    >
-      {gt`Open in ${{ app: fileManagerName }}`}
-    </CommandFooterAction>
-  ) : isThreadSearchPending && !isLinkedThreadSearch && !isBrowsing ? (
-    // In the footer, so the list keeps its height while message results may
-    // still arrive below it.
-    <span className="text-muted-foreground text-xs">
-      <T>Searching messages…</T>
-    </span>
-  ) : canFilterProjects && !scopedProjectFilter && projectSearchItems.length > 0 ? (
+  const projectFilterAction = canFilterProjects && !scopedProjectFilter && projectSearchItems.length > 0 ? (
     <CommandFooterAction
       onClick={() => {
         if (highlightedProjectFilter) {
@@ -3658,6 +3643,25 @@ function OpenCommandPaletteDialog(props: {
       {highlightedProjectFilter ? <Kbd>Tab</Kbd> : null}
       {gt`Filter by project`}
     </CommandFooterAction>
+  ) : null;
+  const showMessageSearchStatus = isThreadSearchPending && !isLinkedThreadSearch && !isBrowsing;
+  const footerTrailing = canOpenProjectFromFileManager ? (
+    <CommandFooterAction
+      disabled={isPickingProjectFolder || workspaceFolderPending}
+      onClick={() => {
+        void handleOpenProjectFromFileManager();
+      }}
+    >
+      {gt`Open in ${{ app: fileManagerName }}`}
+    </CommandFooterAction>
+  ) : projectFilterAction || showMessageSearchStatus ? (
+    <div className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {/* Keep the project action mounted while independent message results arrive. */}
+      <span role="status" className="text-xs text-muted-foreground empty:sr-only">
+        {showMessageSearchStatus ? <T>Searching messages…</T> : null}
+      </span>
+      {projectFilterAction}
+    </div>
   ) : null;
   return (
     <CommandPaletteContent
