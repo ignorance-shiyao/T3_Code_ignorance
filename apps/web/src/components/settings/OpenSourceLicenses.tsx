@@ -197,7 +197,7 @@ function LicenseHeaderAction({
 
   return (
     <div className="flex items-center gap-2">
-      <div className="hidden sm:block">
+      <div className="hidden sm:block" aria-hidden={query.trim().length > 0}>
         <LicenseCount filteredCount={filteredCount} totalCount={totalCount} />
       </div>
       <InputGroup className="w-36 sm:w-44" data-license-search="">
@@ -287,6 +287,15 @@ export function OpenSourceLicensesPanel() {
       >
         {manifest ? (
           <div className="text-base sm:text-sm">
+            <div
+              role="status"
+              aria-atomic="true"
+              className={searchOpen && query.trim() ? "px-3 pt-1.5 pb-0.5 sm:sr-only" : "sr-only"}
+            >
+              {searchOpen && query.trim() ? (
+                <LicenseCount filteredCount={filteredEntries.length} totalCount={entries.length} />
+              ) : null}
+            </div>
             {filteredEntries.length > 0 ? (
               filteredEntries.map((entry) => {
                 const entryKey = thirdPartyLicenseEntryKey(entry);

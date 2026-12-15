@@ -76,6 +76,22 @@ it("formats license filtering as glass, preserves IME Escape, and restores Setti
       .toBeVisible();
     await expect.element(screen.getByText("Second Fixture")).toBeVisible();
     expect(document.activeElement?.hasAttribute("data-app-modal")).toBe(true);
+
+    await page.viewport(390, 640);
+    const status = screen.getByRole("status");
+    await expect.element(status).toBeInTheDocument();
+    const statusNode = status.element();
+    await screen.getByRole("button", { name: "Search open-source licenses" }).click();
+    await search.fill("synthetic");
+    await expect.element(status).toHaveTextContent("1 of 2");
+    await expect.element(status).toBeVisible();
+    await expect.element(search).toHaveFocus();
+    await search.fill("nothing matches");
+    await expect.element(status).toHaveTextContent("0 of 2");
+    expect(status.element()).toBe(statusNode);
+    await expect.element(screen.getByText("No licenses match that search.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(statusNode.textContent).toBe("");
   } finally {
     vi.unstubAllGlobals();
     document.body.style.removeProperty("background-color");
