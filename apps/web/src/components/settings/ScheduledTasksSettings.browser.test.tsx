@@ -466,3 +466,20 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
   });
 });
+
+it("keeps keyboard focus inside webhook deliveries when opening detail and going back",async()=>{
+  setup();
+  state.tasks=[{...task,schedule:{type:"webhook",signature:null}}];
+  await using screen=await render(<ScheduledTasksSettings/>);
+  await userEvent.click(screen.getByRole("button",{name:"Actions for Review issues"}));
+  await userEvent.click(page.getByRole("menuitem",{name:"Deliveries",exact:true}));
+  const row=page.getByRole("button",{name:/POST/});
+  await expect.element(row).toBeVisible();
+  (row.element() as HTMLButtonElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("<sample>note</sample>",{exact:true})).toBeVisible();
+  const back=page.getByRole("button",{name:"Back",exact:true});
+  await expect.element(back).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(row).toHaveFocus();
+});

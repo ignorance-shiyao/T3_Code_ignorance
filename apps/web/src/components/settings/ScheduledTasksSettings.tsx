@@ -16,7 +16,7 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type {
   EnvironmentId,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -986,6 +986,17 @@ function WebhookDeliveriesDialog({
   const deliveries = deliveriesQuery.data?.deliveries ?? null;
   const selected = selectedQuery.data?.delivery ?? null;
   const error = selectedId === null ? deliveriesQuery.error : selectedQuery.error;
+  const backButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const deliveryButtons = useRef(new Map<ScheduledTaskWebhookDeliverySummary["id"], HTMLButtonElement>());
+  const nextFocus = useRef<"back" | ScheduledTaskWebhookDeliverySummary["id"] | null>(null);
+  useLayoutEffect(() => {
+    const request = nextFocus.current;
+    if (request === null) return;
+    nextFocus.current = null;
+    const target = request === "back" ? backButton.current : deliveryButtons.current.get(request);
+    (target ?? doneButton.current)?.focus();
+  }, [selectedId]);
 
   return (
     <Dialog
@@ -1081,8 +1092,15 @@ function WebhookDeliveriesDialog({
                   <button
                     type="button"
                     data-scheduled-delivery-row=""
-                    className="flex w-full flex-wrap items-center gap-2 py-2 text-left text-sm hover:bg-accent/40"
-                    onClick={() => setSelectedId(delivery.id)}
+                    ref={(button) => {
+                      if (button) deliveryButtons.current.set(delivery.id, button);
+                      else deliveryButtons.current.delete(delivery.id);
+                    }}
+                    className="flex w-full flex-wrap items-center gap-2 rounded-md py-2 text-left text-sm hover:bg-accent/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    onClick={() => {
+                      nextFocus.current = "back";
+                      setSelectedId(delivery.id);
+                    }}
                   >
                     <Badge
                       variant={deliveryOutcomeVariant(
@@ -1117,7 +1135,15 @@ function WebhookDeliveriesDialog({
         </DialogPanel>
         <DialogFooter>
           {selectedId !== null ? (
-            <Button variant="outline" size="sm" onClick={() => setSelectedId(null)}>
+            <Button
+              ref={backButton}
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                nextFocus.current = selectedId;
+                setSelectedId(null);
+              }}
+            >
               <T>Back</T>
             </Button>
           ) : (
@@ -1130,7 +1156,7 @@ function WebhookDeliveriesDialog({
               <T>Refresh</T>
             </Button>
           )}
-          <DialogClose render={<Button size="sm" />}>
+          <DialogClose render={<Button ref={doneButton} size="sm" />}>
             <T>Done</T>
           </DialogClose>
         </DialogFooter>
