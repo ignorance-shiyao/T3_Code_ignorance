@@ -1121,6 +1121,7 @@ export function AgentBoardPage({
                       setFilter("");
                       setPriorityFilter("");
                       setSearchQuery("");
+                      searchInputRef.current?.focus();
                     }}
                   >
                     {gt`Clear filters`}

@@ -396,3 +396,28 @@ it("opens the actual Board route scoped to the current Space project", async () 
     }
   }
 });
+
+it("keeps keyboard focus on task search when Clear filters disappears", async () => {
+  const key = "t3.agent-board.surface-tab.v1";
+  const before = localStorage.getItem(key);
+  try {
+    localStorage.setItem(key, "board");
+    await page.viewport(1160, 800);
+    await using screen = await render(<AgentBoardPage />);
+    const search = screen.getByRole("searchbox", { name: "Search tasks" });
+    await search.fill("example query no task");
+    const clear = screen.getByRole("button", { name: "Clear filters" });
+    await expect.element(clear).toBeVisible();
+    (clear.element() as HTMLElement).focus();
+    await expect.element(clear).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(search).toHaveValue("");
+    await expect.element(clear).not.toBeInTheDocument();
+    await expect.element(search).toHaveFocus();
+    await userEvent.keyboard("retained");
+    await expect.element(search).toHaveValue("retained");
+  } finally {
+    if (before === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, before);
+  }
+});
