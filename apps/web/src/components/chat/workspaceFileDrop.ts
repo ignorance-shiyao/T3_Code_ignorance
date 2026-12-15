@@ -6,7 +6,7 @@ interface WorkspaceFileDragEvent {
       readonly kind: string;
       readonly type?: string;
       getAsFile(): File | null;
-      webkitGetAsEntry(): { readonly isDirectory: boolean } | null;
+      webkitGetAsEntry?(): { readonly isDirectory: boolean } | null;
     }>;
     dropEffect: string;
   };
@@ -45,20 +45,24 @@ export function splitTransferredFiles(
   const files: File[] = [];
   const folders: File[] = [];
   let unreadyImages = 0;
+  let sawFileItem = false;
   for (const item of dataTransfer.items) {
     if (item.kind !== "file") continue;
+    sawFileItem = true;
     const file = item.getAsFile();
     if (file === null) {
       if (item.type?.toLowerCase().startsWith("image/")) unreadyImages += 1;
       continue;
     }
-    if (item.webkitGetAsEntry()?.isDirectory === true) {
+    if (item.webkitGetAsEntry?.()?.isDirectory === true) {
       folders.push(file);
     } else {
       files.push(file);
     }
   }
-  return { files, folders, unreadyImages };
+  // Some transfer adapters only expose files through FileList. Do not fall
+  // back when file items exist: that would bypass pending-image or folder handling.
+  return { files: sawFileItem ? files : Array.from(dataTransfer.files), folders, unreadyImages };
 }
 
 export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
