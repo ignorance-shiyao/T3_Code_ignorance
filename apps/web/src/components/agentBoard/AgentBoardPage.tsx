@@ -373,7 +373,23 @@ export function AgentBoardPage({
       // Ignore storage quota errors.
     }
   };
-  const [viewMode, setViewMode] = useState<"board" | "list">("board");
+  const taskLayoutKey = "t3.agent-board.task-layout.v1";
+  const [viewMode, setViewMode] = useState<"board" | "list">(() => {
+    try {
+      return localStorage.getItem(taskLayoutKey) === "list" ? "list" : "board";
+    } catch {
+      return "board";
+    }
+  });
+  const chooseViewMode = (next: "board" | "list") => {
+    setViewMode(next);
+    try {
+      localStorage.setItem(taskLayoutKey, next);
+    } catch {
+      // The selected layout still works while browser storage is unavailable.
+      return;
+    }
+  };
   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
   const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
   const entryInspectorFocus = useRef(entryTask?.id ?? null);
@@ -1132,16 +1148,18 @@ export function AgentBoardPage({
                 <button
                   type="button"
                   aria-label={gt`List view`}
-                  onClick={() => setViewMode("list")}
-                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "list" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                  aria-pressed={viewMode === "list"}
+                  onClick={() => chooseViewMode("list")}
+                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ${viewMode === "list" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
                 >
                   <ListIcon aria-hidden="true" className="size-4" />
                 </button>
                 <button
                   type="button"
                   aria-label={gt`Board view`}
-                  onClick={() => setViewMode("board")}
-                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "board" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                  aria-pressed={viewMode === "board"}
+                  onClick={() => chooseViewMode("board")}
+                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ${viewMode === "board" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
                 >
                   <LayoutGridIcon aria-hidden="true" className="size-4" />
                 </button>

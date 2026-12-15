@@ -421,3 +421,34 @@ it("keeps keyboard focus on task search when Clear filters disappears", async ()
     else localStorage.setItem(key, before);
   }
 });
+
+it("keeps the task layout across project changes and announces which layout is active", async () => {
+  const layoutKey="t3.agent-board.task-layout.v1", surfaceKey="t3.agent-board.surface-tab.v1";
+  const oldLayout=localStorage.getItem(layoutKey),oldSurface=localStorage.getItem(surfaceKey);
+  try {
+    localStorage.removeItem(layoutKey);
+    localStorage.setItem(surfaceKey,"board");
+    await page.viewport(1210,800);
+    {
+      await using screen=await render(<AgentBoardPage/>);
+      const list=screen.getByRole("button",{name:"List view"});
+      await expect.element(screen.getByRole("button",{name:"Board view"})).toBeVisible();
+      await list.click();
+      await expect.element(screen.getByRole("table")).toBeVisible();
+    }
+    {
+      await using screen=await render(<AgentBoardPage initialProjectKey={`${environmentId}:${projectId}`}/>);
+      await expect.element(screen.getByRole("table")).toBeVisible();
+      await expect.element(screen.getByRole("button",{name:"List view"})).toHaveAttribute("aria-pressed","true");
+      await expect.element(screen.getByRole("button",{name:"Board view"})).toHaveAttribute("aria-pressed","false");
+      await screen.getByRole("button",{name:"Board view"}).click();
+      await expect.element(screen.getByRole("button",{name:"Board view"})).toHaveAttribute("aria-pressed","true");
+      await expect.element(screen.getByRole("table")).not.toBeInTheDocument();
+      expect(localStorage.getItem(layoutKey)).toBe("board");
+    }
+  } finally {
+    for(const [key,value] of [[layoutKey,oldLayout],[surfaceKey,oldSurface]] as const){
+      if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+    }
+  }
+});
