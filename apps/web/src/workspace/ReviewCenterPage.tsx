@@ -112,7 +112,11 @@ export function ReviewCenterPage() {
     return true;
   });
 
-  const changeStatus = (event: MouseEvent<HTMLButtonElement>, id: string, state: ReviewItemStatus) => {
+  const changeStatus = (
+    event: MouseEvent<HTMLButtonElement>,
+    id: string,
+    state: ReviewItemStatus,
+  ) => {
     // A keyboard user's active action would be removed by the current filter.
     // Send them back to that filter so they can continue or find the updated item.
     if (event.detail === 0 && statusFilter !== "all" && statusFilter !== state) {

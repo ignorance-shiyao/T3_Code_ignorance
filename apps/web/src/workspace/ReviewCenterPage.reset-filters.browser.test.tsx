@@ -8,15 +8,20 @@ it("clears the category and status filters from no results without clearing the 
   const key = "t3code:review-center:v1";
   const previous = localStorage.getItem(key);
   try {
-    localStorage.setItem(key, JSON.stringify([{
-      id: "review-filter-fixture",
-      kind: "code_diff",
-      status: "resolved",
-      title: "Existing review record",
-      detail: "",
-      createdAt: "",
-      updatedAt: "",
-    }]));
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        {
+          id: "review-filter-fixture",
+          kind: "code_diff",
+          status: "resolved",
+          title: "Existing review record",
+          detail: "",
+          createdAt: "",
+          updatedAt: "",
+        },
+      ]),
+    );
     await page.viewport(390, 850);
     await using screen = await render(<ReviewCenterPage />);
     const title = screen.getByRole("textbox", { name: "Title", exact: true });

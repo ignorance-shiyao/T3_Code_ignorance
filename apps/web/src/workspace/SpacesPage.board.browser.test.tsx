@@ -46,11 +46,14 @@ it("shows the same task decisions in simplified Chinese", async () => {
 
 it("links each project task directly to its corresponding board detail", async () => {
   await using screen = await render(<SpacesPage />);
-  const link = screen.getByRole("link",{name:/Sample task returned/});
-  await expect.element(link).toHaveAttribute("href","/agent-board?task=task-returned");
+  const link = screen.getByRole("link", { name: /Sample task returned/ });
+  await expect.element(link).toHaveAttribute("href", "/agent-board?task=task-returned");
   const contextual = screen.getByRole("link", { name: "Open board", exact: true });
   const href = contextual.element().getAttribute("href") ?? "";
-  expect(new URL(href, "https://example.invalid").searchParams.get("project")).toBe("fixture-env:fixture-project");
-  await expect.element(screen.getByRole("link", { name: "Task orchestration", exact: true }))
+  expect(new URL(href, "https://example.invalid").searchParams.get("project")).toBe(
+    "fixture-env:fixture-project",
+  );
+  await expect
+    .element(screen.getByRole("link", { name: "Task orchestration", exact: true }))
     .toHaveAttribute("href", "/agent-board");
 });

@@ -643,7 +643,10 @@ export function FleetPage({
   const hasCustomPositions = Object.keys(prefs.positions).length > 0;
 
   return (
-    <div className="ade-workspace-canvas fleet-topology-surface relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    <div
+      data-fleet-topology-surface=""
+      className="ade-workspace-canvas relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background"
+    >
       {/* Top Floating Toolbar */}
       <header
         data-glass-host={!embedded && webglGlassActive ? "" : undefined}
@@ -978,7 +981,7 @@ export function FleetPage({
       ) : null}
 
       {/* Main Interactive Topology Canvas */}
-      <div className="fleet-topology-split relative flex min-h-0 flex-1 overflow-hidden">
+      <div data-fleet-topology-split="" className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
           ref={canvasRef}
           data-fleet-canvas=""
@@ -1204,7 +1207,7 @@ export function FleetPage({
                     showThreadInspector(card.key, false);
                   }}
                   className={cn(
-                    "pointer-events-auto absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border bg-card px-2.5 py-2 shadow-xs transition-all hover:shadow-md focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+                    "pointer-events-auto absolute flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border bg-card px-2.5 py-2 shadow-xs transition-all hover:shadow-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                     dimmed && "opacity-30",
                     selected
                       ? "border-primary ring-2 ring-primary/25"
@@ -1376,8 +1379,9 @@ export function FleetPage({
         {selectedCard ? (
           <aside
             data-fleet-thread-inspector=""
+            data-fleet-topology-inspector=""
             data-glass-host={webglGlassActive ? "" : undefined}
-            className="ade-glass-surface fleet-topology-inspector relative z-10 flex min-h-0 shrink-0 flex-col border-border/70 bg-card/95"
+            className="ade-glass-surface relative z-10 flex min-h-0 shrink-0 flex-col border-border/70 bg-card/95"
           >
             <T3GlassPanelLayer tint={0.86} blur={6} />
             <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
@@ -1399,7 +1403,7 @@ export function FleetPage({
                 ref={closeInspectorButton}
                 aria-label={gt`Close inspector`}
                 onClick={closeThreadInspector}
-                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               >
                 <XIcon className="size-4" />
               </button>
@@ -1413,7 +1417,7 @@ export function FleetPage({
                 <span className="shrink-0 text-2xs text-muted-foreground">{gt`Parent thread`}</span>
                 <button
                   type="button"
-                  className="min-w-0 truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                  className="min-w-0 truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                   onClick={(event) => {
                     showThreadInspector(parentCardOfSelected.key, event.detail === 0);
                   }}
@@ -1508,7 +1512,7 @@ export function FleetPage({
                           onClick={(event) => {
                             showThreadInspector(child.key, event.detail === 0);
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                         >
                           <span className="truncate font-medium text-foreground">
                             {child.title}

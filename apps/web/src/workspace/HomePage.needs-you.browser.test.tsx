@@ -348,18 +348,35 @@ it("uses the Glass toolbar colors for the native project selector only in Glass 
 it("uses one tab stop for each Needs You navigation action", async () => {
   const previous = fixture.items;
   fixture.items = [
-    { id: "fixture-task-link", dismissKey: "fixture-task-link", title: "Task review fixture", subtitle: "", kind: "board_review", priority: 60 },
-    { id: "fixture-quota-link", dismissKey: "fixture-quota-link", title: "Quota review fixture", subtitle: "", kind: "low_quota", priority: 55 },
+    {
+      id: "fixture-task-link",
+      dismissKey: "fixture-task-link",
+      title: "Task review fixture",
+      subtitle: "",
+      kind: "board_review",
+      priority: 60,
+    },
+    {
+      id: "fixture-quota-link",
+      dismissKey: "fixture-quota-link",
+      title: "Quota review fixture",
+      subtitle: "",
+      kind: "low_quota",
+      priority: 55,
+    },
   ];
   try {
-    await page.viewport(390,844);
+    await page.viewport(390, 844);
     await using screen = await render(<HomePage />);
-    for (const [label,href] of [["Review task","/agent-board"],["Check usage","/usage"]] as const) {
-      const link=screen.getByRole("link",{name:label,exact:true});
-      await expect.element(link).toHaveAttribute("href",href);
-      const anchor=link.element() as HTMLAnchorElement;
+    for (const [label, href] of [
+      ["Review task", "/agent-board"],
+      ["Check usage", "/usage"],
+    ] as const) {
+      const link = screen.getByRole("link", { name: label, exact: true });
+      await expect.element(link).toHaveAttribute("href", href);
+      const anchor = link.element() as HTMLAnchorElement;
       expect(anchor.querySelector("button")).toBeNull();
-      const next=anchor.closest("article")?.querySelector('[aria-label="Snooze for 1 hour"]');
+      const next = anchor.closest("article")?.querySelector('[aria-label="Snooze for 1 hour"]');
       expect(next).not.toBeNull();
       anchor.focus();
       await userEvent.keyboard("{Tab}");

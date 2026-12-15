@@ -1,23 +1,23 @@
-.fleet-topology-surface {
+[data-fleet-topology-surface] {
   container: fleet-topology / inline-size;
 }
 
-.fleet-topology-split {
+[data-fleet-topology-split] {
   flex-direction: column;
 }
 
-.fleet-topology-inspector {
+[data-fleet-topology-inspector] {
   inline-size: 100%;
   max-block-size: min(60%, 26rem);
   border-block-start-width: 1px;
 }
 
 @container fleet-topology (min-width: 640px) {
-  .fleet-topology-split {
+  [data-fleet-topology-split] {
     flex-direction: row;
   }
 
-  .fleet-topology-inspector {
+  [data-fleet-topology-inspector] {
     inline-size: 20rem;
     max-block-size: none;
     border-block-start-width: 0;

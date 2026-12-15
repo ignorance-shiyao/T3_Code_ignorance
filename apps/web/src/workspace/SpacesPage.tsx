@@ -455,7 +455,12 @@ export function SpacesPage() {
                             </Button>
                           ) : null}
                           {linkedLimit > linkedThreadBatchSize ? (
-                            <Button type="button" size="xs" variant="outline" onClick={restoreLinkedBatch}>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={restoreLinkedBatch}
+                            >
                               {gt`Show fewer`}
                             </Button>
                           ) : null}
