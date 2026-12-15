@@ -514,3 +514,79 @@ it.each([
     else localStorage.setItem(tabKey, oldTab);
   }
 });
+
+it.each([
+  { width: 320, locale: "en", uiStyle: "liquid-glass" },
+  { width: 320, locale: "en", uiStyle: "flat" },
+  { width: 320, locale: "zh", uiStyle: "liquid-glass" },
+  { width: 390, locale: "en", uiStyle: "liquid-glass" },
+  { width: 414, locale: "zh", uiStyle: "liquid-glass" },
+  { width: 1390, locale: "en", uiStyle: "liquid-glass" },
+])("keeps the board header fully reachable at $width px ($locale, $uiStyle)", async ({ width, locale, uiStyle }) => {
+  const labels = locale === "zh"
+    ? { heading: "任务编排", views: "编排视图", board: "看板", topology: "拓扑画布", create: "新建任务" }
+    : { heading: "Task orchestration", views: "Orchestration view", board: "Board", topology: "Topology", create: "New task" };
+  const boardKey = "t3.agent-board.v1";
+  const tabKey = "t3.agent-board.surface-tab.v1";
+  const previousBoard = localStorage.getItem(boardKey);
+  const previousTab = localStorage.getItem(tabKey);
+  const root = document.documentElement;
+  const previousStyle = root.getAttribute("data-ui-style");
+  const previousReduced = root.getAttribute("data-reduced-transparency");
+  try {
+    root.setAttribute("data-ui-style", uiStyle);
+    root.setAttribute("data-reduced-transparency", "true");
+    await page.viewport(width, 870);
+    localStorage.setItem(boardKey, "[]");
+    localStorage.setItem(tabKey, "board");
+    startTurn.mockClear();
+    await using screen = await render(<AgentBoardPage />, { locale });
+    const heading = screen.getByRole("heading", { level: 1, name: labels.heading });
+    await expect.element(heading).toBeVisible();
+    const header = page.elementLocator(heading.element().closest("header")!);
+    const tablist = header.getByRole("tablist", { name: labels.views });
+    const board = tablist.getByRole("tab", { name: labels.board, exact: true });
+    const topology = tablist.getByRole("tab", { name: labels.topology, exact: true });
+    const create = header.getByRole("button", { name: labels.create, exact: true });
+    await expect.element(create).toBeEnabled();
+    await document.fonts.ready;
+    const headerBox = header.element().getBoundingClientRect();
+    for (const control of [board, topology, create]) {
+      const node = control.element();
+      const bounds = node.getBoundingClientRect();
+      expect(bounds.left, `${node.textContent} left edge`).toBeGreaterThanOrEqual(headerBox.left);
+      expect(bounds.right, `${node.textContent} right edge`).toBeLessThanOrEqual(Math.min(width, headerBox.right) + 1);
+      expect(bounds.bottom).toBeLessThanOrEqual(headerBox.bottom + 1);
+      for (const x of [bounds.left + 3, bounds.right - 3]) {
+        const hit = document.elementFromPoint(x, bounds.top + bounds.height / 2);
+        expect(hit instanceof Node && node.contains(hit), `${node.textContent} hit target at ${x.toFixed(1)}`).toBe(true);
+      }
+    }
+    await topology.click();
+    await expect.element(screen.getByRole("tabpanel", { name: labels.topology })).toBeVisible();
+    await board.click();
+    await expect.element(screen.getByRole("tabpanel", { name: labels.board })).toBeVisible();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(topology).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(board).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(create).toHaveFocus();
+    await create.click();
+    await expect.element(page.getByRole("dialog", { name: labels.create })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog", { name: labels.create })).not.toBeInTheDocument();
+    await expect.element(create).toHaveFocus();
+    expect(localStorage.getItem(boardKey)).toBe("[]");
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    if (previousStyle === null) root.removeAttribute("data-ui-style");
+    else root.setAttribute("data-ui-style", previousStyle);
+    if (previousReduced === null) root.removeAttribute("data-reduced-transparency");
+    else root.setAttribute("data-reduced-transparency", previousReduced);
+    if (previousBoard === null) localStorage.removeItem(boardKey);
+    else localStorage.setItem(boardKey, previousBoard);
+    if (previousTab === null) localStorage.removeItem(tabKey);
+    else localStorage.setItem(tabKey, previousTab);
+  }
+}, 20000);

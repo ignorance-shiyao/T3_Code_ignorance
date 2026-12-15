@@ -878,11 +878,11 @@ export function AgentBoardPage({
     >
       <header
         data-glass-host={webglGlassActive ? "" : undefined}
-        className="ade-page-header ade-glass-bar relative flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-5 py-3 backdrop-blur-xs sm:px-6"
+        className="ade-page-header ade-glass-bar relative flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-5 py-3 backdrop-blur-xs max-[360px]:gap-x-1.5 max-[360px]:px-2 sm:px-6"
       >
         <T3GlassToolbarLayer />
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="relative z-10 flex items-center gap-3 max-[420px]:contents">
+          <div className="flex items-center gap-2.5 max-[420px]:relative max-[420px]:z-10 max-[420px]:basis-full">
             <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <PanelsTopLeftIcon aria-hidden="true" className="size-4" />
             </span>
@@ -894,13 +894,13 @@ export function AgentBoardPage({
             activateOnFocus
             aria-label={gt`Orchestration view`}
             data-glass-host={webglGlassActive ? "" : undefined}
-            className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5"
+            className="relative isolate inline-flex items-center rounded-lg border border-border/70 bg-muted/50 p-0.5 max-[420px]:z-10 max-[420px]:shrink-0"
           >
             <T3GlassLens value={surfaceTab} />
             <TabsPrimitive.Tab
               value="board"
               className={cn(
-                "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors max-[360px]:px-1.5",
                 focusButton,
                 surfaceTab === "board"
                   ? webglGlassActive
@@ -922,7 +922,7 @@ export function AgentBoardPage({
             <TabsPrimitive.Tab
               value="topology"
               className={cn(
-                "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                "relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors max-[360px]:px-1.5",
                 focusButton,
                 surfaceTab === "topology"
                   ? webglGlassActive
@@ -944,6 +944,7 @@ export function AgentBoardPage({
           </TabsPrimitive.List>
         </div>
         <Button
+          className="max-[360px]:px-2"
           disabled={!tasks || projects.length === 0}
           onClick={(event) => openCreate(event.currentTarget)}
         >
