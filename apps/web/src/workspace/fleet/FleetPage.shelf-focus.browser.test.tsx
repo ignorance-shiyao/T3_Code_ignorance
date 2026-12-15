@@ -83,3 +83,32 @@ it("focuses the open shelf from the empty-canvas keyboard shortcut", async () =>
     else localStorage.setItem(FLEET_STORAGE_KEY, saved);
   }
 });
+
+it("retains a keyboard focus target after pinning the last off-canvas thread", async () => {
+  const saved = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(620, 620);
+    const root = document.createElement("div");
+    root.style.cssText = "height:620px;width:100%;display:flex;flex-direction:column";
+    await using screen = await render(<FleetPage />, { container: root });
+    const toggle = screen.getByRole("button", { name: /Off-canvas threads/ });
+    await toggle.click();
+    const shelf = root.querySelector("footer")!;
+    for (let remaining = 3; remaining >= 1; remaining--) {
+      const pins = shelf.querySelectorAll<HTMLButtonElement>("button[aria-label='Pin to canvas']");
+      expect(pins.length).toBe(remaining);
+      pins[0]!.focus();
+      await userEvent.keyboard("{Enter}");
+    }
+    await expect
+      .element(screen.getByText("All active threads are already on the canvas."))
+      .toBeVisible();
+    await expect.element(toggle).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    if (saved === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, saved);
+  }
+});

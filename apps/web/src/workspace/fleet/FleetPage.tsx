@@ -1618,7 +1618,12 @@ export function FleetPage({
                     <button
                       type="button"
                       aria-label={gt`Pin to canvas`}
-                      onClick={() => togglePin(key)}
+                      onClick={(event) => {
+                        // Pinning can remove this shelf row. Keep keyboard focus on the disclosure.
+                        if (event.detail === 0)
+                          shelfToggleRef.current?.focus({ preventScroll: true });
+                        togglePin(key);
+                      }}
                       className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                     >
                       <PinIcon className="size-3.5" />
