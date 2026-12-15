@@ -1,0 +1,169 @@
+import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+import { render } from "../../../test/render";
+import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
+import { SpacesPage } from "../../workspace/SpacesPage";
+
+const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
+const alphaEnvironment = EnvironmentId.make("alpha-env");
+const otherEnvironment = EnvironmentId.make("other-env");
+const projectId = ProjectId.make("shared-project-id");
+const siblingProjectId = ProjectId.make("sibling-id");
+const instanceId = ProviderInstanceId.make("fixture-provider");
+const alphaKey = `${alphaEnvironment}:${projectId}`;
+const remoteKey = `${otherEnvironment}:${projectId}`;
+const siblingKey = `${alphaEnvironment}:${siblingProjectId}`;
+const alphaTask = "task-alpha";
+
+vi.mock("../../state/entities", () => ({
+  useThreadProjection: () => undefined,
+  // Deliberately put a project with the same ID but a different environment first.
+  useProjects: () => [
+    {
+      id: projectId,
+      environmentId: otherEnvironment,
+      title: "Remote space",
+      workspaceRoot: "/fixture-remote",
+      defaultModelSelection: { instanceId, model: "fixture" },
+    },
+    {
+      id: projectId,
+      environmentId: alphaEnvironment,
+      title: "Alpha space",
+      workspaceRoot: "/fixture-alpha",
+      defaultModelSelection: { instanceId, model: "fixture" },
+    },
+    {
+      id: siblingProjectId,
+      environmentId: alphaEnvironment,
+      title: "Sibling space",
+      workspaceRoot: "/fixture-sibling",
+      defaultModelSelection: { instanceId, model: "fixture" },
+    },
+  ],
+}));
+vi.mock("../../state/environments", () => ({
+  useEnvironments: () => ({ environments: [] }),
+  useEnvironmentProviders: () => new Map(),
+}));
+vi.mock("../../state/threads", () => ({
+  environmentThreadShells: {
+    threadShellsAtom: Atom.make([]),
+    quietThreadShellsAtom: Atom.make([]),
+  },
+  environmentThreadStateAtom: () => Atom.make(AsyncResult.initial()),
+  threadEnvironment: { startTurn: undefined },
+}));
+vi.mock("../../state/use-orchestration-command", () => ({
+  useOrchestrationCommand: () => startTurn,
+}));
+
+const boardKey = "t3.agent-board.v1";
+const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1"];
+const boardFixture = JSON.stringify([
+  { id: alphaTask, environmentId: alphaEnvironment, projectId, title: "Alpha scope task" },
+  { id: "task-remote", environmentId: otherEnvironment, projectId, title: "Remote scope task" },
+  { id: "task-sibling", environmentId: alphaEnvironment, projectId: siblingProjectId, title: "Sibling scope task" },
+].map((task) => ({
+  ...task, goal: "Verify project context", acceptance: "Do not run or save", decision: "open", attempts: [],
+})));
+
+function arrangeStorage() {
+  const previous = storageKeys.map((key) => localStorage.getItem(key));
+  localStorage.setItem(boardKey, boardFixture);
+  localStorage.setItem(storageKeys[1]!, "topology");
+  localStorage.setItem(storageKeys[2]!, "list");
+  startTurn.mockClear();
+  return {
+    [Symbol.dispose]() {
+      storageKeys.forEach((key, index) => {
+        const value = previous[index];
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      });
+    },
+  };
+}
+
+function makeRouter(entry: string) {
+  const root = createRootRoute({ component: Outlet });
+  const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
+  const spaces = createRoute({ getParentRoute: () => shell, path: "/spaces", component: SpacesPage });
+  const { validateSearch, component } = agentBoardFileRoute.options;
+  if (!validateSearch || !component) throw new Error("Agent Board route must expose its validator and component");
+  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
+  return createRouter({
+    routeTree: root.addChildren([shell.addChildren([spaces, board])]),
+    history: createMemoryHistory({ initialEntries: [entry] }),
+    disableGlobalCatchBoundary: true,
+  });
+}
+
+it("retains the owning Space behind a task and defaults new drafts to it", async () => {
+  using _storage = arrangeStorage();
+  const router = makeRouter("/spaces");
+  await page.viewport(1280, 820);
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  await screen.getByRole("button", { name: /^Alpha space/ }).click();
+  const card = screen.getByRole("link", { name: /^Alpha scope task/ });
+  await expect.element(card).toBeVisible();
+  (card.element() as HTMLAnchorElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+  const inspector = screen.getByRole("complementary", { name: "Task details" });
+  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
+  await expect.element(inspector).toHaveFocus();
+  expect(router.state.location.search).toEqual({ task: alphaTask, project: alphaKey });
+
+  const table = screen.getByRole("table");
+  await expect.element(table.getByText("Alpha scope task", { exact: true })).toBeVisible();
+  await expect.element(table.getByText("Remote scope task", { exact: true })).not.toBeInTheDocument();
+  await expect.element(table.getByText("Sibling scope task", { exact: true })).not.toBeInTheDocument();
+
+  const newTask = screen.getByRole("button", { name: "New task", exact: true }).filter({ hasText: "New task" });
+  await newTask.click();
+  const modal = screen.getByRole("dialog", { name: "New task" });
+  await expect.element(modal.getByRole("button", { name: "Alpha space", exact: true })).toBeVisible();
+  await expect.element(modal.getByRole("button", { name: "Remote space", exact: true })).not.toBeInTheDocument();
+  await modal.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect.element(modal).not.toBeInTheDocument();
+  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
+  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+  expect(startTurn).not.toHaveBeenCalled();
+}, 20000);
+
+it.each([
+  { requested: alphaKey, scoped: true },
+  { requested: remoteKey, scoped: false },
+  { requested: siblingKey, scoped: false },
+  { requested: undefined, scoped: false },
+])("uses a board link's project only when it owns the task ($requested)", async ({ requested, scoped }) => {
+  using _storage = arrangeStorage();
+  const search = new URLSearchParams({ task: alphaTask });
+  if (requested) search.set("project", requested);
+  const router = makeRouter(`/agent-board?${search}`);
+  await page.viewport(1280, 820);
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const inspector = screen.getByRole("complementary", { name: "Task details" });
+  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
+  const table = screen.getByRole("table");
+  await expect.element(table.getByText("Alpha scope task", { exact: true })).toBeVisible();
+  for (const label of ["Remote scope task", "Sibling scope task"]) {
+    const task = table.getByText(label, { exact: true });
+    if (scoped) await expect.element(task).not.toBeInTheDocument();
+    else await expect.element(task).toBeVisible();
+  }
+  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+  expect(startTurn).not.toHaveBeenCalled();
+}, 20000);

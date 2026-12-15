@@ -503,7 +503,7 @@ export function SpacesPage() {
                         <Link
                           key={task.id}
                           to="/agent-board"
-                          search={{ task: task.id }}
+                          search={{ task: task.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
                           className="block rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                         >
                           <div className="flex items-center justify-between gap-2">

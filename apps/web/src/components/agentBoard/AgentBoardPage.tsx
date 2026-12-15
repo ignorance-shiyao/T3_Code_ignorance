@@ -346,9 +346,13 @@ export function AgentBoardPage({
     [...quiet, ...live].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
   );
   const [filterOverride, setFilter] = useState<string | null>(null);
-  // Space links use the workspace key format; the Board keeps its own tuple keys.
-  const linkedProject = entryTask ? undefined : projects.find(
-    (project) => `${project.environmentId}:${project.id}` === initialProjectKey,
+  // Keep a Space's scope only when it owns the linked task. Standalone or
+  // conflicting task links still open the requested inspector on the global board.
+  const linkedProject = projects.find(
+    (project) =>
+      `${project.environmentId}:${project.id}` === initialProjectKey &&
+      (!entryTask ||
+        (entryTask.environmentId === project.environmentId && entryTask.projectId === project.id)),
   );
   const filter = filterOverride ?? (linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "");
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
