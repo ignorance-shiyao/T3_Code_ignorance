@@ -1183,6 +1183,12 @@ html[data-ui-style="liquid-glass"]
   }
 }
 
+/* Keep network addresses readable over a busy backdrop; quiet overlays still use the standard optics. */
+html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
+  [data-slot="tooltip-popup"].t3-network-address-hint:not([data-glass-quiet]) {
+  background-color: color-mix(in srgb, var(--popover) 76%, var(--lg-canvas)) !important;
+}
+
 /* Native traffic lights stay fixed in screen points while the web UI zooms. */
 @media (min-width: 768px) {
   html[data-ui-style="liquid-glass"] [data-macos-window-controls] {

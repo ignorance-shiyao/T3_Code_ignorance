@@ -10,6 +10,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 import {
   AdvertisedEndpointListRow,
   AuthorizedClientsHeaderAction,
@@ -190,4 +191,66 @@ it("makes a truncated network address reachable by keyboard without changing the
   await userEvent.keyboard("{Escape}");
   await expect.poll(popup, { timeout: 1500 }).toBeNull();
   expect(changed).not.toHaveBeenCalled();
+});
+
+it("uses a glass address hint, with an opaque hint whenever transparency is reduced", async () => {
+  setup([]);
+  const endpoint: AdvertisedEndpoint = {
+    id: "long-fixture-endpoint",
+    label: "Fixture",
+    provider: {
+      id: "fixture",
+      label: "Fixture provider",
+      kind: "core",
+      isAddon: false,
+    },
+    httpBaseUrl:
+      "https://very-long-synthetic-workstation-name-for-network-settings.fixture.invalid",
+    wsBaseUrl: "wss://fixture.invalid",
+    reachability: "lan",
+    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
+    source: "server",
+    status: "available",
+  };
+
+  const previous = readUiStylePreferences();
+  const popup = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
+  try {
+    updateUiStylePreferences({
+      uiStyle: "liquid-glass",
+      reducedTransparency: false,
+      reducedMotion: true,
+    });
+    await using screen = await render(
+      <div style={{ width: 280 }}>
+        <button type="button">Previous control</button>
+        <AdvertisedEndpointListRow
+          endpoint={endpoint}
+          isDefault
+          onSetDefault={() => {}}
+          onSetupTailscaleServe={() => {}}
+          onDisableTailscaleServe={() => {}}
+          isUpdatingTailscaleServe={false}
+        />
+      </div>,
+    );
+    const start = screen.getByRole("button", { name: "Previous control" }).element() as HTMLElement;
+    start.focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.poll(() => popup()?.textContent, { timeout: 1500 }).toBe(endpoint.httpBaseUrl);
+    expect(popup()!.classList.contains("dropdown-glass")).toBe(true);
+    const protectiveFill = getComputedStyle(popup()!).backgroundColor;
+    // No readability observer is mounted here; the busy backdrop stays protected.
+    expect(getComputedStyle(popup()!).backdropFilter).toBe("none");
+    await userEvent.keyboard("{Escape}");
+    updateUiStylePreferences({ reducedTransparency: true });
+    start.focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.poll(() => popup()?.textContent, { timeout: 1500 }).toBe(endpoint.httpBaseUrl);
+    expect(popup()!.classList.contains("dropdown-glass")).toBe(false);
+    expect(getComputedStyle(popup()!).backdropFilter).toBe("none");
+    expect(getComputedStyle(popup()!).backgroundColor).not.toBe(protectiveFill);
+  } finally {
+    updateUiStylePreferences(previous);
+  }
 });

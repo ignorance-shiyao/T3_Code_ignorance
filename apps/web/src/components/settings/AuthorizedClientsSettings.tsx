@@ -77,6 +77,7 @@ import {
   endpointShareHint,
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useReducedTransparency, useUiStyle } from "../../workspace/uiStyleStore";
 
 function AccessScopeSummary({
   scopes,
@@ -935,6 +936,9 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
   isUpdatingTailscaleServe,
 }: AdvertisedEndpointListRowProps) {
   const gt = useGT();
+  const { uiStyle } = useUiStyle();
+  const reducedTransparency = useReducedTransparency();
+  const addressHint = uiStyle === "liquid-glass" && !reducedTransparency ? "glass" : "default";
   const isAvailable = endpoint.status === "available";
   const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
   const canDisableTailscaleServe =
@@ -957,6 +961,8 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
           </h3>
           {shouldShowEndpointUrl ? (
             <SharedTooltipTrigger
+              variant={addressHint}
+              className="t3-network-address-hint"
               render={
                 <p
                   tabIndex={0}
