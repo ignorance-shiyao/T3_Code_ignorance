@@ -62,3 +62,42 @@ it("resizes the floating preview with the keyboard without losing focus or aspec
     store.close(thread);
   }
 },18000);
+
+it("releases a resize when the document becomes hidden without a window blur",async()=>{
+  const store=usePreviewMiniPlayerStore.getState();
+  store.open(thread,source);
+  store.resize(thread,key,286,{x:570,y:75});
+  const original=Object.getOwnPropertyDescriptor(document,"visibilityState");
+  let visibility:DocumentVisibilityState="visible";
+  Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>visibility});
+  try{
+    await using screen=await render(<Fixture/>,{router:false});
+    const knob=screen.getByRole("slider",{name:"Resize floating preview"}).element() as HTMLElement;
+    const status=screen.getByRole("status").element() as HTMLOutputElement;
+    const width=()=>Number(status.dataset.frameWidth);
+    let captured=false;
+    knob.setPointerCapture=()=>{captured=true;};
+    knob.hasPointerCapture=()=>captured;
+    knob.releasePointerCapture=()=>{captured=false;};
+    const pointer=(type:string,clientX:number)=>knob.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,pointerId:17,pointerType:"mouse",button:0,buttons:1,clientX,clientY:200,
+    }));
+    const initial=width();
+    pointer("pointerdown",500);
+    document.dispatchEvent(new Event("visibilitychange"));
+    pointer("pointermove",545);
+    await expect.poll(width).toBeGreaterThan(initial);
+    const committed=width();
+    visibility="hidden";
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(captured).toBe(false);
+    visibility="visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    pointer("pointermove",590);
+    await expect.element(screen.getByRole("status")).toHaveAttribute("data-frame-width",String(committed));
+  }finally{
+    if(original)Object.defineProperty(document,"visibilityState",original);
+    else Reflect.deleteProperty(document,"visibilityState");
+    store.close(thread);
+  }
+},15000);

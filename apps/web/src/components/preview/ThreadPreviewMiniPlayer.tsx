@@ -395,11 +395,16 @@ export function MiniPlayerShell({
   const endInterruptedGesture = useEffectEvent(() => {
     finishGesture();
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window blur ends a gesture whose release went to another window, and unmount ends one in progress
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window blur or a hidden document ends gestures whose release may never arrive
   useEffect(() => {
+    const endWhenHidden = () => {
+      if (document.visibilityState === "hidden") endInterruptedGesture();
+    };
     window.addEventListener("blur", endInterruptedGesture);
+    document.addEventListener("visibilitychange", endWhenHidden);
     return () => {
       window.removeEventListener("blur", endInterruptedGesture);
+      document.removeEventListener("visibilitychange", endWhenHidden);
       useHeldSourceSize.setState((state) => (state?.key === heldSourceKey ? null : state), true);
     };
   }, [heldSourceKey]);
