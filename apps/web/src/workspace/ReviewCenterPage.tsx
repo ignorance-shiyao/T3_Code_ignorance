@@ -121,6 +121,7 @@ export function ReviewCenterPage() {
     transitionReviewItem(id, state);
   };
 
+  const hasFilters = kindFilter !== "all" || statusFilter !== "all";
   const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
 
   const draftTarget = draftKind === "design_annotation" ? draftDesignTarget : draftFileTarget;
@@ -474,9 +475,26 @@ export function ReviewCenterPage() {
               <p className="mt-2 text-sm font-medium text-foreground">
                 {gt`No review items match the current filter`}
               </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {gt`Add a code comment, design annotation, or acceptance check above to start a verification loop.`}
-              </p>
+              {hasFilters ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="mt-3"
+                  onClick={() => {
+                    statusControl.current?.focus();
+                    setKindFilter("all");
+                    setStatusFilter("all");
+                  }}
+                >
+                  <RotateCcwIcon className="size-3.5" aria-hidden="true" />
+                  {gt`Reset`}
+                </Button>
+              ) : (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {gt`Add a code comment, design annotation, or acceptance check above to start a verification loop.`}
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
