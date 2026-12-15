@@ -50,7 +50,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
-import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { cn, randomUUID } from "../../lib/utils";
 import { useProjects, useThreadProjection } from "../../state/entities";
@@ -401,6 +401,21 @@ export function AgentBoardPage({
   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
   const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
   const entryInspectorFocus = useRef(entryTask?.id ?? null);
+  const selectedTaskButton = useRef<HTMLButtonElement | null>(null);
+  const pendingInspectorReturn = useRef<{ taskButton: HTMLButtonElement | null } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus the task after the closing inspector has released its share of the scroll pane
+  useLayoutEffect(() => {
+    const pending = pendingInspectorReturn.current;
+    if (selected !== null || !pending) return;
+    pendingInspectorReturn.current = null;
+    const taskButton = pending.taskButton;
+    const target =
+      taskButton?.isConnected && taskButton.getClientRects().length > 0
+        ? taskButton
+        : searchInputRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const createOpener = useRef<HTMLElement | null>(null);
@@ -1220,6 +1235,7 @@ export function AgentBoardPage({
                             <td className="px-3.5 py-2.5 font-medium text-foreground">
                               <button
                                 type="button"
+                                ref={selected === task.id ? selectedTaskButton : undefined}
                                 aria-current={selected === task.id ? "true" : undefined}
                                 className="w-full rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                                 onClick={(event) => {
@@ -1266,7 +1282,7 @@ export function AgentBoardPage({
                     </option>
                   ))}
                 </select>
-                <div className="flex-1 overflow-x-auto pb-1">
+                <div className="pb-1 max-lg:shrink-0 lg:flex-1 lg:overflow-x-auto">
                   <div className="grid min-h-full gap-3.5 lg:min-w-[920px] lg:grid-cols-5">
                     {boardStatuses.map((status) => {
                       const { Icon, color } = statusAppearance[status];
@@ -1371,6 +1387,7 @@ export function AgentBoardPage({
                                 >
                                   <button
                                     type="button"
+                                    ref={selected === task.id ? selectedTaskButton : undefined}
                                     aria-pressed={selected === task.id}
                                     onClick={() => {
                                       setSelected(task.id);
@@ -1509,6 +1526,7 @@ export function AgentBoardPage({
                 )}
                 statusLabel={labels[boardStatus(active, statuses.get(active.id))]}
                 onClose={() => {
+                  pendingInspectorReturn.current = { taskButton: selectedTaskButton.current };
                   setSelected(null);
                   setError("");
                 }}
