@@ -30,6 +30,36 @@ describe("AppRouteModal", () => {
     expect(onCommit).toHaveBeenCalledWith("Keep titles short");
   });
 
+  it("does not close Settings or commit the field when an IME owns Escape", async () => {
+    const onCommit = vi.fn();
+    await using _screen = await render(
+      <AppRouteModal label="Settings">
+        <CommitOnBlurField onCommit={onCommit} />
+      </AppRouteModal>,
+      { router: "/settings/general" },
+    );
+    const field = page.getByRole("textbox", { name: "Instructions" });
+    await field.fill("Synthetic settings draft");
+
+    for (const isComposing of [true, false]) {
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        isComposing,
+      });
+      if (!isComposing) Object.defineProperty(escape, "keyCode", { value: 229 });
+      field.element().dispatchEvent(escape);
+      await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+      await expect.element(field).toHaveValue("Synthetic settings draft");
+      await expect.element(field).toHaveFocus();
+      expect(onCommit).not.toHaveBeenCalled();
+    }
+
+    await userEvent.keyboard("{Escape}");
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Synthetic settings draft");
+  });
+
   // regression: #42075. Navigation: Back (mod+[) leaves the Settings route without closing the dialog.
   it("commits a focused field when the route goes back", async () => {
     const onCommit = vi.fn();

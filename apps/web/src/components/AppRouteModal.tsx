@@ -80,8 +80,14 @@ export function AppRouteModal({
       disablePointerDismissal
       onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
-        // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes.
-        if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
+        // Held Esc repeats after closing a child popup, and IME candidate Escape
+        // events (including older code 229) belong to neither route dismissal nor commit.
+        if (
+          eventDetails.reason === "escape-key" &&
+          (eventDetails.event.repeat ||
+            eventDetails.event.isComposing ||
+            eventDetails.event.keyCode === 229)
+        ) {
           return eventDetails.cancel();
         }
         // Esc from a layer outside Base UI (Clerk's modals) is that layer's to handle.
