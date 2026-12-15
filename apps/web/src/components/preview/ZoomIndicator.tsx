@@ -24,13 +24,18 @@ export function ZoomIndicator({ zoomFactor }: Props) {
       setVisible(false);
       timerRef.current = null;
     }, HIDE_AFTER_MS);
-    return () => {
+  }, [zoomFactor]);
+
+  // Only unmount cancels a pending hide. Minor factor updates must leave it running.
+  useEffect(
+    () => () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
-    };
-  }, [zoomFactor]);
+    },
+    [],
+  );
 
   const percent = `${Math.round(zoomFactor * 100)}%`;
 
