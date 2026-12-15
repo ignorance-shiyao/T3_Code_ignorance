@@ -232,3 +232,41 @@ it("opens a thread card from the keyboard and restores its focus when closing de
     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
   }
 });
+
+it("uses the toolbar's optical glass in the off-canvas shelf and skips it in solid modes", async () => {
+  const preferences = readUiStylePreferences();
+  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
+  localStorage.removeItem(FLEET_STORAGE_KEY);
+  try {
+    await page.viewport(620, 620);
+    await act(() =>
+      updateUiStylePreferences({
+        uiStyle: "liquid-glass",
+        reducedTransparency: false,
+        reducedMotion: false,
+      }),
+    );
+    await using screen = await render(<FleetPage />);
+    const toggle = screen.getByRole("button", { name: /Off-canvas threads/ });
+    const footer = () => toggle.element().closest("footer")!;
+    expect(footer()).toHaveAttribute("data-fleet-thread-shelf", "");
+    await expect.poll(() => footer().hasAttribute("data-glass-ready")).toBe(true);
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    await act(() => updateUiStylePreferences({ reducedTransparency: true }));
+    await expect.poll(() => footer().hasAttribute("data-glass-host")).toBe(false);
+    expect(getComputedStyle(footer()).backdropFilter).toBe("none");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    await act(() => updateUiStylePreferences({ reducedTransparency: false, reducedMotion: true }));
+    await expect.poll(() => footer().hasAttribute("data-glass-host")).toBe(false);
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    await act(() => updateUiStylePreferences({ uiStyle: "flat", reducedMotion: false }));
+    expect(footer()).not.toHaveAttribute("data-glass-host");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
+    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+    await act(() => updateUiStylePreferences(preferences));
+  }
+});

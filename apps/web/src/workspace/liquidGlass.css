@@ -360,6 +360,22 @@ html[data-ui-style="liquid-glass"] [data-diffs-header] {
   box-shadow: var(--lg-specular-top);
 }
 
+/* The bottom disclosure shares the navigation material without a stacked border. */
+html[data-ui-style="liquid-glass"] [data-fleet-thread-shelf] {
+  background-color: var(--lg-surface-subtle) !important;
+  border-top-color: var(--lg-line);
+  backdrop-filter: var(--lg-blur-standard);
+  -webkit-backdrop-filter: var(--lg-blur-standard);
+  box-shadow: var(--lg-specular-top);
+}
+
+html[data-ui-style="liquid-glass"] [data-fleet-thread-shelf][data-glass-ready] {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
 html[data-ui-style="liquid-glass"] [data-preview-url-input] {
   border-radius: 9999px;
   background-color: var(--lg-surface-floating) !important;

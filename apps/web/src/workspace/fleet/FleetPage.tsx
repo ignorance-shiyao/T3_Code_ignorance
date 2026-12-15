@@ -1550,6 +1550,8 @@ export function FleetPage({
 
       {/* Bottom Collapsible Unpinned Shelf */}
       <footer
+        data-fleet-thread-shelf=""
+        data-glass-host={webglGlassActive ? "" : undefined}
         className="relative z-20 shrink-0 border-t border-border/70 bg-card/90"
         onKeyDown={(event) => {
           if (
@@ -1564,13 +1566,14 @@ export function FleetPage({
           shelfToggleRef.current?.focus({ preventScroll: true });
         }}
       >
+        <T3GlassToolbarLayer />
         <button
           ref={shelfToggleRef}
           type="button"
           aria-expanded={shelfOpen}
           aria-controls={shelfId}
           onClick={() => setShelfOpen((open) => !open)}
-          className="flex w-full items-center justify-between px-5 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+          className="relative z-10 flex w-full items-center justify-between px-5 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
         >
           <span className="flex items-center gap-2 font-medium">
             <LayersIcon className="size-3.5" />
@@ -1590,7 +1593,7 @@ export function FleetPage({
           id={shelfId}
           hidden={!shelfOpen}
           className={cn(
-            "gap-2 overflow-x-auto border-t border-border/60 px-5 py-2.5",
+            "relative z-10 gap-2 overflow-x-auto border-t border-border/60 px-5 py-2.5",
             shelfOpen ? "flex" : "hidden",
           )}
         >
