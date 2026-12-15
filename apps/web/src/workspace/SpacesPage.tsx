@@ -181,9 +181,11 @@ export function SpacesPage() {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <aside
           data-spaces-navigation=""
-          className="flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
+          data-glass-host={webglGlassActive ? "" : undefined}
+          className="relative flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
         >
-          <div className="shrink-0 p-3">
+          <T3GlassToolbarLayer />
+          <div className="relative z-10 shrink-0 p-3">
             <InputGroup className="min-w-0">
               <InputGroupInput
                 ref={searchRef}
@@ -226,7 +228,7 @@ export function SpacesPage() {
             </InputGroup>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <div className="relative z-10 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {filteredProjects.length === 0 ? (
               <p className="px-2 py-4 text-xs text-muted-foreground">
                 {gt`No matching project spaces.`}

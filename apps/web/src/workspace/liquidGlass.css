@@ -882,7 +882,12 @@ html[data-ui-style="liquid-glass"] [data-glass-workspace] {
 
 /* Also prevent a stale per-surface --lg-optics during a preference change. */
 html[data-ui-style="liquid-glass"][data-reduced-transparency="true"]
-  :is(.ade-page-header, [data-workspace-toolbar], [data-workspace-filters]) {
+  :is(
+    .ade-page-header,
+    [data-workspace-toolbar],
+    [data-workspace-filters],
+    [data-spaces-navigation]
+  ) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
