@@ -1192,21 +1192,24 @@ export function AgentBoardPage({
 
             {viewMode === "list" ? (
               <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
-                <table className="w-full border-collapse text-left text-xs">
+                <table className="w-full border-collapse text-left text-xs max-sm:table-fixed">
                   <thead>
                     <tr className="border-b border-border/70 bg-muted/40 text-muted-foreground">
-                      <th className="px-3.5 py-2.5 font-medium">{gt`Priority`}</th>
-                      <th className="px-3.5 py-2.5 font-medium">{gt`Title`}</th>
-                      <th className="px-3.5 py-2.5 font-medium">{gt`Project`}</th>
-                      <th className="px-3.5 py-2.5 font-medium">{gt`Status`}</th>
-                      <th className="px-3.5 py-2.5 font-medium">{gt`Progress`}</th>
-                      <th className="px-3.5 py-2.5 font-medium">{gt`Scheduled`}</th>
+                      <th className="px-3.5 py-2.5 font-medium max-sm:w-14 max-sm:px-2">{gt`Priority`}</th>
+                      <th className="px-3.5 py-2.5 font-medium max-sm:px-2">{gt`Title`}</th>
+                      <th className="hidden px-3.5 py-2.5 font-medium sm:table-cell">{gt`Project`}</th>
+                      <th className="px-3.5 py-2.5 font-medium max-sm:w-20 max-sm:px-2">{gt`Status`}</th>
+                      <th className="hidden px-3.5 py-2.5 font-medium sm:table-cell">{gt`Progress`}</th>
+                      <th className="hidden px-3.5 py-2.5 font-medium sm:table-cell">{gt`Scheduled`}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filtered.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                        <td colSpan={3} className="px-4 py-8 text-center text-muted-foreground sm:hidden">
+                          {gt`No tasks`}
+                        </td>
+                        <td colSpan={6} className="hidden px-4 py-8 text-center text-muted-foreground sm:table-cell">
                           {gt`No tasks`}
                         </td>
                       </tr>
@@ -1215,6 +1218,9 @@ export function AgentBoardPage({
                         const st = boardStatus(task, statuses.get(task.id));
                         const pct = boardProgress(task, st);
                         const prio = task.priority ?? "medium";
+                        const projectTitle =
+                          projectByKey.get(scopedKey(task.environmentId, task.projectId))?.title ??
+                          gt`Project unavailable`;
                         const openDetails = () => {
                           setSelected(task.id);
                           setError("");
@@ -1225,19 +1231,19 @@ export function AgentBoardPage({
                             onClick={openDetails}
                             className={`cursor-pointer border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/35 ${selected === task.id ? "bg-primary/5" : ""}`}
                           >
-                            <td className="px-3.5 py-2.5">
+                            <td className="px-3.5 py-2.5 max-sm:px-2 max-sm:align-top">
                               <span
                                 className={`inline-flex rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
                               >
                                 {priorityCode[prio]}
                               </span>
                             </td>
-                            <td className="px-3.5 py-2.5 font-medium text-foreground">
+                            <td className="px-3.5 py-2.5 font-medium text-foreground max-sm:px-2">
                               <button
                                 type="button"
                                 ref={selected === task.id ? selectedTaskButton : undefined}
                                 aria-current={selected === task.id ? "true" : undefined}
-                                className="w-full rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                                className="w-full rounded-sm text-left hover:underline focus-visible:ring-2 max-sm:wrap-anywhere focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   openDetails();
@@ -1245,20 +1251,37 @@ export function AgentBoardPage({
                               >
                                 {task.title}
                               </button>
+                              <dl className="mt-1 min-w-0 font-normal text-muted-foreground sm:hidden">
+                                <dt className="sr-only">{gt`Project`}</dt>
+                                <dd className="wrap-anywhere">{projectTitle}</dd>
+                              </dl>
                             </td>
-                            <td className="px-3.5 py-2.5 text-muted-foreground">
-                              {projectByKey.get(scopedKey(task.environmentId, task.projectId))
-                                ?.title ?? gt`Project unavailable`}
+                            <td className="hidden px-3.5 py-2.5 text-muted-foreground sm:table-cell">
+                              {projectTitle}
                             </td>
-                            <td className="px-3.5 py-2.5">
+                            <td className="px-3.5 py-2.5 max-sm:px-2 max-sm:align-top">
                               <span
-                                className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium ${statusAppearance[st].pill}`}
+                                className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium max-sm:px-1.5 max-sm:wrap-anywhere ${statusAppearance[st].pill}`}
                               >
                                 {labels[st]}
                               </span>
+                              <dl className="mt-1 min-w-0 space-y-0.5 text-2xs text-muted-foreground tabular-nums sm:hidden">
+                                <div>
+                                  <dt className="sr-only">{gt`Progress`}</dt>
+                                  <dd>{pct}%</dd>
+                                </div>
+                                <div>
+                                  <dt className="sr-only">{gt`Scheduled`}</dt>
+                                  <dd className="wrap-anywhere">
+                                    {task.scheduledAt?.replace(/^(\d{4}-\d{2}-\d{2})T(?=\d)/u, "$1 ") ?? "-"}
+                                  </dd>
+                                </div>
+                              </dl>
                             </td>
-                            <td className="px-3.5 py-2.5 tabular-nums font-medium">{pct}%</td>
-                            <td className="px-3.5 py-2.5 tabular-nums text-muted-foreground">
+                            <td className="hidden px-3.5 py-2.5 tabular-nums font-medium sm:table-cell">
+                              {pct}%
+                            </td>
+                            <td className="hidden px-3.5 py-2.5 tabular-nums text-muted-foreground sm:table-cell">
                               {task.scheduledAt ?? "-"}
                             </td>
                           </tr>
