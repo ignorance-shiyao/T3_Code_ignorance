@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
 import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
@@ -92,7 +92,13 @@ export function OpticalChartLens({
   const { uiStyle } = useUiStyle();
   const reducedTransparency = useReducedTransparency();
   const [pos, setPos] = useState<{ x: number; y: number }>({ x: 180, y: 64 });
-  const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null);
+  const dragOffsetRef = useRef<{
+    pointerId: number;
+    target: HTMLDivElement;
+    dx: number;
+    dy: number;
+  } | null>(null);
+  const visible = active && uiStyle === "liquid-glass" && !reducedTransparency;
   const lensRef = useOpticalGlass<HTMLDivElement>({
     strength: 37,
     blurPx: 0,
@@ -100,26 +106,61 @@ export function OpticalChartLens({
     enabled: active,
   });
 
-  if (!active || uiStyle !== "liquid-glass" || reducedTransparency) {
+  const stopDrag = useCallback((pointerId?: number) => {
+    const drag = dragOffsetRef.current;
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+    // Clear first: releasing capture can send a second lostpointercapture event.
+    dragOffsetRef.current = null;
+    if (drag.target.hasPointerCapture(drag.pointerId)) {
+      drag.target.releasePointerCapture(drag.pointerId);
+    }
+  }, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop transient pointer capture when the window or lens is hidden
+  useEffect(() => {
+    if (!visible) return;
+    const onBlur = () => stopDrag();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") stopDrag();
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopDrag();
+    };
+  }, [visible, stopDrag]);
+
+  if (!visible) {
     return null;
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const lens = lensRef.current;
-    if (!lens) return;
+    if (!lens || event.button !== 0 || dragOffsetRef.current) return;
+    try {
+      lens.setPointerCapture(event.pointerId);
+    } catch {
+      return;
+    }
     const rect = lens.getBoundingClientRect();
     dragOffsetRef.current = {
+      pointerId: event.pointerId,
+      target: lens,
       dx: event.clientX - rect.left,
       dy: event.clientY - rect.top,
     };
-    lens.setPointerCapture(event.pointerId);
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragOffsetRef.current;
     const container = containerRef.current;
     const lens = lensRef.current;
-    if (!drag || !container || !lens) return;
+    if (!drag || drag.pointerId !== event.pointerId || !container || !lens) return;
+    if (event.buttons === 0) {
+      stopDrag(event.pointerId);
+      return;
+    }
     const bounds = container.getBoundingClientRect();
     const maxX = Math.max(0, bounds.width - lens.offsetWidth);
     const maxY = Math.max(0, bounds.height - lens.offsetHeight);
@@ -129,9 +170,7 @@ export function OpticalChartLens({
     });
   };
 
-  const handlePointerUp = () => {
-    dragOffsetRef.current = null;
-  };
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => stopDrag(event.pointerId);
 
   return (
     <div
@@ -142,6 +181,7 @@ export function OpticalChartLens({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handlePointerUp}
       className="ade-optical-lens ade-optic-dynamic absolute z-20 flex h-22 w-46 cursor-grab touch-none items-center justify-center rounded-4xl select-none active:cursor-grabbing"
       style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
     >
