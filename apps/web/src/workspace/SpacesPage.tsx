@@ -202,12 +202,10 @@ export function SpacesPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Link to="/agent-board">
-            <Button type="button" size="xs" variant="outline">
-              <PanelsTopLeftIcon className="size-3.5" />
-              <span>{gt`Task orchestration`}</span>
-            </Button>
-          </Link>
+          <Button size="xs" variant="outline" render={<Link to="/agent-board" />}>
+            <PanelsTopLeftIcon className="size-3.5" aria-hidden="true" />
+            <span>{gt`Task orchestration`}</span>
+          </Button>
         </div>
       </header>
 
