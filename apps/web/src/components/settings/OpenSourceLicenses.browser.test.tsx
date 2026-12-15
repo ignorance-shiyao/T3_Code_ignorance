@@ -68,6 +68,16 @@ it("formats license filtering as glass, preserves IME Escape, and restores Setti
       }),
     );
     await expect.element(search).toHaveValue("synthetic");
+    const legacyImeEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(legacyImeEscape, "keyCode", { value: 229 });
+    expect(legacyImeEscape.isComposing).toBe(false);
+    search.element().dispatchEvent(legacyImeEscape);
+    await expect.element(search).toHaveValue("synthetic");
+    await expect.element(search).toHaveFocus();
     html.dataset.uiStyle = "flat";
     expect(getComputedStyle(group).borderRadius).toBe(flatRadius);
     await userEvent.keyboard("{Escape}");
