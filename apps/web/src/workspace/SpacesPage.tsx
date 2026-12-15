@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -20,6 +21,7 @@ import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
+import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useProjects } from "../state/entities";
 import { environmentThreadShells } from "../state/threads";
 import { useBoardTasksSnapshot } from "./decisionQueue";
@@ -49,6 +51,7 @@ export function SpacesPage() {
     returned: gt`Returned`,
   };
   const navigate = useNavigate();
+  const openNewThread = useNewThreadHandler();
   const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
@@ -336,16 +339,29 @@ export function SpacesPage() {
                       {gt`${spaceThreads.length} threads · ${spaceTasks.length} tasks`}
                     </p>
                   </div>
-                  {leadThread ? (
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
                       size="xs"
-                      onClick={() => openThread(leadThread.environmentId, leadThread.id)}
+                      variant={leadThread ? "outline" : "default"}
+                      onClick={() =>
+                        void openNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id))
+                      }
                     >
-                      <span>{gt`Open lead thread`}</span>
-                      <ArrowUpRightIcon className="size-3.5" />
+                      <PlusIcon aria-hidden="true" className="size-3.5" />
+                      <span>{gt`New thread`}</span>
                     </Button>
-                  ) : null}
+                    {leadThread ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        onClick={() => openThread(leadThread.environmentId, leadThread.id)}
+                      >
+                        <span>{gt`Open lead thread`}</span>
+                        <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
