@@ -224,3 +224,67 @@ it("keeps the Review Center title and details on the same dark field surface", a
     });
   }
 });
+
+it("keeps Review Center's native select controls consistent across glass modes", async () => {
+  const { getThemeSnapshot, setAppearanceMode } = await import("../hooks/useTheme");
+  const { readUiStylePreferences, updateUiStylePreferences } = await import("./uiStyleStore");
+  const settings = readUiStylePreferences();
+  const appearance = getThemeSnapshot().appearanceMode;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const pixel = canvas.getContext("2d")!;
+  const rgba = (css: string) => {
+    pixel.clearRect(0, 0, 1, 1);
+    pixel.fillStyle = "transparent";
+    pixel.fillStyle = css;
+    pixel.fillRect(0, 0, 1, 1);
+    return Array.from(pixel.getImageData(0, 0, 1, 1).data);
+  };
+  try {
+    await using screen = await render(<ReviewCenterPage />);
+    const status = screen.getByRole("combobox", { name: "Filter by status" });
+    const type = screen.getByRole("combobox", { name: "Feedback type" });
+    const controls = [
+      screen.getByRole("combobox", { name: "Target thread for feedback" }),
+      type,
+      screen.getByRole("combobox", { name: "Project", exact: true }),
+      status,
+    ];
+    await status.selectOptions("pending");
+    await type.selectOptions("code_diff");
+    for (const [mode, uiStyle, reducedTransparency] of [
+      ["light", "flat", false],
+      ["light", "liquid-glass", false],
+      ["dark", "liquid-glass", false],
+      ["dark", "liquid-glass", true],
+    ] as const) {
+      await act(() => {
+        setAppearanceMode(mode);
+        updateUiStylePreferences({ uiStyle, reducedTransparency, reducedMotion: true });
+      });
+      const token = uiStyle === "flat" ? "--background" : "--lg-surface-standard";
+      const css = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+      expect(css).not.toBe("");
+      const expected = rgba(css);
+      expect(expected[3]).toBeGreaterThan(0);
+      for (const control of controls) {
+        const element = control.element();
+        expect(element.tagName).toBe("SELECT");
+        await expect.poll(() => rgba(getComputedStyle(element).backgroundColor)).toEqual(expected);
+        expect(getComputedStyle(element).backdropFilter).toBe("none");
+        if (uiStyle === "liquid-glass")
+          expect(getComputedStyle(element).borderLeftWidth).toBe(
+            getComputedStyle(element).borderRightWidth,
+          );
+      }
+      await expect.element(status).toHaveValue("pending");
+      await expect.element(type).toHaveValue("code_diff");
+    }
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(settings);
+    });
+  }
+});

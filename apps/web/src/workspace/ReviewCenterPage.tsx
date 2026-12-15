@@ -190,6 +190,7 @@ export function ReviewCenterPage() {
         <div className="flex flex-wrap items-center gap-2">
           {availableThreads.length > 0 ? (
             <select
+              data-review-select=""
               aria-label={gt`Target thread for feedback`}
               value={selectedThread ? `${selectedThread.environmentId}:${selectedThread.id}` : ""}
               onChange={(event) => {
@@ -284,6 +285,7 @@ export function ReviewCenterPage() {
 
             <div className="grid gap-2.5 sm:grid-cols-3">
               <select
+                data-review-select=""
                 aria-label={gt`Feedback type`}
                 value={draftKind}
                 onChange={(event) => setDraftKind(event.currentTarget.value as ReviewItemKind)}
@@ -295,6 +297,7 @@ export function ReviewCenterPage() {
               </select>
 
               <select
+                data-review-select=""
                 aria-label={gt`Project`}
                 value={draftProjectKey}
                 onChange={(event) => setDraftProjectKey(event.currentTarget.value)}
@@ -413,6 +416,7 @@ export function ReviewCenterPage() {
             </RadioGroupPrimitive>
 
             <select
+              data-review-select=""
               aria-label={gt`Filter by status`}
               value={statusFilter}
               onChange={(event) =>
