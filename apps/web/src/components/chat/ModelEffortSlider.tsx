@@ -1,5 +1,5 @@
 import type { ProviderOptionChoice } from "@t3tools/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import {
@@ -37,15 +37,51 @@ export function ModelEffortSlider({
   readonly valueLabel: string | null;
 }) {
   const sliderRef = useRef<HTMLInputElement>(null);
-  const [dragging, setDragging] = useState(false);
+  const [dragPointer, setDragPointer] = useState<number | null>(null);
   const webglGlassActive = useWebGL2GlassActive();
   const selected = choices.findIndex((choice) => choice.id === value);
   const defaultIndex = choices.findIndex((choice) => choice.isDefault);
   const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
   const choice = choices[index];
+  const max = choices.length - 1;
+  const canAnimateDrag = webglGlassActive && !locked && max > 0;
+  const dragging = canAnimateDrag && dragPointer !== null;
+  const endDrag = (pointerId?: number) => {
+    setDragPointer((current) => (pointerId === undefined || pointerId === current ? null : current));
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settle the visual thumb if native range input loses its pointer or owning window
+  useEffect(() => {
+    if (dragPointer === null) return;
+    const document = sliderRef.current?.ownerDocument;
+    const window = document?.defaultView;
+    if (!canAnimateDrag || !document || !window || document.hidden) {
+      setDragPointer(null);
+      return;
+    }
+
+    const onWindowBlur = () => setDragPointer(null);
+    const onVisibilityChange = () => {
+      if (document.hidden) onWindowBlur();
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (event.pointerId === dragPointer)
+        setDragPointer((current) => (current === dragPointer ? null : current));
+    };
+
+    window.addEventListener("blur", onWindowBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pointerup", onPointerEnd, true);
+    window.addEventListener("pointercancel", onPointerEnd, true);
+    return () => {
+      window.removeEventListener("blur", onWindowBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pointerup", onPointerEnd, true);
+      window.removeEventListener("pointercancel", onPointerEnd, true);
+    };
+  }, [canAnimateDrag, dragPointer]);
+
   if (!choice) return null;
   const readout = locked ? (valueLabel ?? choice.label) : choice.label;
-  const max = choices.length - 1;
   const atMax = max > 0 && index === max && !locked;
   const fraction = max > 0 ? index / max : 1;
   // Positions run between the thumb's centre at either end, matching the native range input.
@@ -136,10 +172,14 @@ export function ModelEffortSlider({
           data-effort-slider
           data-effort-row
           className="absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-transparent opacity-0 disabled:cursor-default [&::-moz-range-thumb]:size-5 [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none"
-          onPointerDown={() => setDragging(true)}
-          onPointerUp={() => setDragging(false)}
-          onPointerCancel={() => setDragging(false)}
-          onBlur={() => setDragging(false)}
+          onPointerDown={(event) => {
+            if (canAnimateDrag && event.isPrimary && event.button === 0)
+              setDragPointer((current) => current ?? event.pointerId);
+          }}
+          onPointerUp={(event) => endDrag(event.pointerId)}
+          onPointerCancel={(event) => endDrag(event.pointerId)}
+          onLostPointerCapture={(event) => endDrag(event.pointerId)}
+          onBlur={() => endDrag()}
           onChange={(event) => {
             const option = choices[event.currentTarget.valueAsNumber];
             if (option) onChange(option.id);
