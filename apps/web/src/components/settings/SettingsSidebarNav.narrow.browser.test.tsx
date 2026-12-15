@@ -75,3 +75,41 @@ it("keeps the desktop settings search available when Escape clears the query", a
   await expect.element(search).toHaveFocus();
   expect(screen.router?.state.location.pathname).toBe("/settings/general");
 });
+
+it("retains a valid active settings result when availability changes mid-search", async () => {
+  setup([
+    { ...THEME_ITEM, id: "theme-alpha", title: "Theme alpha" },
+    { ...THEME_ITEM, id: "theme-beta", title: "Theme beta" },
+    { ...THEME_ITEM, id: "theme-gamma", title: "Theme gamma" },
+  ]);
+  await page.viewport(390, 720);
+  const navigation = () => (
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/general" />
+    </SidebarProvider>
+  );
+  await using screen = await render(navigation(), { router: "/settings/general" });
+  await page.getByRole("button", { name: "Search settings", exact: true }).click();
+  const search = page.getByRole("combobox", { name: "Search settings", exact: true });
+  await search.fill("theme");
+  await userEvent.keyboard("{ArrowDown}");
+  await expect
+    .element(search)
+    .toHaveAttribute("aria-activedescendant", "settings-search-result-theme-beta");
+  setup([
+    { ...THEME_ITEM, id: "theme-beta", title: "Theme beta" },
+    { ...THEME_ITEM, id: "theme-gamma", title: "Theme gamma" },
+  ]);
+  await screen.rerender(navigation());
+  await expect.element(page.getByRole("option", { name: /Theme beta/ })).toBeVisible();
+  await expect
+    .element(search, { timeout: 1800 })
+    .toHaveAttribute("aria-activedescendant", "settings-search-result-theme-beta");
+  setup([{ ...THEME_ITEM, id: "theme-gamma", title: "Theme gamma" }]);
+  await screen.rerender(navigation());
+  await expect
+    .element(search, { timeout: 1800 })
+    .toHaveAttribute("aria-activedescendant", "settings-search-result-theme-gamma");
+  await expect.element(search).toHaveFocus();
+  await expect.element(search).toHaveValue("theme");
+});

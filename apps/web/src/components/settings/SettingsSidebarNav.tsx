@@ -152,7 +152,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
-  const [activeResultIndex, setActiveResultIndex] = useState(0);
+  const [activeResultId, setActiveResultId] = useState<string | null>(null);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(
@@ -162,11 +162,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
-  const maxResultIndex = Math.max(results.length - 1, 0);
-  // Persist the clamp so a shrink-then-recover of results keeps the clamped highlight.
-  if (activeResultIndex > maxResultIndex) {
+  const activeMatchIndex = results.findIndex((item) => item.id === activeResultId);
+  const activeResultIndex = activeMatchIndex < 0 ? 0 : activeMatchIndex;
+  // Preserve the same setting across capability and locale changes, not its old row number.
+  // If it disappears, fall back once without jumping back if the setting later returns.
+  if (activeResultId !== null && activeMatchIndex < 0) {
     setScrollActiveResult(true);
-    setActiveResultIndex(maxResultIndex);
+    setActiveResultId(null);
   }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the find and slash search shortcuts
@@ -226,7 +228,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const clearSearch = () => {
     setQuery("");
     setScrollActiveResult(true);
-    setActiveResultIndex(0);
+    setActiveResultId(null);
   };
   const handleSearchResultClick = (item: SettingsSearchItem) => {
     clearSearch();
@@ -263,7 +265,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       event.preventDefault();
       const next = (activeResultIndex + 1) % results.length;
       setScrollActiveResult(true);
-      setActiveResultIndex(next);
+      setActiveResultId(results[next]?.id ?? null);
       const result = results[next];
       if (result) preloadSection(result.to);
       return;
@@ -272,7 +274,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       event.preventDefault();
       const next = (activeResultIndex - 1 + results.length) % results.length;
       setScrollActiveResult(true);
-      setActiveResultIndex(next);
+      setActiveResultId(results[next]?.id ?? null);
       const result = results[next];
       if (result) preloadSection(result.to);
       return;
@@ -314,7 +316,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 onChange={(event) => {
                   setQuery(event.currentTarget.value);
                   setScrollActiveResult(true);
-                  setActiveResultIndex(0);
+                  setActiveResultId(null);
                 }}
                 onKeyDown={handleSearchKeyDown}
                 onFocus={() => setCompactSearchOpen(true)}
@@ -386,7 +388,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       className="h-auto min-h-10"
                       onMouseMove={() => {
                         setScrollActiveResult(false);
-                        setActiveResultIndex(index);
+                        setActiveResultId(item.id);
                       }}
                       onPointerEnter={() => preloadSection(item.to)}
                       onClick={() => handleSearchResultClick(item)}
