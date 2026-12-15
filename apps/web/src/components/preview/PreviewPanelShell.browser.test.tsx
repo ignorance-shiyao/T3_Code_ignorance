@@ -1,3 +1,4 @@
+import { useResizeDrag } from "~/hooks/useResizeDrag";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -149,4 +150,80 @@ describe("PreviewPanelShell resize", () => {
       localStorage.removeItem(storageKey);
     }
   });
+
+  it("commits the panel width and clears drag styles when the page hides without blur", async () => {
+    const storageKey = "test:preview-panel-hide-during-resize";
+    const original = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    let visible: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visible });
+    const panel = (open: boolean) => (
+      <div style={{ width: 1000 }}>
+        <PreviewPanelShell mode="inline" defaultWidth={400} widthStorageKey={storageKey} open={open}>
+          <div role="region" aria-label="Panel content" />
+        </PreviewPanelShell>
+      </div>
+    );
+    try {
+      using _width = stubGlobal("innerWidth", 1000);
+      await using screen = await render(panel(true));
+      const handle = screen.getByRole("separator").element() as HTMLElement;
+      const host = handle.parentElement!;
+      const event = (name: string, clientX: number) => handle.dispatchEvent(new PointerEvent(name,{
+        bubbles: true, pointerId: 13, button: 0, buttons: 1, clientX,
+      }));
+      let captured = false;
+      using _start = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => { captured = true; });
+      using _end = vi.spyOn(handle, "releasePointerCapture").mockImplementation(() => { captured = false; });
+      using _captured = vi.spyOn(handle, "hasPointerCapture").mockImplementation(() => captured);
+      await act(() => { event("pointerdown",500); event("pointermove",460); });
+      await vi.waitFor(() => expect(host.getBoundingClientRect().width).toBe(440));
+      expect(document.body.style.cursor).toBe("col-resize");
+      await act(() => { visible="hidden";document.dispatchEvent(new Event("visibilitychange")); });
+      expect(captured).toBe(false);
+      expect(document.body.style.cursor).not.toBe("col-resize");
+      await expect.element(screen.getByRole("separator")).toHaveAttribute("aria-valuenow","440");
+      await act(() => { visible="visible";document.dispatchEvent(new Event("visibilitychange"));event("pointermove",420); });
+      expect(host.getBoundingClientRect().width).toBe(440);
+    } finally {
+      if(original)Object.defineProperty(document,"visibilityState",original);
+      else Reflect.deleteProperty(document,"visibilityState");
+      localStorage.removeItem(storageKey);
+    }
+  });
+});
+
+it("cancels transient restore gestures instead of committing when hidden", async () => {
+  const finish = vi.fn();
+  const cleanup = vi.fn();
+  function CancelOnlyResize() {
+    const { ref, onPointerDown, onPointerMove, onPointerUp } = useResizeDrag<HTMLButtonElement>(()=>({
+      width:0,edge:"right",bounds:{min:0,max:300},cancelOnInterrupt:true,
+      resize:(width)=>width,
+      finish,
+      cleanup,
+    }));
+    return <button type="button" ref={ref} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}>Restore sidebar</button>;
+  }
+  const original=Object.getOwnPropertyDescriptor(document,"visibilityState");
+  let state:DocumentVisibilityState="visible";
+  Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>state});
+  try {
+    await using screen=await render(<CancelOnlyResize/>);
+    const h=screen.getByRole("button",{name:"Restore sidebar"}).element() as HTMLElement;
+    using _capture=vi.spyOn(h,"setPointerCapture").mockImplementation(()=>{});
+    const dispatch=(type:string,clientX:number)=>h.dispatchEvent(new PointerEvent(type,{
+      bubbles:true,pointerType:"mouse",button:0,buttons:1,pointerId:18,clientX,
+    }));
+    await act(()=>{dispatch("pointerdown",0);dispatch("pointermove",80);});
+    expect(document.body.style.cursor).toBe("col-resize");
+    await act(()=>{state="hidden";document.dispatchEvent(new Event("visibilitychange"));});
+    expect(cleanup).toHaveBeenCalledExactlyOnceWith(false);
+    expect(finish).not.toHaveBeenCalled();
+    await act(()=>{state="visible";document.dispatchEvent(new Event("visibilitychange"));dispatch("pointerup",80);});
+    expect(finish).not.toHaveBeenCalled();
+  } finally {
+    if(original)Object.defineProperty(document,"visibilityState",original);
+    else Reflect.deleteProperty(document,"visibilityState");
+  }
 });

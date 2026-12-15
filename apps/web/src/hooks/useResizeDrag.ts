@@ -30,6 +30,7 @@ interface ActiveDrag<T extends HTMLElement> {
   moved: boolean;
   frame: number | null;
   onBlur: () => void;
+  onVisibilityChange: () => void;
 }
 
 function createResizeDrag<T extends HTMLElement>() {
@@ -49,6 +50,7 @@ function createResizeDrag<T extends HTMLElement>() {
     if (!active) return;
     if (active.frame !== null) cancelAnimationFrame(active.frame);
     window.removeEventListener("blur", active.onBlur);
+    document.removeEventListener("visibilitychange", active.onVisibilityChange);
     if (commit) flush();
     // Release can synchronously dispatch lostpointercapture.
     drag = null;
@@ -92,7 +94,11 @@ function createResizeDrag<T extends HTMLElement>() {
       event.preventDefault();
       event.stopPropagation();
       const onBlur = () => finish(!session.cancelOnInterrupt);
+      const onVisibilityChange = () => {
+        if (document.visibilityState === "hidden") onBlur();
+      };
       window.addEventListener("blur", onBlur);
+      document.addEventListener("visibilitychange", onVisibilityChange);
       drag = {
         session,
         target: event.currentTarget,
@@ -103,6 +109,7 @@ function createResizeDrag<T extends HTMLElement>() {
         moved: false,
         frame: null,
         onBlur,
+        onVisibilityChange,
       };
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
