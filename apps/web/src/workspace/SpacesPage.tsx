@@ -32,6 +32,8 @@ import {
   useSpacesMetadata,
 } from "./spacesStore";
 
+const linkedThreadBatchSize = 12;
+
 interface SpaceEditorDraft {
   readonly decision?: string;
   readonly harnessRules?: string | undefined;
@@ -53,6 +55,8 @@ export function SpacesPage() {
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
+  const [linkedLimits, setLinkedLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
   const [draftsBySpace, setDraftsBySpace] = useState<ReadonlyMap<string, SpaceEditorDraft>>(
     () => new Map(),
   );
@@ -104,6 +108,16 @@ export function SpacesPage() {
         )
         .toSorted((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
     : [];
+
+  const linkedLimit = (activeSpaceKey && linkedLimits.get(activeSpaceKey)) || linkedThreadBatchSize;
+  const revealLinkedThreads = () => {
+    const next = spaceThreads[linkedLimit];
+    if (!activeSpaceKey || !next) return;
+    pendingLinkedFocus.current = { spaceKey: activeSpaceKey, threadId: next.id };
+    setLinkedLimits((previous) =>
+      new Map(previous).set(activeSpaceKey, linkedLimit + linkedThreadBatchSize),
+    );
+  };
 
   const spaceTasks = activeProject
     ? boardTasks.filter(
@@ -370,25 +384,49 @@ export function SpacesPage() {
                       {gt`No active threads in this space yet.`}
                     </p>
                   ) : (
-                    <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
-                      {spaceThreads.slice(0, 12).map((thread) => (
-                        <button
-                          key={thread.id}
-                          type="button"
-                          onClick={() => openThread(thread.environmentId, thread.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/50"
-                        >
-                          <span className="truncate font-medium text-foreground">
-                            {thread.title}
-                          </span>
-                          {leadThread?.id === thread.id ? (
-                            <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-3xs font-medium text-primary">
-                              {gt`Lead`}
+                    <>
+                      <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
+                        {spaceThreads.slice(0, linkedLimit).map((thread) => (
+                          <button
+                            key={thread.id}
+                            type="button"
+                            ref={(row) => {
+                              const pending = pendingLinkedFocus.current;
+                              if (
+                                row &&
+                                pending?.spaceKey === activeSpaceKey &&
+                                pending.threadId === thread.id
+                              ) {
+                                pendingLinkedFocus.current = null;
+                                row.focus();
+                              }
+                            }}
+                            onClick={() => openThread(thread.environmentId, thread.id)}
+                            className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                          >
+                            <span className="truncate font-medium text-foreground">
+                              {thread.title}
                             </span>
-                          ) : null}
-                        </button>
-                      ))}
-                    </div>
+                            {leadThread?.id === thread.id ? (
+                              <span className="shrink-0 rounded-full bg-primary/12 px-1.5 py-0.5 text-3xs font-medium text-primary">
+                                {gt`Lead`}
+                              </span>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                      {spaceThreads.length > linkedLimit ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          className="mt-2"
+                          onClick={revealLinkedThreads}
+                        >
+                          {gt`Show more`}
+                        </Button>
+                      ) : null}
+                    </>
                   )}
                 </section>
 
