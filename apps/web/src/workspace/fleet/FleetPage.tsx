@@ -839,7 +839,10 @@ export function FleetPage({
       {graph.frames.length > 0 ||
       graph.projects.length > 1 ||
       (isSearching && graph.projects.length > 0) ? (
-        <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 bg-background/80 px-3 py-1.5 sm:px-5">
+        <div
+          data-surface-subheader=""
+          className="relative z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 bg-background/80 px-3 py-1.5 sm:px-5"
+        >
           {graph.frames.length > 0 ? (
             <div className="flex shrink-0 items-center gap-1">
               <Button

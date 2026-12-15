@@ -345,3 +345,30 @@ it("moves keyboard focus to the reverse action when bulk disclosure disables its
   await expect.element(open).toBeDisabled();
   await expect.element(fold).toHaveFocus();
 });
+
+it("shares the dark glass material across host and project controls without replacing either", async () => {
+  using _restore = prepareFleet("liquid-glass");
+  const html = document.documentElement;
+  const dark = html.classList.contains("dark");
+  try {
+    html.classList.add("dark");
+    await page.viewport(390, 844);
+    await using screen = await render(<div className="flex h-dvh flex-col"><FleetPage /></div>);
+    const fold = screen.getByRole("button", {name:"Collapse all"});
+    const toolbar = fold.element().closest("[data-surface-subheader]") ?? fold.element().parentElement!.parentElement!;
+    const header = screen.container.querySelector("header")!;
+    expect(getComputedStyle(toolbar).backdropFilter).toContain("blur");
+    expect(getComputedStyle(header).backdropFilter).toContain("blur");
+    const token = getComputedStyle(toolbar).getPropertyValue("--lg-surface-subtle").trim();
+    expect(getComputedStyle(toolbar).backgroundColor).toBe(token);
+    updateUiStylePreferences({reducedTransparency:true});
+    await expect.poll(()=>getComputedStyle(toolbar).backdropFilter).toBe("none");
+    (fold.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("button", {name:"Expand all"})).toHaveFocus();
+    updateUiStylePreferences({uiStyle:"flat"});
+    await expect.poll(()=>getComputedStyle(toolbar).backdropFilter).toBe("none");
+  } finally {
+    html.classList.toggle("dark",dark);
+  }
+});
