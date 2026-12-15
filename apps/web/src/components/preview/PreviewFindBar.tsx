@@ -63,8 +63,10 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
     search(next, { forward: true, newSession: true });
   };
 
+  const hasQuery = query.length > 0 && query === activeQuery.current;
+  const navigationDisabled = !hasQuery || !result || result.matches === 0;
   const step = (forward: boolean) => {
-    if (composing.current || query.length === 0) return;
+    if (composing.current || navigationDisabled) return;
     search(query, { forward, newSession: false });
   };
 
@@ -85,11 +87,9 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
     onClose();
   };
 
-  const hasQuery = query.length > 0 && query === activeQuery.current;
   const noResults = hasQuery && result !== null && result.matches === 0;
   const label =
     hasQuery && result ? `${result.matches === 0 ? 0 : result.active}/${result.matches}` : "";
-  const navigationDisabled = !hasQuery || !result || result.matches === 0;
 
   return (
     <div

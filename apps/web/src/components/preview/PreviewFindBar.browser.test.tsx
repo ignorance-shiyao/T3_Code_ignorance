@@ -134,3 +134,31 @@ it("sends only the committed Chinese composition to preview search", async () =>
   });
   await expect.element(field).toHaveFocus();
 });
+
+it("does not step a pending or empty preview find result with Enter", async () => {
+  bridge.findInPage.mockClear();
+  await using screen = await render(
+    <PreviewFindBar tabId="fixture-no-matches" focusRequestId={1} onClose={() => {}} />,
+    { router: false },
+  );
+  const field = screen.getByRole("searchbox", { name: "Find in page" });
+  await field.fill("synthetic missing text");
+  const next = screen.getByRole("button", { name: "Next match" });
+  await expect.element(next).toBeDisabled();
+  await userEvent.keyboard("{Enter}");
+  expect(bridge.findInPage).toHaveBeenCalledTimes(1);
+  await act(() => {
+    bridge.listener?.({ tabId: "fixture-no-matches", matches: 0, activeMatchOrdinal: 0 });
+  });
+  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(bridge.findInPage).toHaveBeenCalledTimes(1);
+  await act(() => {
+    bridge.listener?.({ tabId: "fixture-no-matches", matches: 2, activeMatchOrdinal: 1 });
+  });
+  await expect.element(next).not.toBeDisabled();
+  await userEvent.keyboard("{Enter}");
+  expect(bridge.findInPage).toHaveBeenLastCalledWith("fixture-no-matches", "synthetic missing text", {
+    forward: true,
+    newSession: false,
+  });
+});

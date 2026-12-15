@@ -1,15 +1,23 @@
+import type { DesktopPreviewFindResultEvent } from "@t3tools/contracts";
 import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { PreviewFindBar } from "./PreviewFindBar";
 
-const engine = vi.hoisted(() => ({ find: vi.fn(async () => {}), stop: vi.fn(async () => {}) }));
+const engine = vi.hoisted(() => ({
+  find: vi.fn(async () => {}),
+  stop: vi.fn(async () => {}),
+  listener: undefined as ((result: DesktopPreviewFindResultEvent) => void) | undefined,
+}));
 vi.mock("./previewBridge", () => ({
   previewBridge: {
     findInPage: engine.find,
     stopFindInPage: engine.stop,
-    onFindResult: () => () => {},
+    onFindResult: (listener: (result: DesktopPreviewFindResultEvent) => void) => {
+      engine.listener = listener;
+      return () => { engine.listener = undefined; };
+    },
   },
 }));
 
@@ -38,6 +46,9 @@ it("uses glass only on the preview search surface and keeps keyboard search afte
     const initialBackground = getComputedStyle(bar).backgroundColor;
     const initialFilter = getComputedStyle(bar).backdropFilter;
     await field.fill("sample");
+    await act(() => {
+      engine.listener?.({ tabId: "fixture", matches: 2, activeMatchOrdinal: 1 });
+    });
     html.dataset.uiStyle = "liquid-glass";
     expect(getComputedStyle(bar).backgroundColor).not.toBe(initialBackground);
     expect(getComputedStyle(bar).backdropFilter).toContain("blur");
@@ -45,6 +56,7 @@ it("uses glass only on the preview search surface and keeps keyboard search afte
     html.dataset.reducedTransparency = "true";
     expect(getComputedStyle(bar).backdropFilter).toBe("none");
     await expect.element(field).toHaveFocus();
+    await expect.element(screen.getByRole("button", { name: "Next match" })).not.toBeDisabled();
     await userEvent.keyboard("{Enter}");
     expect(engine.find).toHaveBeenLastCalledWith("fixture", "sample", {
       forward: true,
