@@ -43,6 +43,11 @@ interface SpaceEditorDraft {
 
 export function SpacesPage() {
   const gt = useGT();
+  const taskDecisionLabels = {
+    open: gt`Open`,
+    done: gt`Done`,
+    returned: gt`Returned`,
+  };
   const navigate = useNavigate();
   const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
@@ -458,7 +463,7 @@ export function SpacesPage() {
                               {task.title}
                             </span>
                             <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-3xs font-medium text-muted-foreground">
-                              {task.decision}
+                              {taskDecisionLabels[task.decision]}
                             </span>
                           </div>
                           {task.goal ? (
