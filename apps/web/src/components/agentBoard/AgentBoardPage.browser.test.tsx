@@ -339,9 +339,9 @@ it("navigates from the project task card to the validated board route and exact 
     const root=createRootRoute({component:Outlet});
     const shell=createRoute({getParentRoute:()=>root,id:"_chat",component:Outlet});
     const spaces=createRoute({getParentRoute:()=>shell,path:"/spaces",component:SpacesPage});
-    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",
-      validateSearch:agentBoardFileRoute.options.validateSearch,
-      component:agentBoardFileRoute.options.component});
+    const {validateSearch, component}=agentBoardFileRoute.options;
+    if (!validateSearch || !component) throw new Error("The task board route must expose a search validator and page");
+    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",validateSearch,component});
     const router=createRouter({routeTree:root.addChildren([shell.addChildren([spaces,board])]),
       history:createMemoryHistory({initialEntries:["/spaces"]}),disableGlobalCatchBoundary:true});
     await page.viewport(840,760);
@@ -350,8 +350,11 @@ it("navigates from the project task card to the validated board route and exact 
     (card.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     await expect.poll(()=>router.state.location.pathname).toBe("/agent-board");
-    await expect.element(screen.getByRole("complementary",{name:"Task details"})
-      .getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
+    const inspector=screen.getByRole("complementary",{name:"Task details"});
+    await expect.element(inspector.getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
+    await expect.element(inspector).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    expect(inspector.element().contains(document.activeElement)).toBe(true);
     expect(startTurn).not.toHaveBeenCalled();
     expect(localStorage.getItem(storageKey)).toBe(data);
   } finally { if(prior===null)localStorage.removeItem(storageKey); else localStorage.setItem(storageKey,prior); }
