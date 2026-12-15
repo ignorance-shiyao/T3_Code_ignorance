@@ -1,4 +1,6 @@
-import type { DesktopPreviewColorScheme } from "@t3tools/contracts";
+import {
+  DEFAULT_PREVIEW_ZOOM_FACTOR, PREVIEW_ZOOM_LEVELS, type DesktopPreviewColorScheme,
+} from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { useId } from "react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
@@ -92,6 +94,9 @@ export function PreviewMoreMenu({
   const zoomGroupLabelId = useId();
   const zoomLabel = `${Math.round(zoomFactor * 100)}%`;
   const disabled = !enabled;
+  const zoomTolerance = 0.001;
+  const lowestZoom = PREVIEW_ZOOM_LEVELS[0];
+  const highestZoom = PREVIEW_ZOOM_LEVELS[PREVIEW_ZOOM_LEVELS.length - 1]!;
   const zoomControl = "size-6 min-h-6 justify-center rounded-sm p-0 data-highlighted:outline-1 data-highlighted:outline-solid data-highlighted:outline-ring data-highlighted:outline-offset-1";
   return (
     <Menu>
@@ -141,7 +146,7 @@ export function PreviewMoreMenu({
             <MenuItem
               className={`${zoomControl} border border-border/70`}
               aria-label={gt`Zoom out`}
-              disabled={disabled}
+              disabled={disabled || zoomFactor <= lowestZoom + zoomTolerance}
               closeOnClick={false}
               onClick={actions.zoomOut}
             >
@@ -153,7 +158,7 @@ export function PreviewMoreMenu({
             <MenuItem
               className={`${zoomControl} border border-border/70`}
               aria-label={gt`Zoom in`}
-              disabled={disabled}
+              disabled={disabled || zoomFactor >= highestZoom - zoomTolerance}
               closeOnClick={false}
               onClick={actions.zoomIn}
             >
@@ -162,7 +167,7 @@ export function PreviewMoreMenu({
             <MenuItem
               className={zoomControl}
               aria-label={gt`Reset zoom`}
-              disabled={disabled}
+              disabled={disabled || Math.abs(zoomFactor - DEFAULT_PREVIEW_ZOOM_FACTOR) <= zoomTolerance}
               closeOnClick={false}
               onClick={actions.resetZoom}
             >

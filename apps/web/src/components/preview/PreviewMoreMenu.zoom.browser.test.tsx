@@ -30,3 +30,28 @@ it("reaches inline zoom actions via menu arrows without closing the popup", asyn
   await userEvent.keyboard("{ArrowDown}");
   await expect.element(page.getByRole("menuitem",{name:"Reset zoom",exact:true})).toHaveFocus();
 });
+
+it("disables only the zoom actions that cannot change the preview", async () => {
+  const noop=()=>{};
+  const zoomIn=vi.fn(),zoomOut=vi.fn(),resetZoom=vi.fn();
+  const item=(name:string)=>page.getByRole("menuitem",{name,exact:true});
+  const menu=(zoomFactor:number)=><PreviewMoreMenu enabled zoomFactor={zoomFactor}
+    colorScheme="system" deviceToolbarVisible={false} onToggleDeviceToolbar={noop} profileName={undefined}
+    actions={{hardReload:noop,setColorScheme:noop,zoomOut,zoomIn,resetZoom,clearCookies:noop,clearCache:noop}}/>;
+  await using screen=await render(menu(.25));
+  await screen.getByRole("button",{name:"Preview menu"}).click();
+  await expect.element(item("Zoom out")).toHaveAttribute("aria-disabled","true");
+  await expect.element(item("Zoom in")).not.toHaveAttribute("aria-disabled","true");
+  await expect.element(item("Reset zoom")).not.toHaveAttribute("aria-disabled","true");
+  await screen.rerender(menu(5));
+  await expect.element(item("Zoom in")).toHaveAttribute("aria-disabled","true");
+  await expect.element(item("Zoom out")).not.toHaveAttribute("aria-disabled","true");
+  await item("Zoom out").click();
+  expect(zoomOut).toHaveBeenCalledOnce();
+  await screen.rerender(menu(1));
+  await expect.element(item("Reset zoom")).toHaveAttribute("aria-disabled","true");
+  await expect.element(item("Zoom in")).not.toHaveAttribute("aria-disabled","true");
+  await expect.element(item("Zoom out")).not.toHaveAttribute("aria-disabled","true");
+  expect(zoomIn).not.toHaveBeenCalled();
+  expect(resetZoom).not.toHaveBeenCalled();
+});
