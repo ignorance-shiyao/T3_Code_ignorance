@@ -2796,7 +2796,7 @@ function CreateTaskModal({
                           ),
                         );
                       }}
-                      className={`shrink-0 rounded-md border-0 px-2 py-0.5 text-2xs font-semibold outline-none ${roleBadgeClass[step.role]}`}
+                      className={`shrink-0 rounded-md border-0 px-2 py-0.5 text-2xs font-semibold outline-none focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring ${roleBadgeClass[step.role]}`}
                     >
                       {boardRoles.map((roleOpt) => (
                         <option key={roleOpt} value={roleOpt}>
