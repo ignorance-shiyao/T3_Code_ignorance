@@ -312,6 +312,7 @@ export function SpacesPage() {
                   </div>
                   {spaceThreads.length > 0 ? (
                     <select
+                      data-space-lead-select=""
                       aria-label={gt`Lead agent thread`}
                       value={leadThread?.id ?? ""}
                       onChange={(event) => {

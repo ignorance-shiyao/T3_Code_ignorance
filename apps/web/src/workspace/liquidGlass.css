@@ -805,6 +805,13 @@ html[data-ui-style="liquid-glass"] input[data-fleet-search] {
   border-radius: var(--lg-radius-control);
 }
 
+/* Native lead selection reuses the current (or reduced-transparency solid) token. */
+select[data-space-lead-select] {
+  background-color: var(--lg-surface-standard, var(--background));
+  transition-property: none;
+}
+
+html[data-ui-style="liquid-glass"] select[data-space-lead-select],
 html[data-ui-style="liquid-glass"] select[data-review-select] {
   border-color: var(--lg-border-outer);
   border-radius: var(--lg-radius-control);
@@ -812,6 +819,7 @@ html[data-ui-style="liquid-glass"] select[data-review-select] {
 
 html[data-ui-style="liquid-glass"] select[data-fleet-host-filter]:focus-visible,
 html[data-ui-style="liquid-glass"] select[data-review-select]:focus-visible,
+html[data-ui-style="liquid-glass"] select[data-space-lead-select]:focus-visible,
 html[data-ui-style="liquid-glass"] input[data-fleet-search]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
