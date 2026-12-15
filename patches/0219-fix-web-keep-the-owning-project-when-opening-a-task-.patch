@@ -1,0 +1,222 @@
+From dc4a6345fce7c2dce2e5dc61bc42b913f04f2a5a Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Tue, 15 Dec 2026 17:03:24 +0800
+Subject: [PATCH 219/229] fix(web): keep the owning project when opening a task
+ from its Space
+
+---
+ ...gentBoardPage.space-route.browser.test.tsx | 169 ++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  |  10 +-
+ apps/web/src/workspace/SpacesPage.tsx         |   2 +-
+ 3 files changed, 177 insertions(+), 4 deletions(-)
+ create mode 100644 apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+new file mode 100644
+index 0000000000..d6841cfc7c
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+@@ -0,0 +1,169 @@
++import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
++import {
++  createMemoryHistory,
++  createRootRoute,
++  createRoute,
++  createRouter,
++  Outlet,
++  RouterProvider,
++} from "@tanstack/react-router";
++import { AsyncResult, Atom } from "effect/reactivity";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../../test/render";
++import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
++import { SpacesPage } from "../../workspace/SpacesPage";
++
++const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
++const alphaEnvironment = EnvironmentId.make("alpha-env");
++const otherEnvironment = EnvironmentId.make("other-env");
++const projectId = ProjectId.make("shared-project-id");
++const siblingProjectId = ProjectId.make("sibling-id");
++const instanceId = ProviderInstanceId.make("fixture-provider");
++const alphaKey = `${alphaEnvironment}:${projectId}`;
++const remoteKey = `${otherEnvironment}:${projectId}`;
++const siblingKey = `${alphaEnvironment}:${siblingProjectId}`;
++const alphaTask = "task-alpha";
++
++vi.mock("../../state/entities", () => ({
++  useThreadProjection: () => undefined,
++  // Deliberately put a project with the same ID but a different environment first.
++  useProjects: () => [
++    {
++      id: projectId,
++      environmentId: otherEnvironment,
++      title: "Remote space",
++      workspaceRoot: "/fixture-remote",
++      defaultModelSelection: { instanceId, model: "fixture" },
++    },
++    {
++      id: projectId,
++      environmentId: alphaEnvironment,
++      title: "Alpha space",
++      workspaceRoot: "/fixture-alpha",
++      defaultModelSelection: { instanceId, model: "fixture" },
++    },
++    {
++      id: siblingProjectId,
++      environmentId: alphaEnvironment,
++      title: "Sibling space",
++      workspaceRoot: "/fixture-sibling",
++      defaultModelSelection: { instanceId, model: "fixture" },
++    },
++  ],
++}));
++vi.mock("../../state/environments", () => ({
++  useEnvironments: () => ({ environments: [] }),
++  useEnvironmentProviders: () => new Map(),
++}));
++vi.mock("../../state/threads", () => ({
++  environmentThreadShells: {
++    threadShellsAtom: Atom.make([]),
++    quietThreadShellsAtom: Atom.make([]),
++  },
++  environmentThreadStateAtom: () => Atom.make(AsyncResult.initial()),
++  threadEnvironment: { startTurn: undefined },
++}));
++vi.mock("../../state/use-orchestration-command", () => ({
++  useOrchestrationCommand: () => startTurn,
++}));
++
++const boardKey = "t3.agent-board.v1";
++const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1"];
++const boardFixture = JSON.stringify([
++  { id: alphaTask, environmentId: alphaEnvironment, projectId, title: "Alpha scope task" },
++  { id: "task-remote", environmentId: otherEnvironment, projectId, title: "Remote scope task" },
++  { id: "task-sibling", environmentId: alphaEnvironment, projectId: siblingProjectId, title: "Sibling scope task" },
++].map((task) => ({
++  ...task, goal: "Verify project context", acceptance: "Do not run or save", decision: "open", attempts: [],
++})));
++
++function arrangeStorage() {
++  const previous = storageKeys.map((key) => localStorage.getItem(key));
++  localStorage.setItem(boardKey, boardFixture);
++  localStorage.setItem(storageKeys[1]!, "topology");
++  localStorage.setItem(storageKeys[2]!, "list");
++  startTurn.mockClear();
++  return {
++    [Symbol.dispose]() {
++      storageKeys.forEach((key, index) => {
++        const value = previous[index];
++        if (value == null) localStorage.removeItem(key);
++        else localStorage.setItem(key, value);
++      });
++    },
++  };
++}
++
++function makeRouter(entry: string) {
++  const root = createRootRoute({ component: Outlet });
++  const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
++  const spaces = createRoute({ getParentRoute: () => shell, path: "/spaces", component: SpacesPage });
++  const { validateSearch, component } = agentBoardFileRoute.options;
++  if (!validateSearch || !component) throw new Error("Agent Board route must expose its validator and component");
++  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
++  return createRouter({
++    routeTree: root.addChildren([shell.addChildren([spaces, board])]),
++    history: createMemoryHistory({ initialEntries: [entry] }),
++    disableGlobalCatchBoundary: true,
++  });
++}
++
++it("retains the owning Space behind a task and defaults new drafts to it", async () => {
++  using _storage = arrangeStorage();
++  const router = makeRouter("/spaces");
++  await page.viewport(1280, 820);
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  await screen.getByRole("button", { name: /^Alpha space/ }).click();
++  const card = screen.getByRole("link", { name: /^Alpha scope task/ });
++  await expect.element(card).toBeVisible();
++  (card.element() as HTMLAnchorElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
++  const inspector = screen.getByRole("complementary", { name: "Task details" });
++  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
++  await expect.element(inspector).toHaveFocus();
++  expect(router.state.location.search).toEqual({ task: alphaTask, project: alphaKey });
++
++  const table = screen.getByRole("table");
++  await expect.element(table.getByText("Alpha scope task", { exact: true })).toBeVisible();
++  await expect.element(table.getByText("Remote scope task", { exact: true })).not.toBeInTheDocument();
++  await expect.element(table.getByText("Sibling scope task", { exact: true })).not.toBeInTheDocument();
++
++  const newTask = screen.getByRole("button", { name: "New task", exact: true }).filter({ hasText: "New task" });
++  await newTask.click();
++  const modal = screen.getByRole("dialog", { name: "New task" });
++  await expect.element(modal.getByRole("button", { name: "Alpha space", exact: true })).toBeVisible();
++  await expect.element(modal.getByRole("button", { name: "Remote space", exact: true })).not.toBeInTheDocument();
++  await modal.getByRole("button", { name: "Cancel", exact: true }).click();
++  await expect.element(modal).not.toBeInTheDocument();
++  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++}, 20000);
++
++it.each([
++  { requested: alphaKey, scoped: true },
++  { requested: remoteKey, scoped: false },
++  { requested: siblingKey, scoped: false },
++  { requested: undefined, scoped: false },
++])("uses a board link's project only when it owns the task ($requested)", async ({ requested, scoped }) => {
++  using _storage = arrangeStorage();
++  const search = new URLSearchParams({ task: alphaTask });
++  if (requested) search.set("project", requested);
++  const router = makeRouter(`/agent-board?${search}`);
++  await page.viewport(1280, 820);
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const inspector = screen.getByRole("complementary", { name: "Task details" });
++  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
++  const table = screen.getByRole("table");
++  await expect.element(table.getByText("Alpha scope task", { exact: true })).toBeVisible();
++  for (const label of ["Remote scope task", "Sibling scope task"]) {
++    const task = table.getByText(label, { exact: true });
++    if (scoped) await expect.element(task).not.toBeInTheDocument();
++    else await expect.element(task).toBeVisible();
++  }
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++}, 20000);
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index ee6efa0c42..a4b0293114 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -346,9 +346,13 @@ export function AgentBoardPage({
+     [...quiet, ...live].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
+   );
+   const [filterOverride, setFilter] = useState<string | null>(null);
+-  // Space links use the workspace key format; the Board keeps its own tuple keys.
+-  const linkedProject = entryTask ? undefined : projects.find(
+-    (project) => `${project.environmentId}:${project.id}` === initialProjectKey,
++  // Keep a Space's scope only when it owns the linked task. Standalone or
++  // conflicting task links still open the requested inspector on the global board.
++  const linkedProject = projects.find(
++    (project) =>
++      `${project.environmentId}:${project.id}` === initialProjectKey &&
++      (!entryTask ||
++        (entryTask.environmentId === project.environmentId && entryTask.projectId === project.id)),
+   );
+   const filter = filterOverride ?? (linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "");
+   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 4c82e1464e..d51f88cc26 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -503,7 +503,7 @@ export function SpacesPage() {
+                         <Link
+                           key={task.id}
+                           to="/agent-board"
+-                          search={{ task: task.id }}
++                          search={{ task: task.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
+                           className="block rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                         >
+                           <div className="flex items-center justify-between gap-2">

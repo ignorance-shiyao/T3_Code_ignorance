@@ -1,0 +1,157 @@
+From 64b6f44b67be430231f37f220f98a63d15829226 Mon Sep 17 00:00:00 2001
+From: dot <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 01:54:32 -0500
+Subject: [PATCH 228/229] Keep the chosen ACP project across passive inventory
+ gaps
+
+Do not adopt an automatic visual fallback as a selection; retain explicit list actions and isolate the preference by environment and instance.
+---
+ ...pSessionManagementSection.browser.test.tsx | 36 +++++++++++++++++--
+ .../settings/AcpSessionManagementSection.tsx  | 32 ++++++++++++++---
+ 2 files changed, 61 insertions(+), 7 deletions(-)
+
+diff --git a/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx b/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx
+index 64350226f8..036254c6cb 100644
+--- a/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx
++++ b/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx
+@@ -90,10 +90,13 @@ const replacement = {
+ type Projects = ComponentProps<typeof AcpSessionManagementSection>["projects"];
+ 
+ async function renderSection(options: { canList?: boolean; projects?: Projects } = {}) {
+-  const section = (projects = options.projects ?? [project]) => (
++  const section = (
++    projects = options.projects ?? [project],
++    scope = { environmentId, instanceId },
++  ) => (
+     <AcpSessionManagementSection
+-      environmentId={environmentId}
+-      instanceId={instanceId}
++      environmentId={scope.environmentId}
++      instanceId={scope.instanceId}
+       provider={{
+         ...provider,
+         nativeSessions: { ...provider.nativeSessions, canList: options.canList ?? true },
+@@ -114,6 +117,8 @@ async function renderSection(options: { canList?: boolean; projects?: Projects }
+     button,
+     click: (label: string) => act(async () => button(label).click()),
+     setProjects: (projects: Projects) => screen.rerender(section(projects)),
++    setEnvironment: (projects: Projects, nextEnvironment: EnvironmentId) =>
++      screen.rerender(section(projects, { environmentId: nextEnvironment, instanceId })),
+   });
+ }
+ 
+@@ -308,3 +313,28 @@ it.each([true])(
+       .not.toBeInTheDocument();
+   },
+ );
++
++it.each([true, false])("restores the chosen ACP project after a temporary inventory gap (sessions=%s)", async (canList) => {
++  setup();
++  await using screen = await renderSection({ canList, projects: [project, replacement] });
++  const selector = () => screen.getByRole("combobox", {
++    name: canList ? "Project for ACP sessions" : "Project for ACP providers",
++  });
++
++  await selector().click();
++  await screen.getByRole("option", { name: "Replacement", exact: true }).click();
++  await expect.element(selector()).toHaveTextContent("Replacement");
++  await screen.setProjects([project]);
++  await screen.setProjects([]);
++  await screen.setProjects([project, replacement]);
++  await expect.element(selector()).toHaveTextContent("Replacement");
++
++  await screen.getByRole("button", { name: "List providers" }).click();
++  expect(commands.listProviders).toHaveBeenLastCalledWith({
++    environmentId,
++    input: { instanceId, projectId: replacement.id },
++  });
++
++  await screen.setEnvironment([project, replacement], EnvironmentId.make("another-environment"));
++  await expect.element(selector()).toHaveTextContent("Antigravity");
++});
+diff --git a/apps/web/src/components/settings/AcpSessionManagementSection.tsx b/apps/web/src/components/settings/AcpSessionManagementSection.tsx
+index 005a9667ef..b2182a71f7 100644
+--- a/apps/web/src/components/settings/AcpSessionManagementSection.tsx
++++ b/apps/web/src/components/settings/AcpSessionManagementSection.tsx
+@@ -98,16 +98,25 @@ interface AcpSessionManagementProps {
+ }
+ 
+ export function AcpSessionManagementSection(props: AcpSessionManagementProps) {
++  return (
++    <ProjectScopedSessionManagement
++      key={JSON.stringify([props.environmentId, props.instanceId])}
++      {...props}
++    />
++  );
++}
++
++function ProjectScopedSessionManagement(props: AcpSessionManagementProps) {
+   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(null);
+   const projectId =
+     props.projects.find((project) => project.id === selectedProjectId)?.id ??
+     props.projects[0]?.id ??
+     null;
+-  if (selectedProjectId !== projectId) setSelectedProjectId(projectId);
++  // A reconnect can temporarily omit the selected project. The available fallback
++  // is only for rendering; only an explicit user selection changes the preference.
+ 
+   return (
+     <InstanceSessionManagement
+-      key={JSON.stringify([props.environmentId, props.instanceId])}
+       {...props}
+       projectId={projectId}
+       onProjectChange={setSelectedProjectId}
+@@ -125,6 +134,10 @@ function InstanceSessionManagement(
+   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
+   const { projectId } = props;
++  // Base UI reconciles removed items against its initial value and can report
++  // that fallback through onValueChange. Give each available inventory a fresh
++  // registry without remounting on ordinary selection or list reordering.
++  const projectInventoryKey = JSON.stringify(props.projects.map((project) => project.id).sort());
+   const projectGeneration = useRef(0);
+   const deletionsDuringList = useRef<Set<string> | null>(null);
+   const ownershipDuringList = useRef<Map<string, SessionOwnership> | null>(null);
+@@ -462,6 +475,7 @@ function InstanceSessionManagement(
+             {canList && props.projects.length > 0 ? (
+               <>
+                 <Select
++                  key={projectInventoryKey}
+                   value={projectId ?? ""}
+                   disabled={!canRead || projectOperationPending}
+                   onValueChange={(value) => {
+@@ -491,7 +505,12 @@ function InstanceSessionManagement(
+                   size="sm"
+                   variant="outline"
+                   disabled={!canRead || loading || projectId === null}
+-                  onClick={() => void loadSessions()}
++                  onClick={() => {
++                    if (projectId === null) return;
++                    // Acting on a visible fallback confirms that scope.
++                    props.onProjectChange(projectId);
++                    void loadSessions();
++                  }}
+                 >
+                   {loading ? gt`Loading` : sessions.length === 0 ? gt`List sessions` : gt`Refresh`}
+                 </Button>
+@@ -593,7 +612,11 @@ function InstanceSessionManagement(
+               disabled={
+                 !canRead || loadingProviders || savingProviderId !== null || projectId === null
+               }
+-              onClick={() => void loadProviders()}
++              onClick={() => {
++                if (projectId === null) return;
++                props.onProjectChange(projectId);
++                void loadProviders();
++              }}
+             >
+               {loadingProviders
+                 ? gt`Loading`
+@@ -605,6 +628,7 @@ function InstanceSessionManagement(
+ 
+           {!canList && props.projects.length > 1 ? (
+             <Select
++              key={projectInventoryKey}
+               value={projectId ?? ""}
+               disabled={!canRead || projectOperationPending}
+               onValueChange={(value) => {

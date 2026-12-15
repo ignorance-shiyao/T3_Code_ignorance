@@ -1,0 +1,115 @@
+From 752d9dce10f5ead86e8d876e5db140fc46b961a0 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Tue, 15 Dec 2026 17:03:23 +0800
+Subject: [PATCH 211/229] fix(web): restore focus after linked threads shrink
+ and collapse
+
+---
+ .../SpacesPage.linked.browser.test.tsx        | 57 ++++++++++++++++---
+ apps/web/src/workspace/SpacesPage.tsx         | 11 +++-
+ 2 files changed, 57 insertions(+), 11 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+index 148301f8f2..7f9b286fc4 100644
+--- a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+@@ -6,6 +6,7 @@ import { render } from "../../test/render";
+ import { SpacesPage } from "./SpacesPage";
+ 
+ const navigate = vi.hoisted(() => vi.fn(async () => {}));
++const fixture = vi.hoisted(() => ({ count: 16 }));
+ vi.mock(import("@tanstack/react-router"), async (original) => ({
+   ...(await original()),
+   useNavigate: (() => navigate) as never,
+@@ -18,18 +19,27 @@ vi.mock(import("../state/entities"), async (original) => ({
+ }));
+ vi.mock("../state/threads", () => ({
+   environmentThreadShells: {
+-    threadShellsAtom: Atom.make(
+-      Array.from({ length: 16 }, (_, i) => ({
+-        environmentId: "spaces-visual-fixture",
+-        projectId: "project-a",
+-        id: `session-${i + 1}`,
+-        title: `Linked fixture ${String(i + 1).padStart(2, "0")}`,
+-        updatedAt: `2026-01-${String(28 - i).padStart(2, "0")}`,
+-      })),
+-    ),
++    threadShellsAtom: Atom.make([]),
+     quietThreadShellsAtom: Atom.make([]),
+   },
+ }));
++vi.mock(import("@effect/atom-react"), async (original) => {
++  const actual = await original();
++  const { environmentThreadShells } = await import("../state/threads");
++  return {
++    ...actual,
++    useAtomValue: ((atom: Parameters<typeof actual.useAtomValue>[0]) =>
++      atom === environmentThreadShells.threadShellsAtom
++        ? Array.from({ length: fixture.count }, (_, i) => ({
++            environmentId: "spaces-visual-fixture",
++            projectId: "project-a",
++            id: `session-${i + 1}`,
++            title: `Linked fixture ${String(i + 1).padStart(2, "0")}`,
++            updatedAt: `2026-01-${String(28 - i).padStart(2, "0")}`,
++          }))
++        : actual.useAtomValue(atom)) as typeof actual.useAtomValue,
++  };
++});
+ 
+ it("reveals linked conversations beyond the first batch with the keyboard", async () => {
+   await page.viewport(390, 844);
+@@ -58,3 +68,32 @@ it("reveals linked conversations beyond the first batch with the keyboard", asyn
+     params: { environmentId: "spaces-visual-fixture", threadId: "session-16" },
+   });
+ });
++
++it("keeps keyboard focus when collapsing after the expanded thread list shrinks", async () => {
++  fixture.count = 16;
++  const layout = () => <div style={{ width: "100%", height: "100dvh" }}><SpacesPage /></div>;
++  await page.viewport(390, 844);
++  try {
++    await using screen = await render(layout());
++    const more = screen.getByRole("button", { name: "Show more", exact: true });
++    const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
++    const first = screen.getByRole("button", { name: /Linked fixture 01/ });
++    const search = screen.getByRole("searchbox", { name: "Filter spaces..." });
++    await more.click();
++    fixture.count = 12;
++    await screen.rerender(layout());
++    await expect.element(more).not.toBeInTheDocument();
++    (fewer.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(fewer).not.toBeInTheDocument();
++    await expect.element(first).toHaveFocus();
++
++    (search.element() as HTMLElement).focus();
++    fixture.count = 13;
++    await screen.rerender(layout());
++    await expect.element(more).toBeVisible();
++    await expect.element(search).toHaveFocus();
++  } finally {
++    fixture.count = 16;
++  }
++});
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 57218c8347..4c82e1464e 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -129,8 +129,15 @@ export function SpacesPage() {
+   const restoreLinkedBatch = () => {
+     if (!activeSpaceKey) return;
+     pendingLinkedFocus.current = null;
+-    pendingLinkedMoreFocus.current = activeSpaceKey;
+-    if (linkedList.current) linkedList.current.scrollTop = 0;
++    const hasMoreAfterCollapse = spaceThreads.length > linkedThreadBatchSize;
++    pendingLinkedMoreFocus.current = hasMoreAfterCollapse ? activeSpaceKey : null;
++    if (linkedList.current) {
++      linkedList.current.scrollTop = 0;
++      // The first row survives collapsing a list that shrank while expanded.
++      if (!hasMoreAfterCollapse) {
++        linkedList.current.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
++      }
++    }
+     setLinkedLimits((previous) => {
+       const next = new Map(previous);
+       next.delete(activeSpaceKey);

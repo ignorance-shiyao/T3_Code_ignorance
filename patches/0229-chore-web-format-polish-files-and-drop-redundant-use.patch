@@ -1,0 +1,237 @@
+From af0c8f65a14d55b6f5ade7990bdaebd22ff25593 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Tue, 15 Dec 2026 17:10:53 +0800
+Subject: [PATCH 229/229] chore(web): format polish files and drop redundant
+ useCallback
+
+---
+ .../components/chat/workspaceFileDrop.test.ts | 28 ++++++----
+ ...pSessionManagementSection.browser.test.tsx | 46 ++++++++--------
+ .../opticalChartLens.browser.test.tsx         | 54 ++++++++++++++-----
+ apps/web/src/workspace/useOpticalGlass.tsx    |  6 +--
+ 4 files changed, 87 insertions(+), 47 deletions(-)
+
+diff --git a/apps/web/src/components/chat/workspaceFileDrop.test.ts b/apps/web/src/components/chat/workspaceFileDrop.test.ts
+index cdcc51df1d..f71997e53b 100644
+--- a/apps/web/src/components/chat/workspaceFileDrop.test.ts
++++ b/apps/web/src/components/chat/workspaceFileDrop.test.ts
+@@ -44,8 +44,12 @@ describe("transfer adapters", () => {
+     const received: File[] = [];
+     const handlers = makeWorkspaceFileDropHandlers({
+       setDragActive() {},
+-      addFiles(files) { received.push(...files); },
+-      addFolders() { throw new Error("unexpected folder"); },
++      addFiles(files) {
++        received.push(...files);
++      },
++      addFolders() {
++        throw new Error("unexpected folder");
++      },
+     });
+     handlers.onDrop({
+       dataTransfer: {
+@@ -62,16 +66,20 @@ describe("transfer adapters", () => {
+   });
+ 
+   it("accepts files without the vendor-specific entry method", () => {
+-    expect(splitTransferredFiles({
+-      files: [file],
+-      items: [{ kind: "file", getAsFile: () => file }],
+-    })).toEqual({ files: [file], folders: [], unreadyImages: 0 });
++    expect(
++      splitTransferredFiles({
++        files: [file],
++        items: [{ kind: "file", getAsFile: () => file }],
++      }),
++    ).toEqual({ files: [file], folders: [], unreadyImages: 0 });
+   });
+ 
+   it("does not fall back to FileList when an image item is not ready", () => {
+-    expect(splitTransferredFiles({
+-      files: [file],
+-      items: [{ kind: "file", type: "image/png", getAsFile: () => null }],
+-    })).toEqual({ files: [], folders: [], unreadyImages: 1 });
++    expect(
++      splitTransferredFiles({
++        files: [file],
++        items: [{ kind: "file", type: "image/png", getAsFile: () => null }],
++      }),
++    ).toEqual({ files: [], folders: [], unreadyImages: 1 });
+   });
+ });
+diff --git a/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx b/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx
+index 036254c6cb..0d73325f3e 100644
+--- a/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx
++++ b/apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx
+@@ -314,27 +314,31 @@ it.each([true])(
+   },
+ );
+ 
+-it.each([true, false])("restores the chosen ACP project after a temporary inventory gap (sessions=%s)", async (canList) => {
+-  setup();
+-  await using screen = await renderSection({ canList, projects: [project, replacement] });
+-  const selector = () => screen.getByRole("combobox", {
+-    name: canList ? "Project for ACP sessions" : "Project for ACP providers",
+-  });
++it.each([true, false])(
++  "restores the chosen ACP project after a temporary inventory gap (sessions=%s)",
++  async (canList) => {
++    setup();
++    await using screen = await renderSection({ canList, projects: [project, replacement] });
++    const selector = () =>
++      screen.getByRole("combobox", {
++        name: canList ? "Project for ACP sessions" : "Project for ACP providers",
++      });
+ 
+-  await selector().click();
+-  await screen.getByRole("option", { name: "Replacement", exact: true }).click();
+-  await expect.element(selector()).toHaveTextContent("Replacement");
+-  await screen.setProjects([project]);
+-  await screen.setProjects([]);
+-  await screen.setProjects([project, replacement]);
+-  await expect.element(selector()).toHaveTextContent("Replacement");
++    await selector().click();
++    await screen.getByRole("option", { name: "Replacement", exact: true }).click();
++    await expect.element(selector()).toHaveTextContent("Replacement");
++    await screen.setProjects([project]);
++    await screen.setProjects([]);
++    await screen.setProjects([project, replacement]);
++    await expect.element(selector()).toHaveTextContent("Replacement");
+ 
+-  await screen.getByRole("button", { name: "List providers" }).click();
+-  expect(commands.listProviders).toHaveBeenLastCalledWith({
+-    environmentId,
+-    input: { instanceId, projectId: replacement.id },
+-  });
++    await screen.getByRole("button", { name: "List providers" }).click();
++    expect(commands.listProviders).toHaveBeenLastCalledWith({
++      environmentId,
++      input: { instanceId, projectId: replacement.id },
++    });
+ 
+-  await screen.setEnvironment([project, replacement], EnvironmentId.make("another-environment"));
+-  await expect.element(selector()).toHaveTextContent("Antigravity");
+-});
++    await screen.setEnvironment([project, replacement], EnvironmentId.make("another-environment"));
++    await expect.element(selector()).toHaveTextContent("Antigravity");
++  },
++);
+diff --git a/apps/web/src/workspace/opticalChartLens.browser.test.tsx b/apps/web/src/workspace/opticalChartLens.browser.test.tsx
+index 3463ffea8c..ca95949de2 100644
+--- a/apps/web/src/workspace/opticalChartLens.browser.test.tsx
++++ b/apps/web/src/workspace/opticalChartLens.browser.test.tsx
+@@ -18,20 +18,33 @@ function Fixture() {
+   );
+ }
+ 
+-
+ function exercise(lens: HTMLDivElement) {
+   lens.style.position = "absolute";
+   lens.style.width = "184px";
+   let owner: number | undefined;
+-  const set = vi.spyOn(lens, "setPointerCapture").mockImplementation((id) => { owner = id; });
++  const set = vi.spyOn(lens, "setPointerCapture").mockImplementation((id) => {
++    owner = id;
++  });
+   const has = vi.spyOn(lens, "hasPointerCapture").mockImplementation((id) => owner === id);
+-  const release = vi.spyOn(lens, "releasePointerCapture").mockImplementation(() => { owner = undefined; });
++  const release = vi.spyOn(lens, "releasePointerCapture").mockImplementation(() => {
++    owner = undefined;
++  });
+   return {
+-    get owner() { return owner; },
++    get owner() {
++      return owner;
++    },
+     pointer(type: string, x: number, id = 11) {
+-      lens.dispatchEvent(new PointerEvent(type, {
+-        bubbles: true, pointerId: id, pointerType: "mouse", button: 0, buttons: 1, clientX: x, clientY: 100,
+-      }));
++      lens.dispatchEvent(
++        new PointerEvent(type, {
++          bubbles: true,
++          pointerId: id,
++          pointerType: "mouse",
++          button: 0,
++          buttons: 1,
++          clientX: x,
++          clientY: 100,
++        }),
++      );
+     },
+     [Symbol.dispose]() {
+       release.mockRestore();
+@@ -46,13 +59,22 @@ it("ignores a different pointer even when the lens has room to move in both dire
+   const lens = screen.getByText("Optical lens").element().closest<HTMLDivElement>("div")!;
+   using drag = exercise(lens);
+   const left = lens.getBoundingClientRect().left;
+-  await act(() => { drag.pointer("pointerdown", left + 20); drag.pointer("pointermove", left - 65); });
++  await act(() => {
++    drag.pointer("pointerdown", left + 20);
++    drag.pointer("pointermove", left - 65);
++  });
+   expect(lens.style.left).toBe("95px");
+-  await act(() => { drag.pointer("pointermove", left - 113, 12); });
++  await act(() => {
++    drag.pointer("pointermove", left - 113, 12);
++  });
+   expect(lens.style.left).toBe("95px"); // Old handler moves to 47 px, within the 136 px bound.
+-  await act(() => { drag.pointer("pointermove", left - 43); });
++  await act(() => {
++    drag.pointer("pointermove", left - 43);
++  });
+   expect(lens.style.left).toBe("117px"); // The owning pointer still works.
+-  await act(() => { drag.pointer("pointerup", left - 43); });
++  await act(() => {
++    drag.pointer("pointerup", left - 43);
++  });
+ });
+ 
+ it("releases capture when the document hides and freezes the last valid position", async () => {
+@@ -64,10 +86,16 @@ it("releases capture when the document hides and freezes the last valid position
+     const lens = screen.getByText("Optical lens").element().closest<HTMLDivElement>("div")!;
+     using drag = exercise(lens);
+     const left = lens.getBoundingClientRect().left;
+-    await act(() => { drag.pointer("pointerdown", left + 20); drag.pointer("pointermove", left - 65); });
++    await act(() => {
++      drag.pointer("pointerdown", left + 20);
++      drag.pointer("pointermove", left - 65);
++    });
+     expect(lens.style.left).toBe("95px");
+     expect(drag.owner).toBe(11);
+-    await act(() => { visibility = "hidden"; document.dispatchEvent(new Event("visibilitychange")); });
++    await act(() => {
++      visibility = "hidden";
++      document.dispatchEvent(new Event("visibilitychange"));
++    });
+     expect(drag.owner).toBeUndefined();
+     await act(() => {
+       visibility = "visible";
+diff --git a/apps/web/src/workspace/useOpticalGlass.tsx b/apps/web/src/workspace/useOpticalGlass.tsx
+index 8c5d61b199..48c48dbfd7 100644
+--- a/apps/web/src/workspace/useOpticalGlass.tsx
++++ b/apps/web/src/workspace/useOpticalGlass.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
++import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+ import { useGT } from "gt-react";
+ import { observeResize } from "~/lib/observeResize";
+ import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
+@@ -106,7 +106,7 @@ export function OpticalChartLens({
+     enabled: active,
+   });
+ 
+-  const stopDrag = useCallback((pointerId?: number) => {
++  const stopDrag = (pointerId?: number) => {
+     const drag = dragOffsetRef.current;
+     if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+     // Clear first: releasing capture can send a second lostpointercapture event.
+@@ -114,7 +114,7 @@ export function OpticalChartLens({
+     if (drag.target.hasPointerCapture(drag.pointerId)) {
+       drag.target.releasePointerCapture(drag.pointerId);
+     }
+-  }, []);
++  };
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop transient pointer capture when the window or lens is hidden
+   useEffect(() => {
+     if (!visible) return;

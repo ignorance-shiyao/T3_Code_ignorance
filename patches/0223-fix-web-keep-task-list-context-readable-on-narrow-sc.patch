@@ -1,0 +1,344 @@
+From bf36eea0c6477d2a94d60a3e8698fe0b81a16169 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Tue, 15 Dec 2026 17:03:24 +0800
+Subject: [PATCH 223/229] fix(web): keep task list context readable on narrow
+ screens
+
+---
+ ...ardPage.compact-task-list.browser.test.tsx | 211 ++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  |  59 +++--
+ 2 files changed, 252 insertions(+), 18 deletions(-)
+ create mode 100644 apps/web/src/components/agentBoard/AgentBoardPage.compact-task-list.browser.test.tsx
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.compact-task-list.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.compact-task-list.browser.test.tsx
+new file mode 100644
+index 0000000000..45319bb7fa
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.compact-task-list.browser.test.tsx
+@@ -0,0 +1,211 @@
++import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
++import {
++  createMemoryHistory,
++  createRootRoute,
++  createRoute,
++  createRouter,
++  Outlet,
++  RouterProvider,
++} from "@tanstack/react-router";
++import { AsyncResult, Atom } from "effect/reactivity";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../../test/render";
++import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
++import { SpacesPage } from "../../workspace/SpacesPage";
++
++const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
++const alphaEnvironment = EnvironmentId.make("alpha-env");
++const otherEnvironment = EnvironmentId.make("other-env");
++const projectId = ProjectId.make("shared-project-id");
++const siblingProjectId = ProjectId.make("sibling-id");
++const instanceId = ProviderInstanceId.make("fixture-provider");
++const alphaKey = `${alphaEnvironment}:${projectId}`;
++const alphaTask = "task-alpha";
++const title = "Alpha scope task";
++const unscheduled = "No schedule fixture";
++const owner = "合肥园区核心数据中心项目生产运维任务示例超长名称";
++const scheduled = "2027-01-12T09:30";
++
++vi.mock("../../state/entities", () => ({
++  useThreadProjection: () => undefined,
++  // Deliberately put a project with the same ID but a different environment first.
++  useProjects: () => [
++    {
++      id: projectId,
++      environmentId: otherEnvironment,
++      title: "Remote space",
++      workspaceRoot: "/fixture-remote",
++      defaultModelSelection: { instanceId, model: "fixture" },
++    },
++    {
++      id: projectId,
++      environmentId: alphaEnvironment,
++      title: owner,
++      workspaceRoot: "/fixture-alpha",
++      defaultModelSelection: { instanceId, model: "fixture" },
++    },
++    {
++      id: siblingProjectId,
++      environmentId: alphaEnvironment,
++      title: "Sibling space",
++      workspaceRoot: "/fixture-sibling",
++      defaultModelSelection: { instanceId, model: "fixture" },
++    },
++  ],
++}));
++vi.mock("../../state/environments", () => ({
++  useEnvironments: () => ({ environments: [] }),
++  useEnvironmentProviders: () => new Map(),
++}));
++vi.mock("../../state/threads", () => ({
++  environmentThreadShells: {
++    threadShellsAtom: Atom.make([]),
++    quietThreadShellsAtom: Atom.make([]),
++  },
++  environmentThreadStateAtom: () => Atom.make(AsyncResult.initial()),
++  threadEnvironment: { startTurn: undefined },
++}));
++vi.mock("../../state/use-orchestration-command", () => ({
++  useOrchestrationCommand: () => startTurn,
++}));
++
++const boardKey = "t3.agent-board.v1";
++const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1"];
++const boardFixture = JSON.stringify([
++  { id: alphaTask, environmentId: alphaEnvironment, projectId, title, scheduledAt: scheduled, decision: "open" },
++  { id: "task-no-schedule", environmentId: alphaEnvironment, projectId, title: unscheduled, decision: "done" },
++  { id: "task-remote", environmentId: otherEnvironment, projectId, title: "Remote scope task" },
++  { id: "task-sibling", environmentId: alphaEnvironment, projectId: siblingProjectId, title: "Sibling scope task" },
++].map((task) => ({
++  goal: "Verify project context", acceptance: "Do not run or save", decision: "open", attempts: [], ...task,
++})));
++
++function arrangeStorage() {
++  const previous = storageKeys.map((key) => localStorage.getItem(key));
++  localStorage.setItem(boardKey, boardFixture);
++  localStorage.setItem(storageKeys[1]!, "topology");
++  localStorage.setItem(storageKeys[2]!, "list");
++  startTurn.mockClear();
++  return {
++    [Symbol.dispose]() {
++      storageKeys.forEach((key, index) => {
++        const value = previous[index];
++        if (value == null) localStorage.removeItem(key);
++        else localStorage.setItem(key, value);
++      });
++    },
++  };
++}
++
++function makeRouter(entry: string) {
++  const root = createRootRoute({ component: Outlet });
++  const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
++  const spaces = createRoute({ getParentRoute: () => shell, path: "/spaces", component: SpacesPage });
++  const { validateSearch, component } = agentBoardFileRoute.options;
++  if (!validateSearch || !component) throw new Error("Agent Board route must expose its validator and component");
++  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
++  return createRouter({
++    routeTree: root.addChildren([shell.addChildren([spaces, board])]),
++    history: createMemoryHistory({ initialEntries: [entry] }),
++    disableGlobalCatchBoundary: true,
++  });
++}
++
++
++function activeRoute() {
++  return `/agent-board?${new URLSearchParams({ project: alphaKey })}`;
++}
++
++
++function shownCells(element: Element, selector: string) {
++  return [...element.querySelectorAll<HTMLElement>(selector)].filter(
++    (cell) => cell.getClientRects().length > 0,
++  );
++}
++
++function columnLabels(table: Element) {
++  return shownCells(table, "th").map((cell) => cell.textContent?.trim());
++}
++
++it.each([320, 390])("fits the project and task context under a readable title at %i px", async (width) => {
++  using _storage = arrangeStorage();
++  await page.viewport(width, 870);
++  const router = makeRouter(activeRoute());
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const tableLocator = screen.getByRole("table");
++  await expect.element(tableLocator).toBeVisible();
++  const table = tableLocator.element();
++  const task = tableLocator.getByRole("button", { name: title, exact: true });
++  await expect.element(task).toBeVisible();
++  await document.fonts.ready;
++  const taskButton = task.element() as HTMLButtonElement;
++  expect(taskButton.getBoundingClientRect().width).toBeGreaterThanOrEqual(width === 320 ? 82 : 140);
++  expect(columnLabels(table)).toEqual(["Priority", "Title", "Status"]);
++  const tableFrame = table.parentElement!;
++  expect(tableFrame.scrollWidth).toBeLessThanOrEqual(tableFrame.clientWidth + 1);
++
++  const planned = shownCells(taskButton.closest("tr")!, "td");
++  expect(planned).toHaveLength(3);
++  const project = planned[1]!.querySelector("dd")!;
++  expect(project.textContent).toBe(owner);
++  expect(project.scrollWidth).toBeLessThanOrEqual(project.clientWidth + 1);
++  expect(getComputedStyle(project).overflowWrap).toBe("anywhere");
++  const planStatus = planned[2]!;
++  expect([...planStatus.querySelectorAll("dt")].map((node) => node.textContent)).toEqual([
++    "Progress", "Scheduled",
++  ]);
++  expect([...planStatus.querySelectorAll("dd")].map((node) => node.textContent?.trim())).toEqual([
++    "0%", "2027-01-12 09:30",
++  ]);
++  const noSchedule = tableLocator.getByRole("button", { name: unscheduled, exact: true }).element();
++  const noScheduleStatus = shownCells(noSchedule.closest("tr")!, "td")[2]!;
++  expect([...noScheduleStatus.querySelectorAll("dd")].map((node) => node.textContent)).toEqual([
++    "100%", "-",
++  ]);
++  expect(tableLocator.getByRole("button", { name: title, exact: true }).elements()).toHaveLength(1);
++
++  taskButton.focus();
++  await userEvent.keyboard("{Enter}");
++  const inspector = screen.getByRole("complementary", { name: "Task details" });
++  await expect.element(inspector.getByRole("heading", { name: title, exact: true })).toBeVisible();
++  const close = inspector.getByRole("button", { name: "Close", exact: true });
++  (close.element() as HTMLButtonElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(inspector).not.toBeInTheDocument();
++  await expect.element(task).toHaveFocus();
++
++  const search = screen.getByRole("searchbox", { name: "Search tasks" });
++  await search.fill("nothing matching fixture");
++  await expect.element(tableLocator.getByRole("cell", { name: "No tasks", exact: true })).toBeVisible();
++  const empty = shownCells(table, "tbody td");
++  expect(empty).toHaveLength(1);
++  expect(empty[0]?.getAttribute("colspan")).toBe("3");
++  expect(tableFrame.scrollWidth).toBeLessThanOrEqual(tableFrame.clientWidth + 1);
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++}, 20000);
++
++it("preserves the desktop six-column list, date values and empty row", async () => {
++  using _storage = arrangeStorage();
++  await page.viewport(1390, 875);
++  const router = makeRouter(activeRoute());
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const tableLocator = screen.getByRole("table");
++  await expect.element(tableLocator).toBeVisible();
++  const table = tableLocator.element();
++  expect(columnLabels(table)).toEqual(["Priority", "Title", "Project", "Status", "Progress", "Scheduled"]);
++  const task = tableLocator.getByRole("button", { name: title, exact: true }).element();
++  const planned = shownCells(task.closest("tr")!, "td");
++  expect(planned).toHaveLength(6);
++  expect(planned[2]?.textContent?.trim()).toBe(owner);
++  expect(planned[4]?.textContent?.trim()).toBe("0%");
++  expect(planned[5]?.textContent?.trim()).toBe(scheduled);
++  await screen.getByRole("searchbox", { name: "Search tasks" }).fill("nothing matching fixture");
++  const empty = shownCells(table, "tbody td");
++  expect(empty).toHaveLength(1);
++  expect(empty[0]?.getAttribute("colspan")).toBe("6");
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++}, 20000);
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 1f94a52ed1..409ab52f56 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -1192,21 +1192,24 @@ export function AgentBoardPage({
+ 
+             {viewMode === "list" ? (
+               <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
+-                <table className="w-full border-collapse text-left text-xs">
++                <table className="w-full border-collapse text-left text-xs max-sm:table-fixed">
+                   <thead>
+                     <tr className="border-b border-border/70 bg-muted/40 text-muted-foreground">
+-                      <th className="px-3.5 py-2.5 font-medium">{gt`Priority`}</th>
+-                      <th className="px-3.5 py-2.5 font-medium">{gt`Title`}</th>
+-                      <th className="px-3.5 py-2.5 font-medium">{gt`Project`}</th>
+-                      <th className="px-3.5 py-2.5 font-medium">{gt`Status`}</th>
+-                      <th className="px-3.5 py-2.5 font-medium">{gt`Progress`}</th>
+-                      <th className="px-3.5 py-2.5 font-medium">{gt`Scheduled`}</th>
++                      <th className="px-3.5 py-2.5 font-medium max-sm:w-14 max-sm:px-2">{gt`Priority`}</th>
++                      <th className="px-3.5 py-2.5 font-medium max-sm:px-2">{gt`Title`}</th>
++                      <th className="hidden px-3.5 py-2.5 font-medium sm:table-cell">{gt`Project`}</th>
++                      <th className="px-3.5 py-2.5 font-medium max-sm:w-20 max-sm:px-2">{gt`Status`}</th>
++                      <th className="hidden px-3.5 py-2.5 font-medium sm:table-cell">{gt`Progress`}</th>
++                      <th className="hidden px-3.5 py-2.5 font-medium sm:table-cell">{gt`Scheduled`}</th>
+                     </tr>
+                   </thead>
+                   <tbody>
+                     {filtered.length === 0 ? (
+                       <tr>
+-                        <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
++                        <td colSpan={3} className="px-4 py-8 text-center text-muted-foreground sm:hidden">
++                          {gt`No tasks`}
++                        </td>
++                        <td colSpan={6} className="hidden px-4 py-8 text-center text-muted-foreground sm:table-cell">
+                           {gt`No tasks`}
+                         </td>
+                       </tr>
+@@ -1215,6 +1218,9 @@ export function AgentBoardPage({
+                         const st = boardStatus(task, statuses.get(task.id));
+                         const pct = boardProgress(task, st);
+                         const prio = task.priority ?? "medium";
++                        const projectTitle =
++                          projectByKey.get(scopedKey(task.environmentId, task.projectId))?.title ??
++                          gt`Project unavailable`;
+                         const openDetails = () => {
+                           setSelected(task.id);
+                           setError("");
+@@ -1225,19 +1231,19 @@ export function AgentBoardPage({
+                             onClick={openDetails}
+                             className={`cursor-pointer border-b border-border/50 transition-colors last:border-b-0 hover:bg-muted/35 ${selected === task.id ? "bg-primary/5" : ""}`}
+                           >
+-                            <td className="px-3.5 py-2.5">
++                            <td className="px-3.5 py-2.5 max-sm:px-2 max-sm:align-top">
+                               <span
+                                 className={`inline-flex rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
+                               >
+                                 {priorityCode[prio]}
+                               </span>
+                             </td>
+-                            <td className="px-3.5 py-2.5 font-medium text-foreground">
++                            <td className="px-3.5 py-2.5 font-medium text-foreground max-sm:px-2">
+                               <button
+                                 type="button"
+                                 ref={selected === task.id ? selectedTaskButton : undefined}
+                                 aria-current={selected === task.id ? "true" : undefined}
+-                                className="w-full rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
++                                className="w-full rounded-sm text-left hover:underline focus-visible:ring-2 max-sm:wrap-anywhere focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none"
+                                 onClick={(event) => {
+                                   event.stopPropagation();
+                                   openDetails();
+@@ -1245,20 +1251,37 @@ export function AgentBoardPage({
+                               >
+                                 {task.title}
+                               </button>
++                              <dl className="mt-1 min-w-0 font-normal text-muted-foreground sm:hidden">
++                                <dt className="sr-only">{gt`Project`}</dt>
++                                <dd className="wrap-anywhere">{projectTitle}</dd>
++                              </dl>
+                             </td>
+-                            <td className="px-3.5 py-2.5 text-muted-foreground">
+-                              {projectByKey.get(scopedKey(task.environmentId, task.projectId))
+-                                ?.title ?? gt`Project unavailable`}
++                            <td className="hidden px-3.5 py-2.5 text-muted-foreground sm:table-cell">
++                              {projectTitle}
+                             </td>
+-                            <td className="px-3.5 py-2.5">
++                            <td className="px-3.5 py-2.5 max-sm:px-2 max-sm:align-top">
+                               <span
+-                                className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium ${statusAppearance[st].pill}`}
++                                className={`inline-flex rounded-full px-2 py-0.5 text-2xs font-medium max-sm:px-1.5 max-sm:wrap-anywhere ${statusAppearance[st].pill}`}
+                               >
+                                 {labels[st]}
+                               </span>
++                              <dl className="mt-1 min-w-0 space-y-0.5 text-2xs text-muted-foreground tabular-nums sm:hidden">
++                                <div>
++                                  <dt className="sr-only">{gt`Progress`}</dt>
++                                  <dd>{pct}%</dd>
++                                </div>
++                                <div>
++                                  <dt className="sr-only">{gt`Scheduled`}</dt>
++                                  <dd className="wrap-anywhere">
++                                    {task.scheduledAt?.replace(/^(\d{4}-\d{2}-\d{2})T(?=\d)/u, "$1 ") ?? "-"}
++                                  </dd>
++                                </div>
++                              </dl>
++                            </td>
++                            <td className="hidden px-3.5 py-2.5 tabular-nums font-medium sm:table-cell">
++                              {pct}%
+                             </td>
+-                            <td className="px-3.5 py-2.5 tabular-nums font-medium">{pct}%</td>
+-                            <td className="px-3.5 py-2.5 tabular-nums text-muted-foreground">
++                            <td className="hidden px-3.5 py-2.5 tabular-nums text-muted-foreground sm:table-cell">
+                               {task.scheduledAt ?? "-"}
+                             </td>
+                           </tr>

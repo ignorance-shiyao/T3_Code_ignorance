@@ -1,0 +1,94 @@
+From c976f22231980a4416ede61d708d044e6f17c1a8 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Tue, 15 Dec 2026 17:03:23 +0800
+Subject: [PATCH 216/229] fix(web): show keyboard focus on workflow stage role
+ selectors
+
+---
+ .../AgentBoardPage.browser.test.tsx           | 62 +++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  |  2 +-
+ 2 files changed, 63 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index 7ae7a07ac3..464b4c3874 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -452,3 +452,65 @@ it("keeps the task layout across project changes and announces which layout is a
+     }
+   }
+ });
++
++it.each([
++  { style: "flat", dark: false, width: 390 },
++  { style: "liquid-glass", dark: true, width: 880 },
++])("shows a complete keyboard focus outline on the workflow role ($style)", async ({
++  style, dark, width,
++}) => {
++  const root = document.documentElement;
++  const oldStyle = root.getAttribute("data-ui-style");
++  const wasDark = root.classList.contains("dark");
++  const tabKey = "t3.agent-board.surface-tab.v1";
++  const oldTab = localStorage.getItem(tabKey);
++  startTurn.mockClear();
++  try {
++    await page.viewport(width, 860);
++    root.setAttribute("data-ui-style", style);
++    root.classList.toggle("dark", dark);
++    localStorage.setItem(tabKey, "board");
++    await using screen = await render(<AgentBoardPage />);
++    const open = screen.getByRole("button", { name: "New task", exact: true }).filter({
++      hasText: "New task",
++    });
++    await open.click();
++    const dialog = screen.getByRole("dialog", { name: "New task" });
++    const addStage = dialog.getByRole("button", { name: "Add stage", exact: true });
++    const role = dialog.getByRole("combobox", { name: "Stage role" }).first();
++    const title = dialog.getByRole("textbox", { name: /^Title/ });
++    await title.fill("Synthetic workflow draft");
++    const select = role.element() as HTMLSelectElement;
++    expect(select.value).toBe("implementation");
++    expect(getComputedStyle(select).outlineStyle).not.toBe("solid");
++
++    (addStage.element() as HTMLButtonElement).focus();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(role).toHaveFocus();
++    expect(select.matches(":focus-visible")).toBe(true);
++    const focused = getComputedStyle(select);
++    expect(focused.outlineStyle).toBe("solid");
++    expect(focused.outlineWidth).toBe("2px");
++    expect(focused.outlineOffset).toBe("-2px");
++    expect(focused.borderTopWidth).toBe("0px");
++    expect(focused.borderRightWidth).toBe("0px");
++    expect(focused.borderBottomWidth).toBe("0px");
++    expect(focused.borderLeftWidth).toBe("0px");
++
++    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
++    await expect.element(addStage).toHaveFocus();
++    expect(getComputedStyle(select).outlineStyle).not.toBe("solid");
++    expect(select.value).toBe("implementation");
++    await expect.element(title).toHaveValue("Synthetic workflow draft");
++    await userEvent.keyboard("{Escape}");
++    await expect.element(dialog).not.toBeInTheDocument();
++    await expect.element(open).toHaveFocus();
++    expect(startTurn).not.toHaveBeenCalled();
++  } finally {
++    root.classList.toggle("dark", wasDark);
++    if (oldStyle === null) root.removeAttribute("data-ui-style");
++    else root.setAttribute("data-ui-style", oldStyle);
++    if (oldTab === null) localStorage.removeItem(tabKey);
++    else localStorage.setItem(tabKey, oldTab);
++  }
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index d74e5cfffd..ee6efa0c42 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -2796,7 +2796,7 @@ function CreateTaskModal({
+                           ),
+                         );
+                       }}
+-                      className={`shrink-0 rounded-md border-0 px-2 py-0.5 text-2xs font-semibold outline-none ${roleBadgeClass[step.role]}`}
++                      className={`shrink-0 rounded-md border-0 px-2 py-0.5 text-2xs font-semibold outline-none focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring ${roleBadgeClass[step.role]}`}
+                     >
+                       {boardRoles.map((roleOpt) => (
+                         <option key={roleOpt} value={roleOpt}>

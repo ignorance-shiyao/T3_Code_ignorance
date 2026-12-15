@@ -1,0 +1,206 @@
+From 2884482416b891226fd26f9aa29c35298a3b08d4 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Tue, 15 Dec 2026 17:03:24 +0800
+Subject: [PATCH 217/229] fix(web): rest the effort thumb after an interrupted
+ drag
+
+---
+ ...EffortSlider.interruption.browser.test.tsx | 104 ++++++++++++++++++
+ .../src/components/chat/ModelEffortSlider.tsx |  54 +++++++--
+ 2 files changed, 151 insertions(+), 7 deletions(-)
+ create mode 100644 apps/web/src/components/chat/ModelEffortSlider.interruption.browser.test.tsx
+
+diff --git a/apps/web/src/components/chat/ModelEffortSlider.interruption.browser.test.tsx b/apps/web/src/components/chat/ModelEffortSlider.interruption.browser.test.tsx
+new file mode 100644
+index 0000000000..93dcdef527
+--- /dev/null
++++ b/apps/web/src/components/chat/ModelEffortSlider.interruption.browser.test.tsx
+@@ -0,0 +1,104 @@
++import { useState } from "react";
++import { expect, it, vi } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { act, render } from "../../../test/render";
++import { ModelEffortSlider } from "./ModelEffortSlider";
++
++vi.mock("../../workspace/liquid-glass-ui/T3LiquidGlassAdapter", () => ({
++  // Exercise the real native range and CSS thumb without allocating WebGL.
++  useWebGL2GlassActive: () => true,
++  T3GlassLayer: () => null,
++}));
++
++const choices = [
++  { id: "low", label: "Low" },
++  { id: "medium", label: "Medium" },
++  { id: "high", label: "High" },
++];
++type Interruption = "window blur" | "document hidden" | "lost capture";
++
++function Fixture({ onChange }: { onChange: (value: string) => void }) {
++  const [value, setValue] = useState("medium");
++  return (
++    <ModelEffortSlider
++      label="Thinking"
++      choices={choices}
++      value={value}
++      valueLabel={null}
++      locked={false}
++      onChange={(next) => {
++        onChange(next);
++        setValue(next);
++      }}
++    />
++  );
++}
++
++it.each<Interruption>(["window blur", "document hidden", "lost capture"])(
++  "restores the thumb after %s without changing the selected effort",
++  async (interruption) => {
++    const onChange = vi.fn();
++    const hiddenBefore = Object.getOwnPropertyDescriptor(document, "hidden");
++    let hidden = false;
++    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
++    let held = false;
++    await using screen = await render(<Fixture onChange={onChange} />, { router: false });
++    const slider = screen.getByRole("slider", { name: "Thinking" });
++    try {
++      const input = slider.element() as HTMLInputElement;
++      const doc = input.ownerDocument;
++      const win = doc.defaultView!;
++      const thumb = input.parentElement!.querySelector("[data-glass-host]")!;
++      const width = () => Math.round(thumb.getBoundingClientRect().width);
++      await expect.poll(width).toBe(20);
++
++      const rect = input.getBoundingClientRect();
++      let pointerId = -1;
++      input.addEventListener("pointerdown", (event) => { pointerId = event.pointerId; }, { once: true });
++      await userEvent.pointer([
++        { target: slider, coords: { x: rect.width / 2, y: rect.height / 2 }, keys: "[MouseLeft>]" },
++      ]);
++      held = true;
++      expect(pointerId).toBeGreaterThanOrEqual(0);
++      await expect.poll(width).toBe(36);
++      await expect.element(slider).toHaveFocus();
++      await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
++      onChange.mockClear();
++
++      const lostCapture = (id: number) => input.dispatchEvent(
++        new PointerEvent("lostpointercapture", { bubbles: true, pointerId: id }),
++      );
++      await act(() => { lostCapture(pointerId + 100); });
++      expect(width()).toBe(36);
++
++      await act(() => {
++        if (interruption === "window blur") win.dispatchEvent(new Event("blur"));
++        if (interruption === "lost capture") lostCapture(pointerId);
++        if (interruption === "document hidden") {
++          hidden = true;
++          doc.dispatchEvent(new Event("visibilitychange"));
++        }
++      });
++      // Never call input.blur(): that path already settled the old implementation.
++      await expect.element(slider).toHaveFocus();
++      await expect.poll(width).toBe(20);
++      expect(onChange).not.toHaveBeenCalled();
++      await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
++      hidden = false;
++      doc.dispatchEvent(new Event("visibilitychange"));
++      await userEvent.pointer([{ target: slider, keys: "[/MouseLeft]" }]);
++      held = false;
++      await expect.poll(width).toBe(20);
++      expect(onChange).not.toHaveBeenCalled();
++      await userEvent.keyboard("{ArrowRight}");
++      await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
++      expect(onChange).toHaveBeenCalledExactlyOnceWith("high");
++    } finally {
++      if (hiddenBefore === undefined) Reflect.deleteProperty(document, "hidden");
++      else Object.defineProperty(document, "hidden", hiddenBefore);
++      if (held) await userEvent.pointer([{ target: slider, keys: "[/MouseLeft]" }]);
++    }
++  },
++  15000,
++);
+diff --git a/apps/web/src/components/chat/ModelEffortSlider.tsx b/apps/web/src/components/chat/ModelEffortSlider.tsx
+index 61e42cc22f..bb74643c5b 100644
+--- a/apps/web/src/components/chat/ModelEffortSlider.tsx
++++ b/apps/web/src/components/chat/ModelEffortSlider.tsx
+@@ -1,5 +1,5 @@
+ import type { ProviderOptionChoice } from "@t3tools/contracts";
+-import { useRef, useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ 
+ import { cn } from "~/lib/utils";
+ import {
+@@ -37,15 +37,51 @@ export function ModelEffortSlider({
+   readonly valueLabel: string | null;
+ }) {
+   const sliderRef = useRef<HTMLInputElement>(null);
+-  const [dragging, setDragging] = useState(false);
++  const [dragPointer, setDragPointer] = useState<number | null>(null);
+   const webglGlassActive = useWebGL2GlassActive();
+   const selected = choices.findIndex((choice) => choice.id === value);
+   const defaultIndex = choices.findIndex((choice) => choice.isDefault);
+   const index = selected >= 0 ? selected : Math.max(0, defaultIndex);
+   const choice = choices[index];
++  const max = choices.length - 1;
++  const canAnimateDrag = webglGlassActive && !locked && max > 0;
++  const dragging = canAnimateDrag && dragPointer !== null;
++  const endDrag = (pointerId?: number) => {
++    setDragPointer((current) => (pointerId === undefined || pointerId === current ? null : current));
++  };
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settle the visual thumb if native range input loses its pointer or owning window
++  useEffect(() => {
++    if (dragPointer === null) return;
++    const document = sliderRef.current?.ownerDocument;
++    const window = document?.defaultView;
++    if (!canAnimateDrag || !document || !window || document.hidden) {
++      setDragPointer(null);
++      return;
++    }
++
++    const onWindowBlur = () => setDragPointer(null);
++    const onVisibilityChange = () => {
++      if (document.hidden) onWindowBlur();
++    };
++    const onPointerEnd = (event: PointerEvent) => {
++      if (event.pointerId === dragPointer)
++        setDragPointer((current) => (current === dragPointer ? null : current));
++    };
++
++    window.addEventListener("blur", onWindowBlur);
++    document.addEventListener("visibilitychange", onVisibilityChange);
++    window.addEventListener("pointerup", onPointerEnd, true);
++    window.addEventListener("pointercancel", onPointerEnd, true);
++    return () => {
++      window.removeEventListener("blur", onWindowBlur);
++      document.removeEventListener("visibilitychange", onVisibilityChange);
++      window.removeEventListener("pointerup", onPointerEnd, true);
++      window.removeEventListener("pointercancel", onPointerEnd, true);
++    };
++  }, [canAnimateDrag, dragPointer]);
++
+   if (!choice) return null;
+   const readout = locked ? (valueLabel ?? choice.label) : choice.label;
+-  const max = choices.length - 1;
+   const atMax = max > 0 && index === max && !locked;
+   const fraction = max > 0 ? index / max : 1;
+   // Positions run between the thumb's centre at either end, matching the native range input.
+@@ -136,10 +172,14 @@ export function ModelEffortSlider({
+           data-effort-slider
+           data-effort-row
+           className="absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-transparent opacity-0 disabled:cursor-default [&::-moz-range-thumb]:size-5 [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none"
+-          onPointerDown={() => setDragging(true)}
+-          onPointerUp={() => setDragging(false)}
+-          onPointerCancel={() => setDragging(false)}
+-          onBlur={() => setDragging(false)}
++          onPointerDown={(event) => {
++            if (canAnimateDrag && event.isPrimary && event.button === 0)
++              setDragPointer((current) => current ?? event.pointerId);
++          }}
++          onPointerUp={(event) => endDrag(event.pointerId)}
++          onPointerCancel={(event) => endDrag(event.pointerId)}
++          onLostPointerCapture={(event) => endDrag(event.pointerId)}
++          onBlur={() => endDrag()}
+           onChange={(event) => {
+             const option = choices[event.currentTarget.valueAsNumber];
+             if (option) onChange(option.id);
