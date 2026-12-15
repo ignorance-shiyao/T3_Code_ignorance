@@ -116,6 +116,7 @@ function BoardSelect({
   onChange,
   placeholder,
   compact = false,
+  wrapOptions = false,
   className = "",
 }: {
   readonly value: string;
@@ -123,6 +124,7 @@ function BoardSelect({
   readonly onChange: (value: string) => void;
   readonly placeholder?: string;
   readonly compact?: boolean;
+  readonly wrapOptions?: boolean;
   readonly className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -172,11 +174,13 @@ function BoardSelect({
                     : "text-foreground hover:bg-accent"
                 }`}
               >
-                <span className="flex min-w-0 items-center gap-2 truncate">
+                <span className={cn("flex min-w-0 items-center gap-2", !wrapOptions && "truncate")}>
                   {opt.dotClass && (
                     <span className={`size-2 shrink-0 rounded-full ${opt.dotClass}`} />
                   )}
-                  <span className="truncate">{opt.label}</span>
+                  <span className={wrapOptions ? "whitespace-normal wrap-anywhere" : "truncate"}>
+                    {opt.label}
+                  </span>
                 </span>
                 {active && (
                   <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
@@ -1053,10 +1057,10 @@ export function AgentBoardPage({
             {/* Filter & View Toolbar */}
             <div
               data-workspace-filters=""
-              className="mb-4 flex flex-wrap items-center justify-between gap-3"
+              className="mb-4 flex flex-wrap items-start gap-3"
             >
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative min-w-44 max-w-64 flex-1">
+              <div className="flex min-w-[min(100%,35rem)] flex-1 flex-wrap items-center gap-x-2 gap-y-2.5">
+                <div className="relative min-w-44 max-w-64 grow basis-44">
                   <SearchIcon
                     aria-hidden="true"
                     className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -1089,6 +1093,7 @@ export function AgentBoardPage({
                 <BoardSelect
                   compact
                   className="min-w-36 max-w-56"
+                  wrapOptions
                   value={filter}
                   onChange={setFilter}
                   options={[
@@ -1148,7 +1153,7 @@ export function AgentBoardPage({
                   </Button>
                 ) : null}
               </div>
-              <div className="inline-flex items-center rounded-lg border border-border/80 bg-card p-0.5 shadow-xs">
+              <div className="ms-auto inline-flex shrink-0 items-center rounded-lg border border-border/80 bg-card p-0.5 shadow-xs">
                 <button
                   type="button"
                   aria-label={gt`List view`}
