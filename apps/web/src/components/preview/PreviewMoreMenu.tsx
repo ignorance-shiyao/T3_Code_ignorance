@@ -1,5 +1,6 @@
 import type { DesktopPreviewColorScheme } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
+import { useId } from "react";
 import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
@@ -88,8 +89,10 @@ export function PreviewMoreMenu({
 }: Props) {
   const gt = useGT();
   const m = useMessages();
+  const zoomGroupLabelId = useId();
   const zoomLabel = `${Math.round(zoomFactor * 100)}%`;
   const disabled = !enabled;
+  const zoomControl = "size-6 min-h-6 justify-center rounded-sm p-0 data-highlighted:outline-1 data-highlighted:outline-solid data-highlighted:outline-ring data-highlighted:outline-offset-1";
   return (
     <Menu>
       <MenuTriggerButton />
@@ -130,51 +133,43 @@ export function PreviewMoreMenu({
           </MenuSubPopup>
         </MenuSub>
         <MenuSeparator />
-        <MenuItem
-          closeOnClick={false}
-          onClick={(event: React.MouseEvent) => event.preventDefault()}
-          className="justify-between"
-          disabled={disabled}
-        >
-          <span>
+        <MenuGroup aria-labelledby={zoomGroupLabelId} className="flex items-center justify-between gap-2 px-2 py-1">
+          <span id={zoomGroupLabelId} className="text-sm text-foreground">
             <T>Zoom</T>
           </span>
-          <span className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon-xs"
-              type="button"
-              onClick={actions.zoomOut}
+          <div className="flex items-center gap-1">
+            <MenuItem
+              className={`${zoomControl} border border-border/70`}
               aria-label={gt`Zoom out`}
               disabled={disabled}
+              closeOnClick={false}
+              onClick={actions.zoomOut}
             >
-              <Minus />
-            </Button>
-            <span className="min-w-12 text-center text-xs tabular-nums text-muted-foreground">
+              <Minus aria-hidden />
+            </MenuItem>
+            <span aria-live="polite" className="min-w-12 text-center text-xs tabular-nums text-muted-foreground">
               {zoomLabel}
             </span>
-            <Button
-              variant="outline"
-              size="icon-xs"
-              type="button"
-              onClick={actions.zoomIn}
+            <MenuItem
+              className={`${zoomControl} border border-border/70`}
               aria-label={gt`Zoom in`}
               disabled={disabled}
+              closeOnClick={false}
+              onClick={actions.zoomIn}
             >
-              <PlusIcon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              type="button"
-              onClick={actions.resetZoom}
+              <PlusIcon aria-hidden />
+            </MenuItem>
+            <MenuItem
+              className={zoomControl}
               aria-label={gt`Reset zoom`}
               disabled={disabled}
+              closeOnClick={false}
+              onClick={actions.resetZoom}
             >
-              <RotateCcw />
-            </Button>
-          </span>
-        </MenuItem>
+              <RotateCcw aria-hidden />
+            </MenuItem>
+          </div>
+        </MenuGroup>
         <MenuSeparator />
         <MenuGroup>
           {profileName ? (
