@@ -62,6 +62,8 @@ export function SpacesPage() {
   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
   const [linkedLimits, setLinkedLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
   const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
+  const pendingLinkedMoreFocus = useRef<string | null>(null);
+  const linkedList = useRef<HTMLDivElement>(null);
   const [draftsBySpace, setDraftsBySpace] = useState<ReadonlyMap<string, SpaceEditorDraft>>(
     () => new Map(),
   );
@@ -122,6 +124,18 @@ export function SpacesPage() {
     setLinkedLimits((previous) =>
       new Map(previous).set(activeSpaceKey, linkedLimit + linkedThreadBatchSize),
     );
+  };
+
+  const restoreLinkedBatch = () => {
+    if (!activeSpaceKey) return;
+    pendingLinkedFocus.current = null;
+    pendingLinkedMoreFocus.current = activeSpaceKey;
+    if (linkedList.current) linkedList.current.scrollTop = 0;
+    setLinkedLimits((previous) => {
+      const next = new Map(previous);
+      next.delete(activeSpaceKey);
+      return next;
+    });
   };
 
   const spaceTasks = activeProject
@@ -390,7 +404,7 @@ export function SpacesPage() {
                     </p>
                   ) : (
                     <>
-                      <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
+                      <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
                         {spaceThreads.slice(0, linkedLimit).map((thread) => (
                           <button
                             key={thread.id}
@@ -420,16 +434,34 @@ export function SpacesPage() {
                           </button>
                         ))}
                       </div>
-                      {spaceThreads.length > linkedLimit ? (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          className="mt-2"
-                          onClick={revealLinkedThreads}
-                        >
-                          {gt`Show more`}
-                        </Button>
+                      {spaceThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          {spaceThreads.length > linkedLimit ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              ref={(button) => {
+                                if (
+                                  button &&
+                                  activeSpaceKey !== null &&
+                                  pendingLinkedMoreFocus.current === activeSpaceKey
+                                ) {
+                                  pendingLinkedMoreFocus.current = null;
+                                  button.focus();
+                                }
+                              }}
+                              onClick={revealLinkedThreads}
+                            >
+                              {gt`Show more`}
+                            </Button>
+                          ) : null}
+                          {linkedLimit > linkedThreadBatchSize ? (
+                            <Button type="button" size="xs" variant="outline" onClick={restoreLinkedBatch}>
+                              {gt`Show fewer`}
+                            </Button>
+                          ) : null}
+                        </div>
                       ) : null}
                     </>
                   )}

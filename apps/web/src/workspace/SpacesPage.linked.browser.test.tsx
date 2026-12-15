@@ -45,6 +45,13 @@ it("reveals linked conversations beyond the first batch with the keyboard", asyn
   await userEvent.keyboard("{Enter}");
   await expect.element(last).toBeVisible();
   await expect.element(screen.getByRole("button", { name: /Linked fixture 13/ })).toHaveFocus();
+  const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
+  (fewer.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(last).not.toBeInTheDocument();
+  await expect.element(more).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(last).toBeVisible();
   await last.click();
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
     to: "/$environmentId/$threadId",
