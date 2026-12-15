@@ -80,3 +80,31 @@ it.each(["Search pull requests","Search issues"])(
     expect(submit).toHaveBeenCalledExactlyOnceWith("现场告警");
   },
 );
+
+it("abandons an unfinished IME draft on blur without blocking the next search", async () => {
+  const change=vi.fn(),submit=vi.fn();
+  await using screen=await render(
+    <><button type="button">Outside</button>
+      <PullRequestSearchInput value="" label="Search issues" placeholder="Search issues"
+        onChange={change} onSubmit={submit}/></>,
+  );
+  const input=screen.getByRole("searchbox",{name:"Search issues"});
+  const field=input.element() as HTMLInputElement;
+  field.focus();
+  await act(()=>{
+    field.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true,data:""}));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(field,"wei");
+    field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertCompositionText",data:"wei",isComposing:true}));
+  });
+  await expect.element(input).toHaveValue("wei");
+  await screen.getByRole("button",{name:"Outside"}).click();
+  await act(()=>{
+    field.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:"wei"}));
+    field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:"wei"}));
+  });
+  expect(change).not.toHaveBeenCalled();
+  await input.click();
+  await input.fill("incident");
+  await expect.element(input).toHaveValue("incident");
+  expect(change).toHaveBeenCalledExactlyOnceWith("incident");
+});

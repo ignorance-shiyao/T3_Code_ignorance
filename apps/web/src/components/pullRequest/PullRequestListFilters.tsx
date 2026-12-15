@@ -149,9 +149,13 @@ export function PullRequestSearchInput({
           lastPublished.current = value;
           setDraft(value);
         }}
-        onBlur={() => setDraft(null)}
+        onBlur={() => {
+          composing.current = false;
+          setDraft(null);
+        }}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={(event) => {
+          if (!composing.current) return;
           composing.current = false;
           const next = event.currentTarget.value;
           setDraft(next);
@@ -160,6 +164,7 @@ export function PullRequestSearchInput({
         onChange={(event) => {
           const next = event.currentTarget.value;
           const native = event.nativeEvent as InputEvent;
+          if (event.currentTarget.ownerDocument.activeElement !== event.currentTarget) return;
           setDraft(next);
           if (composing.current || native.isComposing) return;
           publish(next);
