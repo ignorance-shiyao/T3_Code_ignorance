@@ -3,13 +3,17 @@ import {
   EnvironmentId,
   managedCapabilityDenial,
   type ManagedPolicySummary,
+  type AdvertisedEndpoint,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { AuthorizedClientsHeaderAction } from "./AuthorizedClientsSettings";
+import {
+  AdvertisedEndpointListRow,
+  AuthorizedClientsHeaderAction,
+} from "./AuthorizedClientsSettings";
 
 const localId = EnvironmentId.make("local");
 const serviceId = EnvironmentId.make("service");
@@ -101,4 +105,42 @@ describe("AuthorizedClientsHeaderAction", () => {
       expect.objectContaining({ input: expect.objectContaining({ label: "iPad" }) }),
     );
   });
+});
+
+it("marks the default network endpoint without a thick one-sided bar", async () => {
+  setup([]);
+  const endpoint: AdvertisedEndpoint = {
+    id: "fixture-endpoint",
+    label: "Office network fixture",
+    provider: { id: "fixture", label: "Fixture provider", kind: "core", isAddon: false },
+    httpBaseUrl: "https://fixture.invalid",
+    wsBaseUrl: "wss://fixture.invalid",
+    reachability: "lan",
+    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
+    source: "server",
+    status: "available",
+  };
+  const setDefault = vi.fn();
+  const settings = (isDefault: boolean) => (
+    <AdvertisedEndpointListRow
+      endpoint={endpoint}
+      isDefault={isDefault}
+      onSetDefault={setDefault}
+      onSetupTailscaleServe={() => {}}
+      onDisableTailscaleServe={() => {}}
+      isUpdatingTailscaleServe={false}
+    />
+  );
+  await using screen = await render(settings(true));
+  await expect.element(screen.getByText("Default", { exact: true })).toBeVisible();
+  expect(
+    screen.container.querySelector('[aria-hidden="true"][class*="left-0"][class*="w-1"]'),
+  ).toBeNull();
+  const row = screen.container.querySelector("[data-default-endpoint]")!;
+  expect(getComputedStyle(row).outlineWidth).toBe("1px");
+  expect(getComputedStyle(row).outlineStyle).toBe("solid");
+  await screen.rerender(settings(false));
+  expect(screen.container.querySelector("[data-default-endpoint]")).toBeNull();
+  await screen.getByRole("button", { name: "Set as default" }).click();
+  expect(setDefault).toHaveBeenCalledExactlyOnceWith(endpoint);
 });
