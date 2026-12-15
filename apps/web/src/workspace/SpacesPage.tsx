@@ -129,8 +129,15 @@ export function SpacesPage() {
   const restoreLinkedBatch = () => {
     if (!activeSpaceKey) return;
     pendingLinkedFocus.current = null;
-    pendingLinkedMoreFocus.current = activeSpaceKey;
-    if (linkedList.current) linkedList.current.scrollTop = 0;
+    const hasMoreAfterCollapse = spaceThreads.length > linkedThreadBatchSize;
+    pendingLinkedMoreFocus.current = hasMoreAfterCollapse ? activeSpaceKey : null;
+    if (linkedList.current) {
+      linkedList.current.scrollTop = 0;
+      // The first row survives collapsing a list that shrank while expanded.
+      if (!hasMoreAfterCollapse) {
+        linkedList.current.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+      }
+    }
     setLinkedLimits((previous) => {
       const next = new Map(previous);
       next.delete(activeSpaceKey);
