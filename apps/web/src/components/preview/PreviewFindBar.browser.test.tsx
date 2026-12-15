@@ -162,3 +162,29 @@ it("does not step a pending or empty preview find result with Enter", async () =
     newSession: false,
   });
 });
+
+it("abandons an unfinished composition when focus leaves preview Find", async () => {
+  bridge.findInPage.mockClear();
+  await using screen = await render(
+    <section>
+      <PreviewFindBar tabId="fixture-abandon" focusRequestId={1} onClose={() => {}} />
+      <button type="button">Leave search</button>
+    </section>,
+    { router: false },
+  );
+  const field=screen.getByRole("searchbox",{name:"Find in page"});
+  await field.fill("existing");
+  const input=field.element();
+  await act(()=>input.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true})));
+  await field.fill("jie dian");
+  await screen.getByRole("button",{name:"Leave search"}).click();
+  await act(()=>input.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:"节点"})));
+  await expect.element(field).toHaveValue("existing");
+  expect(bridge.findInPage).toHaveBeenCalledExactlyOnceWith("fixture-abandon","existing",{
+    forward:true,newSession:true,
+  });
+  await field.fill("recovered");
+  expect(bridge.findInPage).toHaveBeenLastCalledWith("fixture-abandon","recovered",{
+    forward:true,newSession:true,
+  });
+});

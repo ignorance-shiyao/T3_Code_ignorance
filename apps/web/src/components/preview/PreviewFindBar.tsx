@@ -17,6 +17,7 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeQuery = useRef("");
   const composing = useRef(false);
+  const discardedComposition = useRef(false);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ active: number; matches: number } | null>(null);
 
@@ -114,11 +115,25 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
           maxLength={200}
           spellCheck={false}
           autoComplete="off"
-          onChange={(event) => handleQueryChange(event.target.value)}
+          onChange={(event) => {
+            if (discardedComposition.current && document.activeElement !== event.currentTarget)
+              return;
+            handleQueryChange(event.currentTarget.value);
+          }}
+          onFocus={() => {
+            discardedComposition.current = false;
+          }}
+          onBlur={() => {
+            if (!composing.current) return;
+            composing.current = false;
+            discardedComposition.current = true;
+            setQuery(activeQuery.current);
+          }}
           onCompositionStart={() => {
             composing.current = true;
           }}
           onCompositionEnd={(event) => {
+            if (!composing.current) return;
             composing.current = false;
             handleQueryChange(event.currentTarget.value);
           }}
