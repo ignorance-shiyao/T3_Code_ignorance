@@ -3,6 +3,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { DEFAULT_UNIFIED_SETTINGS, EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { useSyncExternalStore } from "react";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { ToolsSettingsPanel } from "./ToolsSettingsPanel";
@@ -23,6 +24,17 @@ const servers = [
     dropped: [],
   },
 ];
+let reportedServers = servers;
+const updates=new Set<()=>void>();
+const subscribe=(callback:()=>void)=>{
+  updates.add(callback);
+  return ()=>{ updates.delete(callback); };
+};
+const snapshot=()=>reportedServers;
+const report=(next:typeof servers)=>{
+  reportedServers=next;
+  for(const notify of updates) notify();
+};
 const environment = { environmentId: EnvironmentId.make("fixture-laptop") };
 vi.mock(import("./SettingsScopeContext"), async (original) => ({
   ...(await original()),
@@ -60,12 +72,15 @@ vi.mock(import("../../state/server"), async (original) => {
 });
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: ((request: unknown) => ({
-    data: request === "fixture-agent-query" ? { servers } : null,
-    error: null,
-    isPending: false,
-    refresh: vi.fn(),
-  })) as never,
+  useEnvironmentQuery: ((request: unknown) => {
+    const live=useSyncExternalStore(subscribe,snapshot);
+    return {
+      data: request === "fixture-agent-query" ? { servers: live } : null,
+      error: null,
+      isPending: false,
+      refresh: vi.fn(),
+    };
+  }) as never,
 }));
 
 it("keeps imported-agent filtering functional at narrow widths and uses the glass control scale", async () => {
@@ -111,5 +126,36 @@ it("keeps imported-agent filtering functional at narrow widths and uses the glas
   } finally {
     if (previous === null) root.removeAttribute("data-ui-style");
     else root.setAttribute("data-ui-style", previous);
+  }
+}, 25000);
+
+it("keeps All agents selected after an unavailable source returns", async () => {
+  const registry = AtomRegistry.make();
+  const panel = () => (
+    <RegistryContext.Provider value={registry}>
+      <ToolsSettingsPanel />
+    </RegistryContext.Provider>
+  );
+  try {
+    await using screen = await render(panel());
+    const filter = screen.getByRole("combobox", { name: "Show servers from" });
+    filter.element().focus();
+    await userEvent.keyboard("{Enter}");
+    const codex = page.getByRole("option", { name: "Codex", exact: true });
+    await expect.element(codex).toBeVisible();
+    codex.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("fixture-claude", { exact: true })).not.toBeInTheDocument();
+
+    report(servers.slice(1));
+    await expect.element(screen.getByText("fixture-claude", { exact: true })).toBeVisible();
+    await expect.element(filter).not.toBeInTheDocument();
+
+    report(servers);
+    await expect.element(filter).toHaveTextContent("All agents");
+    await expect.element(screen.getByText("fixture-codex", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("fixture-claude", { exact: true })).toBeVisible();
+  } finally {
+    report(servers);
   }
 }, 25000);

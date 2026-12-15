@@ -796,6 +796,19 @@ function AgentMcpServerRows({
     useMessages(),
   );
   const [agentFilter, setAgentFilter] = useState<string>("all");
+  const missingAgent =
+    agentFilter !== "all" &&
+    query.data !== null &&
+    !query.isPending &&
+    query.error === null &&
+    !query.data.servers.some((server) =>
+      server.sources.some((source) => source.driver === agentFilter),
+    );
+  useEffect(() => {
+    // A successful result can remove the selected source. Do not silently
+    // reactivate that filter if the agent is discovered again later.
+    if (missingAgent) setAgentFilter("all");
+  }, [missingAgent]);
   const section = (children: ReactNode, filter?: ReactNode) => (
     <SettingsSection
       id="agent-mcp-servers"
