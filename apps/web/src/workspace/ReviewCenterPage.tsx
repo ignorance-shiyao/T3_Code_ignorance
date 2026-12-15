@@ -100,6 +100,13 @@ export function ReviewCenterPage() {
     availableThreads[0] ??
     null;
 
+  const threadOptions = availableThreads.slice(0, 20);
+  // Keep the displayed native select value in sync with the actual feedback
+  // destination when thread activity moves the selection past the recent limit.
+  if (selectedThread && !threadOptions.includes(selectedThread)) {
+    threadOptions[19] = selectedThread;
+  }
+
   const activeConflict =
     draftConflict?.target.environmentId === selectedThread?.environmentId &&
     draftConflict?.target.threadId === selectedThread?.id
@@ -235,7 +242,7 @@ export function ReviewCenterPage() {
               }}
               className="h-7 max-w-44 rounded-md border border-border px-2 text-xs text-foreground"
             >
-              {availableThreads.slice(0, 20).map((thread) => {
+              {threadOptions.map((thread) => {
                 const key = `${thread.environmentId}:${thread.id}`;
                 return (
                   <option key={key} value={key}>
