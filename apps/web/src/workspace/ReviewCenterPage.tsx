@@ -49,6 +49,18 @@ const reviewSelectSurface = {
 
 export function ReviewCenterPage() {
   const gt = useGT();
+  const statusLabel = {
+    pending: gt`Pending`,
+    in_progress: gt`In progress`,
+    needs_reverify: gt`Needs reverify`,
+    resolved: gt`Resolved`,
+    reopened: gt`Reopened`,
+  } satisfies Record<ReviewItemStatus, string>;
+  const kindLabel = {
+    design_annotation: gt`Design annotation`,
+    code_diff: gt`Code / Diff comment`,
+    acceptance_check: gt`Acceptance check`,
+  } satisfies Record<ReviewItemKind, string>;
   const navigate = useNavigate();
   const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
@@ -311,9 +323,9 @@ export function ReviewCenterPage() {
                 onChange={(event) => setDraftKind(event.currentTarget.value as ReviewItemKind)}
                 className="h-8 rounded-md border border-border px-2.5 text-xs text-foreground"
               >
-                <option value="design_annotation">{gt`Design annotation`}</option>
-                <option value="code_diff">{gt`Code / Diff comment`}</option>
-                <option value="acceptance_check">{gt`Acceptance check`}</option>
+                <option value="design_annotation">{kindLabel.design_annotation}</option>
+                <option value="code_diff">{kindLabel.code_diff}</option>
+                <option value="acceptance_check">{kindLabel.acceptance_check}</option>
               </select>
 
               <select
@@ -448,11 +460,11 @@ export function ReviewCenterPage() {
               className="h-7 rounded-md border border-border px-2 text-xs text-foreground"
             >
               <option value="all">{gt`All statuses`}</option>
-              <option value="pending">{gt`Pending`}</option>
-              <option value="in_progress">{gt`In progress`}</option>
-              <option value="needs_reverify">{gt`Needs reverify`}</option>
-              <option value="resolved">{gt`Resolved`}</option>
-              <option value="reopened">{gt`Reopened`}</option>
+              <option value="pending">{statusLabel.pending}</option>
+              <option value="in_progress">{statusLabel.in_progress}</option>
+              <option value="needs_reverify">{statusLabel.needs_reverify}</option>
+              <option value="resolved">{statusLabel.resolved}</option>
+              <option value="reopened">{statusLabel.reopened}</option>
             </select>
           </div>
 
@@ -484,10 +496,10 @@ export function ReviewCenterPage() {
                           ) : (
                             <ClipboardCheckIcon className="size-3" />
                           )}
-                          <span>{item.kind}</span>
+                          <span>{kindLabel[item.kind]}</span>
                         </span>
                         <span className="rounded-full bg-primary/12 px-2 py-0.5 font-medium text-primary">
-                          {item.status}
+                          {statusLabel[item.status]}
                         </span>
                         {item.viewport ? (
                           <span className="font-mono text-muted-foreground">{item.viewport}</span>
