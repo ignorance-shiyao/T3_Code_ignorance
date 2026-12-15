@@ -98,16 +98,25 @@ interface AcpSessionManagementProps {
 }
 
 export function AcpSessionManagementSection(props: AcpSessionManagementProps) {
+  return (
+    <ProjectScopedSessionManagement
+      key={JSON.stringify([props.environmentId, props.instanceId])}
+      {...props}
+    />
+  );
+}
+
+function ProjectScopedSessionManagement(props: AcpSessionManagementProps) {
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(null);
   const projectId =
     props.projects.find((project) => project.id === selectedProjectId)?.id ??
     props.projects[0]?.id ??
     null;
-  if (selectedProjectId !== projectId) setSelectedProjectId(projectId);
+  // A reconnect can temporarily omit the selected project. The available fallback
+  // is only for rendering; only an explicit user selection changes the preference.
 
   return (
     <InstanceSessionManagement
-      key={JSON.stringify([props.environmentId, props.instanceId])}
       {...props}
       projectId={projectId}
       onProjectChange={setSelectedProjectId}
@@ -125,6 +134,10 @@ function InstanceSessionManagement(
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
   const { projectId } = props;
+  // Base UI reconciles removed items against its initial value and can report
+  // that fallback through onValueChange. Give each available inventory a fresh
+  // registry without remounting on ordinary selection or list reordering.
+  const projectInventoryKey = JSON.stringify(props.projects.map((project) => project.id).sort());
   const projectGeneration = useRef(0);
   const deletionsDuringList = useRef<Set<string> | null>(null);
   const ownershipDuringList = useRef<Map<string, SessionOwnership> | null>(null);
@@ -462,6 +475,7 @@ function InstanceSessionManagement(
             {canList && props.projects.length > 0 ? (
               <>
                 <Select
+                  key={projectInventoryKey}
                   value={projectId ?? ""}
                   disabled={!canRead || projectOperationPending}
                   onValueChange={(value) => {
@@ -491,7 +505,12 @@ function InstanceSessionManagement(
                   size="sm"
                   variant="outline"
                   disabled={!canRead || loading || projectId === null}
-                  onClick={() => void loadSessions()}
+                  onClick={() => {
+                    if (projectId === null) return;
+                    // Acting on a visible fallback confirms that scope.
+                    props.onProjectChange(projectId);
+                    void loadSessions();
+                  }}
                 >
                   {loading ? gt`Loading` : sessions.length === 0 ? gt`List sessions` : gt`Refresh`}
                 </Button>
@@ -593,7 +612,11 @@ function InstanceSessionManagement(
               disabled={
                 !canRead || loadingProviders || savingProviderId !== null || projectId === null
               }
-              onClick={() => void loadProviders()}
+              onClick={() => {
+                if (projectId === null) return;
+                props.onProjectChange(projectId);
+                void loadProviders();
+              }}
             >
               {loadingProviders
                 ? gt`Loading`
@@ -605,6 +628,7 @@ function InstanceSessionManagement(
 
           {!canList && props.projects.length > 1 ? (
             <Select
+              key={projectInventoryKey}
               value={projectId ?? ""}
               disabled={!canRead || projectOperationPending}
               onValueChange={(value) => {
