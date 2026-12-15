@@ -578,7 +578,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       byKey = false
       if (e.button !== 0 || finger !== -1 || reduced.matches || !target || !view.visible) return
       const option = e.target instanceof Element ? e.target.closest('[role="radio"], [role="tab"]') : null
-      if (!option) return
+      if (!option || option.matches(':disabled, [aria-disabled="true"], [data-disabled]')) return
       clearTimeout(holdTimer)
       clearTimeout(graceTimer)
       // A new press ends glass that was on its way out.
@@ -592,7 +592,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
       // The glass opens where the press lands. On the selected option the lens opens in place,
       // at once. On another, a quick click sends the lens travelling as ever; held (HOLD) or
       // dragged, the press has glass appear under it.
-      const other = !active && !option.querySelector('[data-glass-highlight]') && !option.matches(':disabled, [aria-disabled="true"], [data-disabled]')
+      const other = !active && !option.querySelector('[data-glass-highlight]')
       if (other) holdTimer = window.setTimeout(appear, HOLD)
       else start()
       addEventListener('pointermove', onMove)

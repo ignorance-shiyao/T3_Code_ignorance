@@ -5,7 +5,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import "~/index.css";
 import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
 
-function Fixture() {
+function Fixture({ disableActive = false }: { disableActive?: boolean }) {
   const [mode, setMode] = useState<readonly string[]>(["all"]);
   return (
     <ToggleGroup
@@ -16,7 +16,7 @@ function Fixture() {
       aria-label="Preview scope"
     >
       <Toggle value="all">All</Toggle>
-      <Toggle value="active">Active</Toggle>
+      <Toggle value="active" disabled={disableActive}>Active</Toggle>
     </ToggleGroup>
   );
 }
@@ -122,3 +122,36 @@ it(
   },
   15000,
 );
+
+
+it("does not animate or select a disabled glass option on pointer press", async () => {
+  const prior = readUiStylePreferences();
+  try {
+    updateUiStylePreferences({
+      uiStyle: "liquid-glass",
+      reducedMotion: false,
+      reducedTransparency: false,
+    });
+    await using screen = await render(<Fixture disableActive />);
+    const active = screen.getByRole("radio", { name: "Active", exact: true });
+    const all = screen.getByRole("radio", { name: "All", exact: true });
+    const group = all.element().closest("[data-glass-host]")!;
+    const canvas = group.querySelector("canvas");
+    expect(canvas).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const target = active.element();
+    const bounds = target.getBoundingClientRect();
+    const pointer = { pointerId: 21, pointerType: "touch", button: 0, bubbles: true,
+      clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2 };
+    target.dispatchEvent(new PointerEvent("pointerdown",pointer));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const moving = group.hasAttribute("data-glass-moving");
+    window.dispatchEvent(new PointerEvent("pointercancel",pointer));
+    expect(moving).toBe(false);
+    expect(group.querySelector("canvas")).toBe(canvas);
+    await expect.element(all).toHaveAttribute("aria-checked", "true");
+    await expect.element(active).toHaveAttribute("aria-checked", "false");
+  } finally {
+    updateUiStylePreferences(prior);
+  }
+}, 15000);
