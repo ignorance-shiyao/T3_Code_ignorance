@@ -71,7 +71,11 @@ it("reveals linked conversations beyond the first batch with the keyboard", asyn
 
 it("keeps keyboard focus when collapsing after the expanded thread list shrinks", async () => {
   fixture.count = 16;
-  const layout = () => <div style={{ width: "100%", height: "100dvh" }}><SpacesPage /></div>;
+  const layout = () => (
+    <div style={{ width: "100%", height: "100dvh" }}>
+      <SpacesPage />
+    </div>
+  );
   await page.viewport(390, 844);
   try {
     await using screen = await render(layout());

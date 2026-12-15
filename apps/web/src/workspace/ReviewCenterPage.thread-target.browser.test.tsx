@@ -50,7 +50,15 @@ vi.mock(import("@effect/atom-react"), async (original) => {
 vi.mock(import("./reviewCenterStore"), async (original) => ({
   ...(await original()),
   useReviewCenterItems: () => [
-    { id: "review-item", kind: "code_diff", status: "pending", title: "Check synthetic feedback", detail: "", createdAt: "", updatedAt: "" },
+    {
+      id: "review-item",
+      kind: "code_diff",
+      status: "pending",
+      title: "Check synthetic feedback",
+      detail: "",
+      createdAt: "",
+      updatedAt: "",
+    },
   ],
 }));
 
@@ -84,46 +92,52 @@ it("keeps the selected feedback target visible when new activity moves it below 
   }
 });
 
-it.each(["delete", "new scope"] as const)("never retains an unavailable destination after %s", async (change) => {
-  fixture.bumped = false;
-  fixture.omitSelected = false;
-  fixture.alternateScope = false;
-  fixture.navigate.mockClear();
-  const ref = (environment: string, thread: string) => ({
-    environmentId: EnvironmentId.make(environment),
-    threadId: ThreadId.make(thread),
-  });
-  const old = ref(fixture.environmentId, "thread-20");
-  const fallback = ref(change === "delete" ? fixture.environmentId : "other-review-fixture", "thread-1");
-  const store = () => useComposerDraftStore.getState();
-  store().setPrompt(old, "");
-  store().setPrompt(fallback, "");
-  try {
-    await using screen = await render(<ReviewCenterPage />);
-    const picker = screen.getByRole("combobox", { name: "Target thread for feedback" });
-    const oldKey = `${old.environmentId}:${old.threadId}`;
-    await expect.element(picker).toHaveValue(`${fixture.environmentId}:thread-1`);
-    await picker.selectOptions(oldKey);
-    fixture.omitSelected = change === "delete";
-    fixture.alternateScope = change === "new scope";
-    await screen.rerender(<ReviewCenterPage />);
-    await expect.element(picker).toHaveValue(`${fallback.environmentId}:${fallback.threadId}`);
-    const options = Array.from((picker.element() as HTMLSelectElement).options);
-    expect(options).toHaveLength(20);
-    expect(options[0]?.value).toBe(`${fallback.environmentId}:thread-1`);
-    expect(options[1]?.value).toBe(`${fallback.environmentId}:thread-2`);
-    expect(options.some((option) => option.value === oldKey)).toBe(false);
-    await screen.getByRole("button", { name: /^Send to composer/ }).click();
-    expect(store().getComposerDraft(old)?.prompt ?? "").toBe("");
-    expect(store().getComposerDraft(fallback)?.prompt).toContain("Check synthetic feedback");
-    expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
-      to: "/$environmentId/$threadId",
-      params: fallback,
-    });
-  } finally {
+it.each(["delete", "new scope"] as const)(
+  "never retains an unavailable destination after %s",
+  async (change) => {
+    fixture.bumped = false;
     fixture.omitSelected = false;
     fixture.alternateScope = false;
+    fixture.navigate.mockClear();
+    const ref = (environment: string, thread: string) => ({
+      environmentId: EnvironmentId.make(environment),
+      threadId: ThreadId.make(thread),
+    });
+    const old = ref(fixture.environmentId, "thread-20");
+    const fallback = ref(
+      change === "delete" ? fixture.environmentId : "other-review-fixture",
+      "thread-1",
+    );
+    const store = () => useComposerDraftStore.getState();
     store().setPrompt(old, "");
     store().setPrompt(fallback, "");
-  }
-});
+    try {
+      await using screen = await render(<ReviewCenterPage />);
+      const picker = screen.getByRole("combobox", { name: "Target thread for feedback" });
+      const oldKey = `${old.environmentId}:${old.threadId}`;
+      await expect.element(picker).toHaveValue(`${fixture.environmentId}:thread-1`);
+      await picker.selectOptions(oldKey);
+      fixture.omitSelected = change === "delete";
+      fixture.alternateScope = change === "new scope";
+      await screen.rerender(<ReviewCenterPage />);
+      await expect.element(picker).toHaveValue(`${fallback.environmentId}:${fallback.threadId}`);
+      const options = Array.from((picker.element() as HTMLSelectElement).options);
+      expect(options).toHaveLength(20);
+      expect(options[0]?.value).toBe(`${fallback.environmentId}:thread-1`);
+      expect(options[1]?.value).toBe(`${fallback.environmentId}:thread-2`);
+      expect(options.some((option) => option.value === oldKey)).toBe(false);
+      await screen.getByRole("button", { name: /^Send to composer/ }).click();
+      expect(store().getComposerDraft(old)?.prompt ?? "").toBe("");
+      expect(store().getComposerDraft(fallback)?.prompt).toContain("Check synthetic feedback");
+      expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
+        to: "/$environmentId/$threadId",
+        params: fallback,
+      });
+    } finally {
+      fixture.omitSelected = false;
+      fixture.alternateScope = false;
+      store().setPrompt(old, "");
+      store().setPrompt(fallback, "");
+    }
+  },
+);
