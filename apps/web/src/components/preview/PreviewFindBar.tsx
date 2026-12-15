@@ -16,6 +16,7 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   const gt = useGT();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const activeQuery = useRef("");
+  const composing = useRef(false);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ active: number; matches: number } | null>(null);
 
@@ -31,7 +32,7 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
     if (!previewBridge) return;
     const unsubscribe = previewBridge.onFindResult((event) => {
       // The bridge does not identify the search text. An empty input can never own a result.
-      if (event.tabId !== tabId || activeQuery.current.length === 0) return;
+      if (event.tabId !== tabId || composing.current || activeQuery.current.length === 0) return;
       // Chromium reports -1 for a field an update leaves unchanged.
       setResult((previous) => ({
         active: event.activeMatchOrdinal >= 0 ? event.activeMatchOrdinal : (previous?.active ?? 0),
@@ -50,8 +51,10 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   };
 
   const handleQueryChange = (next: string) => {
-    activeQuery.current = next;
     setQuery(next);
+    // Interim IME text belongs to the input, not to the preview search session.
+    if (composing.current || next === activeQuery.current) return;
+    activeQuery.current = next;
     setResult(null);
     if (next.length === 0) {
       void previewBridge?.stopFindInPage(tabId).catch(() => undefined);
@@ -61,12 +64,12 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   };
 
   const step = (forward: boolean) => {
-    if (query.length === 0) return;
+    if (composing.current || query.length === 0) return;
     search(query, { forward, newSession: false });
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
@@ -75,14 +78,14 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
   };
 
   const handleFindKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     onClose();
   };
 
-  const hasQuery = query.length > 0;
+  const hasQuery = query.length > 0 && query === activeQuery.current;
   const noResults = hasQuery && result !== null && result.matches === 0;
   const label =
     hasQuery && result ? `${result.matches === 0 ? 0 : result.active}/${result.matches}` : "";
@@ -112,6 +115,13 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => handleQueryChange(event.target.value)}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={(event) => {
+            composing.current = false;
+            handleQueryChange(event.currentTarget.value);
+          }}
           onKeyDown={handleKeyDown}
         />
         <InputGroupAddon align="inline-end" inset="pill">

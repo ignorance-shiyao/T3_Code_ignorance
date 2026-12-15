@@ -110,3 +110,27 @@ it("Escape closes Find from a focused navigation button without escaping to its 
   expect(closed).toHaveBeenCalledTimes(1);
   expect(parent).not.toHaveBeenCalled();
 });
+
+it("sends only the committed Chinese composition to preview search", async () => {
+  bridge.findInPage.mockClear();
+  await using screen = await render(
+    <PreviewFindBar tabId="fixture-ime" focusRequestId={1} onClose={() => {}} />,
+    { router: false },
+  );
+  const field = screen.getByRole("searchbox", { name: "Find in page" });
+  const el = field.element();
+  await act(() => {
+    el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  });
+  await field.fill("ji fang");
+  await field.fill("机房");
+  expect(bridge.findInPage).not.toHaveBeenCalled();
+  await act(() => {
+    el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "机房" }));
+  });
+  expect(bridge.findInPage).toHaveBeenCalledExactlyOnceWith("fixture-ime", "机房", {
+    forward: true,
+    newSession: true,
+  });
+  await expect.element(field).toHaveFocus();
+});
