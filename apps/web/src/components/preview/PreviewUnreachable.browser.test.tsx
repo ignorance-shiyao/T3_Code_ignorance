@@ -55,3 +55,34 @@ it("exposes expanded connection details and adapts their surface without changin
     html.classList.toggle("dark", dark);
   }
 }, 25000);
+
+it("keeps every connection action inside a narrow embedded pane with a long environment name", async () => {
+  await page.viewport(820, 560);
+  const reload = vi.fn(), move = vi.fn();
+  const label = "Open in Design Lab Workstation's browser";
+  await using screen = await render(
+    <div data-narrow-preview="" className="h-[480px] w-[280px]">
+      <PreviewUnreachable
+        url="https://preview.example.invalid"
+        code={-102}
+        description="ERR_CONNECTION_REFUSED"
+        onReload={reload}
+        move={{ label, onMove: move }}
+      />
+    </div>,
+    { router: false },
+  );
+  const pane = screen.container.querySelector("[data-narrow-preview]")!;
+  const button = screen.getByRole("button", { name: label });
+  const retry = screen.getByRole("button", { name: "Reload" });
+  const box = pane.getBoundingClientRect();
+  for (const action of [button,retry]) {
+    const rect = action.element().getBoundingClientRect();
+    expect(rect.left).toBeGreaterThanOrEqual(box.left);
+    expect(rect.right).toBeLessThanOrEqual(box.right);
+  }
+  await button.click();
+  await retry.click();
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(reload).toHaveBeenCalledTimes(1);
+});

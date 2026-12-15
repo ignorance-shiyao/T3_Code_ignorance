@@ -27,12 +27,12 @@ export function PreviewFileNotShown({
   const host = safeHost(url) ?? url;
   return (
     <div className="scrollbar-gutter-both relative flex h-full min-h-0 w-full overflow-y-auto bg-background">
-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
+      <div className="mx-auto flex w-full min-w-0 max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
         <ErrorIcon className="mb-6 size-12 text-muted-foreground/70" />
         <h1 className="mb-3 text-2xl font-semibold leading-tight text-foreground">
           <T>This file can&rsquo;t be shown here</T>
         </h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">
+        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
           <T>
             <span className="font-semibold text-foreground">
               <Var>{fileName}</Var>
@@ -40,8 +40,7 @@ export function PreviewFileNotShown({
             from <Var>{host}</Var> was downloaded instead.
           </T>
         </p>
-        <div className="mt-auto flex items-center gap-2 pt-8">
-          <div className="flex-1" />
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-8">
           <Button type="button" variant="outline" size="sm" onClick={onOpen}>
             <T>Open in browser</T>
           </Button>
@@ -67,12 +66,12 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
 
   return (
     <div className="scrollbar-gutter-both relative flex h-full min-h-0 w-full overflow-y-auto bg-background">
-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
+      <div className="mx-auto flex w-full min-w-0 max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
         <ErrorIcon className="mb-6 size-12 text-muted-foreground/70" />
         <h1 className="mb-3 text-2xl font-semibold leading-tight text-foreground">
           <T>This site can&rsquo;t be reached</T>
         </h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">
+        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
           <T>
             <span className="font-semibold text-foreground">
               <Var>{host}</Var>
@@ -112,20 +111,26 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
           {errorLabel}
         </div>
 
-        <div className="mt-auto flex items-center gap-2 pt-8">
+        <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-8">
           <Button
             type="button"
             variant="outline"
             size="sm"
+            className="me-auto"
             aria-controls={detailsId}
             aria-expanded={showDetails}
             onClick={() => setShowDetails((value) => !value)}
           >
             {showDetails ? gt`Hide details` : gt`Details`}
           </Button>
-          <div className="flex-1" />
           {move ? (
-            <Button type="button" variant="outline" size="sm" onClick={move.onMove}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-center [overflow-wrap:anywhere]"
+              onClick={move.onMove}
+            >
               {move.label}
             </Button>
           ) : null}
