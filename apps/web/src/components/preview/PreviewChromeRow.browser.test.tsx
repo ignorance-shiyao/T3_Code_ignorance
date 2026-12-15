@@ -107,3 +107,30 @@ it("preserves the address field and menu in a 360px preview with a long profile 
   await expect.poll(() => badge.getBoundingClientRect().width).toBeGreaterThan(80);
   expect(getComputedStyle(badge.querySelector("[data-slot=badge]")!).display).not.toBe("none");
 });
+
+it("does not recapture focus when leaving the preview address field before selection runs", async () => {
+  const noop=()=>{};
+  function Fixture(){
+    const input=useRef<HTMLInputElement>(null);
+    return <section>
+      <PreviewChromeRow url="https://example.invalid/" loading={false}
+        canGoBack={false} canGoForward={false} refreshDisabled={false} urlInputRef={input}
+        onBack={noop} onForward={noop} onRefresh={noop} onStopLoading={noop} onSubmit={noop}/>
+      <button type="button">Next workspace control</button>
+    </section>;
+  }
+  await using screen=await render(<Fixture/>,{router:false});
+  const address=screen.getByRole("textbox",{name:"Search or enter URL"});
+  const next=screen.getByRole("button",{name:"Next workspace control"});
+  address.element().focus();
+  next.element().focus();
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  await expect.element(next).toHaveFocus();
+
+  const input=address.element() as HTMLInputElement;
+  input.focus();
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  await expect.element(address).toHaveFocus();
+  expect(input.selectionStart).toBe(0);
+  expect(input.selectionEnd).toBe(input.value.length);
+});

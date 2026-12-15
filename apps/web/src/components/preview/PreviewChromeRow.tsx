@@ -181,10 +181,14 @@ export function PreviewChromeRow({
                   ref={inputRef}
                   value={inputFocused ? draft : url}
                   onChange={(event) => setDraft(event.target.value)}
-                  onFocus={() => {
+                  onFocus={(event) => {
+                    const address = event.currentTarget;
                     setDraft(url);
                     setInputFocused(true);
-                    queueMicrotask(() => inputRef.current?.select());
+                    queueMicrotask(() => {
+                      if (inputRef.current === address && address.ownerDocument.activeElement === address)
+                        address.select();
+                    });
                   }}
                   onBlur={() => {
                     setInputFocused(false);
