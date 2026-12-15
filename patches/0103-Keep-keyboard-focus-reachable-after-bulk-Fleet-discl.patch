@@ -1,0 +1,104 @@
+From 3dc013b95876400a09e4f6307fb03c2783a718d6 Mon Sep 17 00:00:00 2001
+From: Dot <dot@example.invalid>
+Date: Mon, 14 Dec 2026 03:22:59 -0500
+Subject: [PATCH 103/118] Keep keyboard focus reachable after bulk Fleet
+ disclosure
+
+When a keyboard action disables its own button, focus the matching reverse control instead of leaving focus on the body.
+---
+ .../fleet/FleetPage.browser.test.tsx          | 19 ++++++++++++
+ apps/web/src/workspace/fleet/FleetPage.tsx    | 31 +++++++++++++++++--
+ 2 files changed, 48 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+index 560e38a48f..be9a15494b 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+@@ -272,3 +272,22 @@ it("leaves Escape to the input method until composition ends in task search", as
+   await expect.element(search).not.toHaveFocus();
+   await expect.element(search).toHaveValue("项目");
+ });
++
++it("moves keyboard focus to the reverse action when bulk disclosure disables its trigger", async () => {
++  using _restore = prepareFleet("flat");
++  await page.viewport(390, 844);
++  await using screen = await render(
++    <div className="flex h-dvh flex-col">
++      <FleetPage />
++    </div>,
++  );
++  const fold = screen.getByRole("button", { name: "Collapse all" });
++  const open = screen.getByRole("button", { name: "Expand all" });
++  (fold.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(fold).toBeDisabled();
++  await expect.element(open).toHaveFocus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(open).toBeDisabled();
++  await expect.element(fold).toHaveFocus();
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index d0199549e9..d92cf23d4b 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -350,17 +350,42 @@ export function FleetPage({
+     });
+   };
+ 
+-  const collapseAllProjects = () => {
++  const collapseAllProjectsRef = useRef<HTMLButtonElement>(null);
++  const expandAllProjectsRef = useRef<HTMLButtonElement>(null);
++
++  const focusOppositeBulkAction = (
++    event: React.MouseEvent<HTMLButtonElement>,
++    next: HTMLButtonElement | null,
++  ) => {
++    const source = event.currentTarget;
++    if (event.detail !== 0 || document.activeElement !== source) return;
++    // Both controls stay mounted; wait for the new disabled states before moving focus.
++    requestAnimationFrame(() => {
++      const active = document.activeElement;
++      if (
++        source.disabled &&
++        next?.isConnected &&
++        !next.disabled &&
++        (active === source || active === document.body)
++      ) {
++        next.focus();
++      }
++    });
++  };
++
++  const collapseAllProjects = (event: React.MouseEvent<HTMLButtonElement>) => {
+     setCollapsedProjects((prev) => new Set([...prev, ...graph.frames.map((frame) => frame.key)]));
+     setSelectedCardKey(null);
++    focusOppositeBulkAction(event, expandAllProjectsRef.current);
+   };
+ 
+-  const expandAllProjects = () => {
++  const expandAllProjects = (event: React.MouseEvent<HTMLButtonElement>) => {
+     setCollapsedProjects((prev) => {
+       const next = new Set(prev);
+       for (const frame of graph.frames) next.delete(frame.key);
+       return next;
+     });
++    focusOppositeBulkAction(event, collapseAllProjectsRef.current);
+   };
+ 
+   const fitCanvas = () => {
+@@ -758,6 +783,7 @@ export function FleetPage({
+               <Button
+                 size="sm"
+                 variant="ghost"
++                ref={collapseAllProjectsRef}
+                 onClick={collapseAllProjects}
+                 disabled={isSearching || graph.frames.every((frame) => frame.collapsed)}
+               >
+@@ -767,6 +793,7 @@ export function FleetPage({
+               <Button
+                 size="sm"
+                 variant="ghost"
++                ref={expandAllProjectsRef}
+                 onClick={expandAllProjects}
+                 disabled={isSearching || graph.frames.every((frame) => !frame.collapsed)}
+               >

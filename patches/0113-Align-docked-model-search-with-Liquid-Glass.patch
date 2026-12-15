@@ -1,0 +1,120 @@
+From f5ddcf0d472cf8780f3cc51ca4be976c8aa38dd8 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 06:47:08 -0500
+Subject: [PATCH 113/118] Align docked model search with Liquid Glass
+
+Use the shared surface and a full keyboard outline while leaving Flat, the floating picker, and optical filtering unchanged.
+---
+ ...erModelPicker.composition.browser.test.tsx | 57 +++++++++++++++++++
+ apps/web/src/components/ui/combobox.tsx       |  5 +-
+ apps/web/src/workspace/liquidGlass.css        | 16 ++++++
+ 3 files changed, 77 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+index ee61631976..bb222ac5cb 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+@@ -267,3 +267,60 @@ it("uses the existing optical layer on the docked picker without changing keyboa
+     });
+   }
+ });
++
++it.each([
++  ["dark", "liquid-glass", false],
++  ["light", "liquid-glass", false],
++  ["dark", "liquid-glass", true],
++  ["light", "flat", false],
++] as const)(
++  "keeps the docked model search readable and keyboard visible in %s %s (reduce transparency %s)",
++  async (appearance, uiStyle, reducedTransparency) => {
++    const previousAppearance = getThemeSnapshot().appearanceMode;
++    const previousStyle = readUiStylePreferences();
++    const sample = document.createElement("span");
++    document.body.append(sample);
++    try {
++      await act(() => {
++        setAppearanceMode(appearance);
++        updateUiStylePreferences({ uiStyle, reducedTransparency, reducedMotion: true });
++      });
++      await using screen = await render(<Picker docked />);
++      await screen.getByRole("button", { name: "Choose model" }).click();
++      const input = page.getByPlaceholder("Search models...");
++      await expect.element(input).toHaveFocus();
++      const element = input.element() as HTMLInputElement;
++      const shell = element.closest("label")!;
++      shell.after(sample);
++      expect(document.documentElement.dataset.uiStyle).toBe(uiStyle);
++      sample.style.backgroundColor = reducedTransparency
++        ? "var(--sidebar)"
++        : "var(--lg-surface-standard)";
++      if (uiStyle === "liquid-glass") {
++        const background = getComputedStyle(sample).backgroundColor;
++        expect(background).not.toBe("rgba(0, 0, 0, 0)");
++        await expect.poll(() => getComputedStyle(shell).backgroundColor).toBe(background);
++        await expect.poll(() => getComputedStyle(shell).outlineWidth).toBe("2px");
++        expect(getComputedStyle(shell).outlineStyle).toBe("solid");
++      } else {
++        expect(getComputedStyle(shell).backgroundColor).not.toBe(
++          getComputedStyle(sample).backgroundColor,
++        );
++        expect(getComputedStyle(shell).outlineStyle).toBe("none");
++      }
++      expect(getComputedStyle(shell).backdropFilter).toBe("none");
++      await input.fill("Target");
++      await userEvent.keyboard("{Enter}");
++      await expect
++        .element(screen.getByRole("status", { name: "Selected model" }))
++        .toHaveTextContent("target");
++      await expect.element(input).toBeVisible();
++    } finally {
++      sample.remove();
++      await act(() => {
++        setAppearanceMode(previousAppearance);
++        updateUiStylePreferences(previousStyle);
++      });
++    }
++  },
++);
+diff --git a/apps/web/src/components/ui/combobox.tsx b/apps/web/src/components/ui/combobox.tsx
+index 835a6c3634..3757ea11bc 100644
+--- a/apps/web/src/components/ui/combobox.tsx
++++ b/apps/web/src/components/ui/combobox.tsx
+@@ -115,7 +115,10 @@ function ComboboxSearchInput({
+ }: React.ComponentProps<typeof ComboboxInput> & { variant?: "underline" | "filled" }) {
+   if (variant === "filled") {
+     return (
+-      <label className="flex h-8 min-w-0 cursor-text items-center gap-2 rounded-lg bg-foreground/5 px-2.5 transition-colors focus-within:bg-foreground/8">
++      <label
++        className="flex h-8 min-w-0 cursor-text items-center gap-2 rounded-lg bg-foreground/5 px-2.5 transition-colors focus-within:bg-foreground/8"
++        data-slot="combobox-filled-search-shell"
++      >
+         <SearchIcon
+           aria-hidden="true"
+           className="pointer-events-none size-4 shrink-0 text-muted-foreground/55"
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index aba3a4bc44..e737868177 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -600,6 +600,22 @@ html[data-ui-style="liquid-glass"] input[data-fleet-search]:focus-visible {
+   outline-offset: 1px;
+ }
+ 
++/* The docked model search sits on an existing optical surface, so it needs no second filter. */
++html[data-ui-style="liquid-glass"]
++  [data-model-picker-content]
++  [data-slot="combobox-filled-search-shell"] {
++  background-color: var(--lg-surface-standard);
++  border-radius: var(--lg-radius-control);
++  box-shadow: inset 0 0 0 1px var(--lg-border-outer);
++}
++
++html[data-ui-style="liquid-glass"]
++  [data-model-picker-content]
++  [data-slot="combobox-filled-search-shell"]:has(input:focus-visible) {
++  outline: 2px solid var(--ring);
++  outline-offset: 1px;
++}
++
+ html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
+   box-shadow: var(--lg-specular-top), var(--lg-shadow-floating);
+ }

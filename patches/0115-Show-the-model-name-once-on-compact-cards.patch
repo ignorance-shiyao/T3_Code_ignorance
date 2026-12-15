@@ -1,0 +1,86 @@
+From d2f6e037bf3d80b3ebc5415ab1f7b781b42062e6 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 06:55:19 -0500
+Subject: [PATCH 115/118] Show the model name once on compact cards
+
+Give identical family and display names room to wrap without duplicating them, and preserve provider identity in the card footer.
+---
+ apps/web/src/components/chat/ModelListRow.tsx | 20 ++++++++++++---
+ ...erModelPicker.composition.browser.test.tsx | 25 +++++++++++++++++++
+ 2 files changed, 42 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ModelListRow.tsx b/apps/web/src/components/chat/ModelListRow.tsx
+index 2c7711f85c..915a023320 100644
+--- a/apps/web/src/components/chat/ModelListRow.tsx
++++ b/apps/web/src/components/chat/ModelListRow.tsx
+@@ -80,6 +80,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
+   const modelName = getDisplayModelName(model);
+   const tone = modelTileTone(props.driverKind);
+   const parts = modelTileParts(modelName);
++  const repeatsModelName = parts.family === modelName;
+   const row = props.tile ? (
+     <ComboboxItem
+       variant="tile"
+@@ -131,13 +132,26 @@ export const ModelListRow = memo(function ModelListRow(props: {
+           />
+           {actions}
+         </div>
+-        <span className="relative min-w-0 truncate pe-1.5 text-lg leading-tight font-semibold text-foreground">
++        <span
++          className={cn(
++            "relative min-w-0 pe-1.5 font-semibold text-foreground",
++            repeatsModelName
++              ? "line-clamp-2 shrink-0 wrap-anywhere text-sm leading-tight"
++              : "truncate text-lg leading-tight",
++          )}
++        >
+           {parts.family}
+         </span>
+         <div className="relative flex min-w-0 items-center gap-1 pe-1.5">
+           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+-            {modelName}
+-            <span className="sr-only">, {props.providerDisplayName}</span>
++            {repeatsModelName ? (
++              props.providerDisplayName
++            ) : (
++              <>
++                {modelName}
++                <span className="sr-only">, {props.providerDisplayName}</span>
++              </>
++            )}
+           </span>
+           {props.unavailable ? (
+             <span className="text-3xs text-muted-foreground">{gt({
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+index bf5ce1744b..61a4b92f57 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
+@@ -373,3 +373,28 @@ it.each([
+     }
+   },
+ );
++
++it("uses the narrow card space for the full model name instead of repeating it", async () => {
++  const viewport = { width: window.innerWidth, height: window.innerHeight };
++  await page.viewport(390, 800);
++  await using _viewport = {
++    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
++  };
++  await using screen = await render(<Picker docked />);
++  await screen.getByRole("button", { name: "Choose model" }).click();
++  await page.getByRole("button", { name: "Card view" }).click();
++  const option = page.getByRole("option", { name: /Original model/ });
++  await expect.element(option).toBeVisible();
++  const name = option.getByText("Original model", { exact: true });
++  await expect.poll(() => name.elements().length).toBe(1);
++  const title = name.element();
++  expect(getComputedStyle(title).webkitLineClamp).toBe("2");
++  const textRange = document.createRange();
++  textRange.selectNodeContents(title);
++  for (const line of textRange.getClientRects()) {
++    expect(line.bottom).toBeLessThanOrEqual(title.getBoundingClientRect().bottom + 1);
++  }
++  await expect.element(option.getByText("Codex fixture", { exact: true })).toBeVisible();
++  await page.getByRole("button", { name: "List view" }).click();
++  await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
++});

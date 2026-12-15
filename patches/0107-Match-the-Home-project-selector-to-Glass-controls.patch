@@ -1,0 +1,109 @@
+From cb1784a50f5afcbd5bb480feb913057fcc356b90 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 05:05:29 -0500
+Subject: [PATCH 107/118] Match the Home project selector to Glass controls
+
+Keep the native select and use existing optical tokens only in Liquid Glass.
+---
+ .../HomePage.needs-you.browser.test.tsx       | 59 +++++++++++++++++++
+ apps/web/src/workspace/HomePage.tsx           |  1 +
+ apps/web/src/workspace/liquidGlass.css        |  7 +++
+ 3 files changed, 67 insertions(+)
+
+diff --git a/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx b/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
+index 6ab768d47e..6801a9bec2 100644
+--- a/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
++++ b/apps/web/src/workspace/HomePage.needs-you.browser.test.tsx
+@@ -285,3 +285,62 @@ it("uses readable selected filter foreground in dark themes without changing the
+     });
+   }
+ });
++
++it("uses the Glass toolbar colors for the native project selector only in Glass mode", async () => {
++  const environmentId = EnvironmentId.make("demo-home-style");
++  const alpha = ProjectId.make("alpha");
++  const beta = ProjectId.make("beta");
++  fixture.projects = [
++    { environmentId, id: alpha, title: "Alpha queue fixture" },
++    { environmentId, id: beta, title: "Beta queue fixture" },
++  ];
++  fixture.items = [
++    {
++      environmentId,
++      projectId: alpha,
++      id: "notice-a",
++      dismissKey: "notice-a",
++      title: "Synthetic failure",
++      subtitle: "Synthetic",
++      kind: "failed",
++      priority: 65,
++    },
++  ];
++  const appearance = getThemeSnapshot().appearanceMode;
++  const preferences = readUiStylePreferences();
++  const swatch = document.createElement("span");
++  document.body.append(swatch);
++  try {
++    await using screen = await render(<HomePage />);
++    const chooser = screen.getByRole("combobox", { name: "Filter by project" });
++    for (const [mode, uiStyle, reducedTransparency] of [
++      ["light", "flat", false],
++      ["light", "liquid-glass", false],
++      ["dark", "liquid-glass", false],
++      ["dark", "liquid-glass", true],
++    ] as const) {
++      await act(() => {
++        setAppearanceMode(mode);
++        updateUiStylePreferences({ uiStyle, reducedTransparency });
++      });
++      swatch.style.backgroundColor =
++        uiStyle === "flat" ? "var(--background)" : "var(--lg-surface-standard)";
++      const control = chooser.element();
++      await expect
++        .poll(() => getComputedStyle(control).backgroundColor)
++        .toBe(getComputedStyle(swatch).backgroundColor);
++      expect(control.tagName).toBe("SELECT");
++      expect(getComputedStyle(control).backdropFilter).toBe("none");
++    }
++    await chooser.selectOptions(`${environmentId}:${alpha}`);
++    await expect.element(screen.getByText("Synthetic failure")).toBeVisible();
++  } finally {
++    swatch.remove();
++    fixture.items = [];
++    fixture.projects = [];
++    await act(() => {
++      setAppearanceMode(appearance);
++      updateUiStylePreferences(preferences);
++    });
++  }
++});
+diff --git a/apps/web/src/workspace/HomePage.tsx b/apps/web/src/workspace/HomePage.tsx
+index 7d30aef954..0d938e7397 100644
+--- a/apps/web/src/workspace/HomePage.tsx
++++ b/apps/web/src/workspace/HomePage.tsx
+@@ -705,6 +705,7 @@ export function HomePage() {
+                 </RadioGroupPrimitive>
+                 {projects.length > 1 ? (
+                   <select
++                    data-home-project-filter=""
+                     aria-label={gt`Filter by project`}
+                     value={visibleProjectFilter}
+                     onChange={(event) => setProjectFilter(event.currentTarget.value)}
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 746519bf0a..b10f0bf1ba 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -585,6 +585,13 @@ html[data-ui-style="liquid-glass"] .ade-workspace-canvas div.rounded-xl.border {
+     transform var(--lg-transition);
+ }
+ 
++/* Match the toolbar surface without replacing the platform's native selection control. */
++html[data-ui-style="liquid-glass"] select[data-home-project-filter] {
++  background-color: var(--lg-surface-standard);
++  border-color: var(--lg-border-outer);
++  border-radius: var(--lg-radius-control);
++}
++
+ html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
+   box-shadow: var(--lg-specular-top), var(--lg-shadow-floating);
+ }

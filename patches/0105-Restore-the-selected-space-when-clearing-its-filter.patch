@@ -1,0 +1,59 @@
+From 3fb8b870ebc648d8c94e33975bc68db44dcfa671 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 04:21:40 -0500
+Subject: [PATCH 105/118] Restore the selected space when clearing its filter
+
+Keep a valid active project instead of implicitly overwriting it with the first entry in temporary results.
+---
+ .../src/workspace/SpacesPage.browser.test.tsx | 21 +++++++++++++++++++
+ apps/web/src/workspace/SpacesPage.tsx         |  5 ++++-
+ 2 files changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.browser.test.tsx b/apps/web/src/workspace/SpacesPage.browser.test.tsx
+index eafac8588a..0b99527cff 100644
+--- a/apps/web/src/workspace/SpacesPage.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.browser.test.tsx
+@@ -101,6 +101,27 @@ it("saves only the active project's content and keeps confirmation scoped to tha
+   await expect.element(rules).toHaveValue("");
+ });
+ 
++it("restores the explicitly selected space when a temporary filter is cleared", async () => {
++  await using screen = await render(<SpacesPage />);
++  const filter = screen.getByPlaceholder("Filter spaces...");
++  const alpha = screen.getByRole("button", { name: /Alpha fixture/ });
++  const beta = screen.getByRole("button", { name: /Beta fixture/ });
++
++  await alpha.click();
++  await filter.fill("Beta");
++  await expect.element(beta).toHaveAttribute("aria-current", "true");
++  await screen.getByRole("button", { name: "Clear search", exact: true }).click();
++  await expect.element(filter).toHaveFocus();
++  await expect.element(alpha).toHaveAttribute("aria-current", "true");
++
++  await filter.fill("Beta");
++  await beta.click();
++  await filter.fill("Alpha");
++  await userEvent.keyboard("{Escape}");
++  await expect.element(filter).toHaveValue("");
++  await expect.element(beta).toHaveAttribute("aria-current", "true");
++});
++
+ it("clears a project-space filter from its own keyboard-accessible control", async () => {
+   await using screen = await render(<SpacesPage />);
+   const filter = screen.getByPlaceholder("Filter spaces...");
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index dff52e16e1..928ce95cdf 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -76,7 +76,10 @@ export function SpacesPage() {
+     ? `${activeProject.environmentId}:${activeProject.id}`
+     : null;
+   const clearSearch = () => {
+-    if (activeSpaceKey) setSelectedSpaceKey(activeSpaceKey);
++    const selectionExists = projects.some(
++      (project) => project.environmentId + ":" + project.id === selectedSpaceKey,
++    );
++    if (!selectionExists && activeSpaceKey) setSelectedSpaceKey(activeSpaceKey);
+     setSearch("");
+     searchRef.current?.focus();
+   };

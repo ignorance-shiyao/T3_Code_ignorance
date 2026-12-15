@@ -1,0 +1,141 @@
+From eb965a0ee91080da7090c10d3170d19f6d31e6a8 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:26:29 -0500
+Subject: [PATCH 118/118] Use Liquid Glass for the linked workflow toolbar
+
+Keep the linked reader opaque while tinting only its back and external action bar.
+---
+ .../workflows/WorkflowInbox.browser.test.tsx  | 87 +++++++++++++++++++
+ .../components/workflows/WorkflowInbox.tsx    |  5 +-
+ apps/web/src/workspace/liquidGlass.css        |  7 ++
+ 3 files changed, 98 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx b/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
+index c580cb10a3..769c9418d8 100644
+--- a/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
++++ b/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
+@@ -530,3 +530,90 @@ it("clears just the workflow search and keeps the selected order", async () => {
+   await expect.element(screen.getByRole("option", { name: /Inspect preview/ })).toBeVisible();
+   expect(state.commands).toEqual([]);
+ });
++
++it.each([
++  ["dark", "liquid-glass", false, 390],
++  ["light", "liquid-glass", false, 1100],
++  ["dark", "liquid-glass", true, 390],
++  ["light", "flat", false, 1100],
++] as const)(
++  "keeps the linked workflow body solid and styles the toolbar in %s %s (reduce %s)",
++  async (appearance, style, reducedTransparency, width) => {
++    setup();
++    const previousAppearance = getThemeSnapshot().appearanceMode;
++    const previousStyle = readUiStylePreferences();
++    const viewport = { width: window.innerWidth, height: window.innerHeight };
++    const sample = document.createElement("span");
++    const reference = {
++      kind: "issue",
++      key: "fixture#17",
++      address: { provider: "github", scope: "fixture", key: "17" },
++      title: "Synthetic issue",
++      url: null,
++      state: null,
++      steps: [],
++      origin: "step",
++    };
++    state.snapshot = {
++      workflows: [],
++      runs: [{ ...run("a", "Review source"), subject: reference }],
++      questions: [question("a", 1)],
++    };
++    state.references.a = [reference];
++    const onCloseLinked = vi.fn();
++    try {
++      await browserPage.viewport(width, 820);
++      await act(() => {
++        setAppearanceMode(appearance);
++        updateUiStylePreferences({ uiStyle: style, reducedTransparency, reducedMotion: true });
++      });
++      await using screen = await render(
++        <WorkflowInbox
++          environmentId={environmentId}
++          scope="needs-you"
++          selectedRunId="a"
++          runOpen={true}
++          onOpenRunDetail={vi.fn()}
++          onCloseRunDetail={vi.fn()}
++          onOpenRun={vi.fn()}
++          shownTab={{ kind: "issue", key: "fixture#17" }}
++          onOpenReference={vi.fn()}
++          onCloseLinked={onCloseLinked}
++          onOpenThread={vi.fn()}
++          onOpenDefinitions={vi.fn()}
++        />,
++      );
++      const body = screen.getByRole("region", { name: "Linked item" });
++      await expect.element(body).toBeVisible();
++      const back = screen.getByRole("button", { name: /Back to run/ });
++      const toolbar = back.element().parentElement!;
++      toolbar.after(sample);
++      sample.style.backgroundColor = "var(--background)";
++      expect(getComputedStyle(body.element().parentElement!).backgroundColor).toBe(
++        getComputedStyle(sample).backgroundColor,
++      );
++      expect(getComputedStyle(body.element()).backdropFilter).toBe("none");
++      if (style === "liquid-glass") {
++        sample.remove();
++        sample.style.backgroundColor = "var(--lg-surface-standard)";
++        toolbar.after(sample);
++        const surface = getComputedStyle(sample).backgroundColor;
++        expect(surface).not.toBe("rgba(0, 0, 0, 0)");
++        await expect.poll(() => getComputedStyle(toolbar).backgroundColor).toBe(surface);
++      } else {
++        expect(getComputedStyle(toolbar).backgroundColor).toBe("rgba(0, 0, 0, 0)");
++      }
++      expect(getComputedStyle(toolbar).backdropFilter).toBe("none");
++      await back.click();
++      expect(onCloseLinked).toHaveBeenCalledOnce();
++      expect(state.commands).toEqual([]);
++    } finally {
++      sample.remove();
++      await act(() => {
++        setAppearanceMode(previousAppearance);
++        updateUiStylePreferences(previousStyle);
++      });
++      await browserPage.viewport(viewport.width, viewport.height);
++    }
++  },
++);
+diff --git a/apps/web/src/components/workflows/WorkflowInbox.tsx b/apps/web/src/components/workflows/WorkflowInbox.tsx
+index aba6db4eb5..80cdee0c97 100644
+--- a/apps/web/src/components/workflows/WorkflowInbox.tsx
++++ b/apps/web/src/components/workflows/WorkflowInbox.tsx
+@@ -2025,7 +2025,10 @@ function LinkedViewer({
+   const openPage = full === null ? null : openReferencePage(full);
+   return (
+     <div ref={boxRef} className="absolute inset-0 isolate z-20 flex flex-col bg-background">
+-      <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2">
++      <div
++        data-workflow-linked-toolbar=""
++        className="flex h-9 shrink-0 items-center gap-1 border-b px-2"
++      >
+         <Button size="compact" variant="ghost" onClick={onBack}>
+           <ArrowLeftIcon aria-hidden />
+           {backTo === "run" ? <T>Back to run</T> : <T>Back to question</T>}
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index cc529f1960..2ab335903f 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -855,6 +855,13 @@ html[data-ui-style="liquid-glass"] [data-workspace-area="workflows"] [data-works
+   margin: 0.375rem 0.5rem;
+ }
+ 
++/* Tint the linked item's toolbar, not the opaque reader that covers the workflow underneath. */
++html[data-ui-style="liquid-glass"] [data-workflow-linked-toolbar] {
++  background-color: var(--lg-surface-standard);
++  border-bottom-color: var(--lg-border-outer);
++  box-shadow: var(--lg-specular-top);
++}
++
+ /* Only the workflow search field adopts the existing glass control, not every Input. */
+ html[data-ui-style="liquid-glass"]
+   [data-workspace-filters]

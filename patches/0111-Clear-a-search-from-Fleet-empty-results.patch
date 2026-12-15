@@ -1,0 +1,122 @@
+From 1524b75d8c89208348ac4d21b61cd5ef8401cb97 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 06:22:37 -0500
+Subject: [PATCH 111/118] Clear a search from Fleet empty results
+
+Keep the project, host and time scope intact while returning focus to the existing search box.
+---
+ .../fleet/FleetPage.browser.test.tsx          | 35 ++++++++++++++++++-
+ apps/web/src/workspace/fleet/FleetPage.tsx    | 23 ++++++++----
+ 2 files changed, 50 insertions(+), 8 deletions(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+index 369831671b..da27ede68f 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+@@ -255,7 +255,7 @@ it("returns keyboard focus to Fleet search after clearing a query", async () =>
+     </div>,
+   );
+   const search = screen.getByPlaceholder("Search agents (/)");
+-  const clear = screen.getByRole("button", { name: "Clear search" });
++  const clear = screen.getByRole("button", { name: "Clear search" }).first();
+   await userEvent.fill(search, "no-synthetic-matches");
+   await userEvent.keyboard("{Tab}");
+   await expect.element(clear).toHaveFocus();
+@@ -265,6 +265,39 @@ it("returns keyboard focus to Fleet search after clearing a query", async () =>
+   await expect.element(search).toHaveFocus();
+ });
+ 
++it("clears the query from Fleet empty results without changing project selections", async () => {
++  using _restore = prepareFleet("liquid-glass");
++  await page.viewport(390, 844);
++  await using screen = await render(
++    <div className="flex h-dvh flex-col">
++      <FleetPage />
++    </div>,
++  );
++  const picker = screen.getByRole("combobox", { name: "Projects", exact: true });
++  const project = page.getByRole("option", { name: /Project 01/ });
++  await picker.click();
++  await project.click();
++  await userEvent.keyboard("{Escape}");
++
++  const search = screen.getByPlaceholder("Search agents (/)");
++  await userEvent.fill(search, "nothing-matches-this");
++  await expect
++    .element(screen.getByRole("heading", { name: "No matching agents on canvas" }))
++    .toBeVisible();
++  const clear = screen
++    .getByRole("button", { name: "Clear search" })
++    .filter({ hasText: "Clear search" });
++  await clear.click();
++  await expect.element(search).toHaveValue("");
++  await expect.element(search).toHaveFocus();
++
++  await picker.click();
++  await expect.element(project).toHaveAttribute("aria-selected", "true");
++  await expect
++    .element(page.getByRole("option", { name: /^All/ }))
++    .toHaveAttribute("aria-selected", "false");
++});
++
+ it("leaves Escape to the input method until composition ends in task search", async () => {
+   using _restore = prepareFleet("flat");
+   await page.viewport(390, 844);
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index b38f087bec..c32fa7c030 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -323,6 +323,10 @@ export function FleetPage({
+     : [];
+ 
+   const isSearching = searchQuery.trim().length > 0;
++  const clearSearch = () => {
++    setSearchQuery("");
++    searchInputRef.current?.focus();
++  };
+   const zoomFromCenter = (delta: number) => {
+     const canvas = canvasRef.current;
+     if (!canvas) return;
+@@ -708,10 +712,7 @@ export function FleetPage({
+               <button
+                 type="button"
+                 aria-label={gt`Clear search`}
+-                onClick={() => {
+-                  setSearchQuery("");
+-                  searchInputRef.current?.focus();
+-                }}
++                onClick={clearSearch}
+                 className="absolute right-2 text-muted-foreground hover:text-foreground"
+               >
+                 <XIcon className="size-3.5" />
+@@ -1244,19 +1245,27 @@ export function FleetPage({
+                 </div>
+                 <div className="space-y-1">
+                   <h2 className="text-sm font-semibold text-foreground">
+-                    {searchQuery
++                    {isSearching
+                       ? gt`No matching agents on canvas`
+                       : prefs.range === "live"
+                         ? gt`No live agents running right now`
+                         : gt`No recent agents in this time window`}
+                   </h2>
+                   <p className="text-xs text-muted-foreground">
+-                    {searchQuery
++                    {isSearching
+                       ? gt`Try clearing your search filter or switching to a wider time window.`
+                       : gt`Switch to 24h or 7d to inspect recent topology, or pin threads from the shelf below.`}
+                   </p>
+                 </div>
+-                <div className="flex items-center gap-2">
++                <div
++                  data-fleet-interactive="true"
++                  className="flex flex-wrap items-center justify-center gap-2"
++                >
++                  {isSearching ? (
++                    <Button size="sm" variant="outline" onClick={clearSearch}>
++                      {gt`Clear search`}
++                    </Button>
++                  ) : null}
+                   {prefs.range === "live" ? (
+                     <Button
+                       size="sm"
