@@ -1491,7 +1491,7 @@ export function AgentBoardPage({
                   panel.focus();
                 }
               }}
-              className="w-full shrink-0 overflow-auto border-t border-border/75 bg-background p-4 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring/60 sm:p-5 lg:w-[480px] lg:border-t-0 lg:border-l xl:w-[520px]"
+              className="min-h-0 w-full overflow-auto border-t border-border/75 bg-background p-4 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring/60 max-lg:flex-1 sm:p-5 lg:w-[480px] lg:shrink-0 lg:border-t-0 lg:border-l xl:w-[520px]"
               aria-label={gt`Task details`}
             >
               <TaskDetails
