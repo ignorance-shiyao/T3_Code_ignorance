@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
 import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
@@ -106,7 +106,7 @@ export function OpticalChartLens({
     enabled: active,
   });
 
-  const stopDrag = useCallback((pointerId?: number) => {
+  const stopDrag = (pointerId?: number) => {
     const drag = dragOffsetRef.current;
     if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
     // Clear first: releasing capture can send a second lostpointercapture event.
@@ -114,7 +114,7 @@ export function OpticalChartLens({
     if (drag.target.hasPointerCapture(drag.pointerId)) {
       drag.target.releasePointerCapture(drag.pointerId);
     }
-  }, []);
+  };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop transient pointer capture when the window or lens is hidden
   useEffect(() => {
     if (!visible) return;

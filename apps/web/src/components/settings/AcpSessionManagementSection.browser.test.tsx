@@ -314,27 +314,31 @@ it.each([true])(
   },
 );
 
-it.each([true, false])("restores the chosen ACP project after a temporary inventory gap (sessions=%s)", async (canList) => {
-  setup();
-  await using screen = await renderSection({ canList, projects: [project, replacement] });
-  const selector = () => screen.getByRole("combobox", {
-    name: canList ? "Project for ACP sessions" : "Project for ACP providers",
-  });
+it.each([true, false])(
+  "restores the chosen ACP project after a temporary inventory gap (sessions=%s)",
+  async (canList) => {
+    setup();
+    await using screen = await renderSection({ canList, projects: [project, replacement] });
+    const selector = () =>
+      screen.getByRole("combobox", {
+        name: canList ? "Project for ACP sessions" : "Project for ACP providers",
+      });
 
-  await selector().click();
-  await screen.getByRole("option", { name: "Replacement", exact: true }).click();
-  await expect.element(selector()).toHaveTextContent("Replacement");
-  await screen.setProjects([project]);
-  await screen.setProjects([]);
-  await screen.setProjects([project, replacement]);
-  await expect.element(selector()).toHaveTextContent("Replacement");
+    await selector().click();
+    await screen.getByRole("option", { name: "Replacement", exact: true }).click();
+    await expect.element(selector()).toHaveTextContent("Replacement");
+    await screen.setProjects([project]);
+    await screen.setProjects([]);
+    await screen.setProjects([project, replacement]);
+    await expect.element(selector()).toHaveTextContent("Replacement");
 
-  await screen.getByRole("button", { name: "List providers" }).click();
-  expect(commands.listProviders).toHaveBeenLastCalledWith({
-    environmentId,
-    input: { instanceId, projectId: replacement.id },
-  });
+    await screen.getByRole("button", { name: "List providers" }).click();
+    expect(commands.listProviders).toHaveBeenLastCalledWith({
+      environmentId,
+      input: { instanceId, projectId: replacement.id },
+    });
 
-  await screen.setEnvironment([project, replacement], EnvironmentId.make("another-environment"));
-  await expect.element(selector()).toHaveTextContent("Antigravity");
-});
+    await screen.setEnvironment([project, replacement], EnvironmentId.make("another-environment"));
+    await expect.element(selector()).toHaveTextContent("Antigravity");
+  },
+);

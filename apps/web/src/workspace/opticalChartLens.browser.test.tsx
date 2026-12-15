@@ -18,20 +18,33 @@ function Fixture() {
   );
 }
 
-
 function exercise(lens: HTMLDivElement) {
   lens.style.position = "absolute";
   lens.style.width = "184px";
   let owner: number | undefined;
-  const set = vi.spyOn(lens, "setPointerCapture").mockImplementation((id) => { owner = id; });
+  const set = vi.spyOn(lens, "setPointerCapture").mockImplementation((id) => {
+    owner = id;
+  });
   const has = vi.spyOn(lens, "hasPointerCapture").mockImplementation((id) => owner === id);
-  const release = vi.spyOn(lens, "releasePointerCapture").mockImplementation(() => { owner = undefined; });
+  const release = vi.spyOn(lens, "releasePointerCapture").mockImplementation(() => {
+    owner = undefined;
+  });
   return {
-    get owner() { return owner; },
+    get owner() {
+      return owner;
+    },
     pointer(type: string, x: number, id = 11) {
-      lens.dispatchEvent(new PointerEvent(type, {
-        bubbles: true, pointerId: id, pointerType: "mouse", button: 0, buttons: 1, clientX: x, clientY: 100,
-      }));
+      lens.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: id,
+          pointerType: "mouse",
+          button: 0,
+          buttons: 1,
+          clientX: x,
+          clientY: 100,
+        }),
+      );
     },
     [Symbol.dispose]() {
       release.mockRestore();
@@ -46,13 +59,22 @@ it("ignores a different pointer even when the lens has room to move in both dire
   const lens = screen.getByText("Optical lens").element().closest<HTMLDivElement>("div")!;
   using drag = exercise(lens);
   const left = lens.getBoundingClientRect().left;
-  await act(() => { drag.pointer("pointerdown", left + 20); drag.pointer("pointermove", left - 65); });
+  await act(() => {
+    drag.pointer("pointerdown", left + 20);
+    drag.pointer("pointermove", left - 65);
+  });
   expect(lens.style.left).toBe("95px");
-  await act(() => { drag.pointer("pointermove", left - 113, 12); });
+  await act(() => {
+    drag.pointer("pointermove", left - 113, 12);
+  });
   expect(lens.style.left).toBe("95px"); // Old handler moves to 47 px, within the 136 px bound.
-  await act(() => { drag.pointer("pointermove", left - 43); });
+  await act(() => {
+    drag.pointer("pointermove", left - 43);
+  });
   expect(lens.style.left).toBe("117px"); // The owning pointer still works.
-  await act(() => { drag.pointer("pointerup", left - 43); });
+  await act(() => {
+    drag.pointer("pointerup", left - 43);
+  });
 });
 
 it("releases capture when the document hides and freezes the last valid position", async () => {
@@ -64,10 +86,16 @@ it("releases capture when the document hides and freezes the last valid position
     const lens = screen.getByText("Optical lens").element().closest<HTMLDivElement>("div")!;
     using drag = exercise(lens);
     const left = lens.getBoundingClientRect().left;
-    await act(() => { drag.pointer("pointerdown", left + 20); drag.pointer("pointermove", left - 65); });
+    await act(() => {
+      drag.pointer("pointerdown", left + 20);
+      drag.pointer("pointermove", left - 65);
+    });
     expect(lens.style.left).toBe("95px");
     expect(drag.owner).toBe(11);
-    await act(() => { visibility = "hidden"; document.dispatchEvent(new Event("visibilitychange")); });
+    await act(() => {
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     expect(drag.owner).toBeUndefined();
     await act(() => {
       visibility = "visible";

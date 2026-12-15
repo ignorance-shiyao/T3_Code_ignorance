@@ -44,8 +44,12 @@ describe("transfer adapters", () => {
     const received: File[] = [];
     const handlers = makeWorkspaceFileDropHandlers({
       setDragActive() {},
-      addFiles(files) { received.push(...files); },
-      addFolders() { throw new Error("unexpected folder"); },
+      addFiles(files) {
+        received.push(...files);
+      },
+      addFolders() {
+        throw new Error("unexpected folder");
+      },
     });
     handlers.onDrop({
       dataTransfer: {
@@ -62,16 +66,20 @@ describe("transfer adapters", () => {
   });
 
   it("accepts files without the vendor-specific entry method", () => {
-    expect(splitTransferredFiles({
-      files: [file],
-      items: [{ kind: "file", getAsFile: () => file }],
-    })).toEqual({ files: [file], folders: [], unreadyImages: 0 });
+    expect(
+      splitTransferredFiles({
+        files: [file],
+        items: [{ kind: "file", getAsFile: () => file }],
+      }),
+    ).toEqual({ files: [file], folders: [], unreadyImages: 0 });
   });
 
   it("does not fall back to FileList when an image item is not ready", () => {
-    expect(splitTransferredFiles({
-      files: [file],
-      items: [{ kind: "file", type: "image/png", getAsFile: () => null }],
-    })).toEqual({ files: [], folders: [], unreadyImages: 1 });
+    expect(
+      splitTransferredFiles({
+        files: [file],
+        items: [{ kind: "file", type: "image/png", getAsFile: () => null }],
+      }),
+    ).toEqual({ files: [], folders: [], unreadyImages: 1 });
   });
 });
