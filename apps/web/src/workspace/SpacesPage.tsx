@@ -486,9 +486,11 @@ export function SpacesPage() {
                   ) : (
                     <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
                       {spaceTasks.map((task) => (
-                        <div
+                        <Link
                           key={task.id}
-                          className="rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs"
+                          to="/agent-board"
+                          search={{ task: task.id }}
+                          className="block rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate font-medium text-foreground">
@@ -503,7 +505,7 @@ export function SpacesPage() {
                               {task.goal}
                             </p>
                           ) : null}
-                        </div>
+                        </Link>
                       ))}
                     </div>
                   )}

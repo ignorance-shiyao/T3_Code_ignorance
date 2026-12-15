@@ -326,11 +326,12 @@ const PRIORITY_RANK: Record<BoardPriority, number> = {
   low: 2,
 };
 
-export function AgentBoardPage() {
+export function AgentBoardPage({ initialTaskId }: { readonly initialTaskId?: string | undefined } = {}) {
   const webglGlassActive = useWebGL2GlassActive();
   const gt = useGT();
   const snapshot = useSyncExternalStore(subscribeBoard, boardSnapshot, () => "[]");
   const tasks = readTasks(snapshot);
+  const entryTask = tasks?.find((task) => task.id === initialTaskId);
   const projects = useProjects().filter((project) => !project.archivedAt && !project.isScratch);
   const providers = useEnvironmentProviders();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
@@ -344,6 +345,7 @@ export function AgentBoardPage() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [sortMode, setSortMode] = useState<BoardSortMode>("manual");
   const [surfaceTab, setSurfaceTab] = useState<"board" | "topology">(() => {
+    if (entryTask) return "board";
     try {
       return localStorage.getItem("t3.agent-board.surface-tab.v1") === "topology"
         ? "topology"
@@ -362,7 +364,7 @@ export function AgentBoardPage() {
   };
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const createOpener = useRef<HTMLElement | null>(null);

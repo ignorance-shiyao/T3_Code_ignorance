@@ -43,3 +43,10 @@ it("shows the same task decisions in simplified Chinese", async () => {
     .element(screen.getByText("已退回", { exact: true }), { timeout: 2000 })
     .toBeVisible();
 });
+
+it("links each project task directly to its corresponding board detail", async () => {
+  await using screen = await render(<SpacesPage />);
+  const link = screen.getByRole("link",{name:/Sample task returned/});
+  await expect.element(link).toHaveAttribute("href","/agent-board?task=task-returned");
+  await expect.element(screen.getByRole("link",{name:"Open board"})).toHaveAttribute("href","/agent-board");
+});

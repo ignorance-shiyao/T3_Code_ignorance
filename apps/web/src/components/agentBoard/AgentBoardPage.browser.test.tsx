@@ -1,5 +1,6 @@
 import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -8,6 +9,8 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { AgentBoardPage } from "./AgentBoardPage";
 import { boardSnapshot, parseBoard } from "./boardState";
+import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
+import { SpacesPage } from "../../workspace/SpacesPage";
 
 const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
 const environmentId = EnvironmentId.make("board-environment");
@@ -295,4 +298,61 @@ it("clears only the task search by keyboard and returns focus without resetting 
   await expect
     .element(screen.getByRole("button", { name: "Sort by schedule", exact: true }))
     .toBeVisible();
+});
+
+it("opens only the requested local task in board details without dispatching anything", async () => {
+  const boardStorage = "t3.agent-board.v1";
+  const surfaceStorage = "t3.agent-board.surface-tab.v1";
+  const fixture = JSON.stringify(["one","two"].map(id => ({
+    id, environmentId, projectId, title: `Deep link fixture ${id}`, goal:"Inspect the linked task",
+    acceptance:"Do not start work", decision:"open",attempts:[],
+  })));
+  const previousBoard=localStorage.getItem(boardStorage), previousSurface=localStorage.getItem(surfaceStorage);
+  try {
+    localStorage.setItem(boardStorage,fixture);
+    localStorage.setItem(surfaceStorage,"topology");
+    startTurn.mockClear();
+    await page.viewport(390,844);
+    await using screen = await render(<AgentBoardPage initialTaskId="two" />);
+    const detail=screen.getByRole("complementary",{name:"Task details"});
+    await expect.element(detail.getByRole("heading", {name:"Deep link fixture two",exact:true})).toBeVisible();
+    await expect.element(detail.getByRole("heading", {name:"Deep link fixture one",exact:true})).not.toBeInTheDocument();
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(localStorage.getItem(surfaceStorage)).toBe("topology");
+    expect(localStorage.getItem(boardStorage)).toBe(fixture);
+  } finally {
+    for(const [key,prior] of [[boardStorage,previousBoard],[surfaceStorage,previousSurface]] as const) {
+      if(prior===null)localStorage.removeItem(key); else localStorage.setItem(key,prior);
+    }
+  }
+});
+
+
+it("navigates from the project task card to the validated board route and exact details", async () => {
+  const storageKey="t3.agent-board.v1";
+  const prior=localStorage.getItem(storageKey);
+  const data=JSON.stringify([{id:"linked-fixture",environmentId,projectId,title:"Linked route fixture",
+    goal:"Validate the actual link",acceptance:"No command dispatch",decision:"open",attempts:[]}]);
+  try {
+    localStorage.setItem(storageKey,data);
+    startTurn.mockClear();
+    const root=createRootRoute({component:Outlet});
+    const shell=createRoute({getParentRoute:()=>root,id:"_chat",component:Outlet});
+    const spaces=createRoute({getParentRoute:()=>shell,path:"/spaces",component:SpacesPage});
+    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",
+      validateSearch:agentBoardFileRoute.options.validateSearch,
+      component:agentBoardFileRoute.options.component});
+    const router=createRouter({routeTree:root.addChildren([shell.addChildren([spaces,board])]),
+      history:createMemoryHistory({initialEntries:["/spaces"]}),disableGlobalCatchBoundary:true});
+    await page.viewport(840,760);
+    await using screen=await render(<RouterProvider router={router} />, {router:false});
+    const card=screen.getByRole("link",{name:/Linked route fixture/});
+    (card.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(()=>router.state.location.pathname).toBe("/agent-board");
+    await expect.element(screen.getByRole("complementary",{name:"Task details"})
+      .getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(localStorage.getItem(storageKey)).toBe(data);
+  } finally { if(prior===null)localStorage.removeItem(storageKey); else localStorage.setItem(storageKey,prior); }
 });
