@@ -253,11 +253,11 @@ export function SpacesPage() {
                       aria-current={isSelected ? "true" : undefined}
                       type="button"
                       onClick={() => setSelectedSpaceKey(key)}
-                      className={
+                      className={`flex w-full flex-col rounded-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring ${
                         isSelected
-                          ? "flex w-full flex-col rounded-lg bg-accent px-3 py-2 text-left text-accent-foreground"
-                          : "flex w-full flex-col rounded-lg px-3 py-2 text-left text-foreground transition-colors hover:bg-accent/50"
-                      }
+                          ? "bg-accent text-accent-foreground"
+                          : "text-foreground transition-colors hover:bg-accent/50"
+                      }`}
                     >
                       <span className="truncate text-xs font-medium">{project.title}</span>
                       <span className="mt-0.5 flex items-center gap-2 text-2xs text-muted-foreground tabular-nums">

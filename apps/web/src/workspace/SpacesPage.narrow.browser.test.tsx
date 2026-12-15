@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { SpacesPage } from "./SpacesPage";
@@ -68,6 +68,36 @@ it("gives narrow Spaces navigation an optical glass layer without losing the cur
     expect(getComputedStyle(navigation()).backdropFilter).toBe("none");
     await expect.element(project).toHaveAttribute("aria-current", "true");
     await expect.element(search).toHaveValue("fixture 24");
+  } finally {
+    updateUiStylePreferences(previous);
+  }
+});
+
+it("shows a full keyboard outline on unselected and selected project rows", async () => {
+  const previous = readUiStylePreferences();
+  try {
+    updateUiStylePreferences({
+      uiStyle: "liquid-glass",
+      reducedTransparency: true,
+      reducedMotion: true,
+    });
+    await page.viewport(390, 844);
+    await using screen = await render(
+      <div style={{ width: "100%", height: "100dvh" }}>
+        <SpacesPage />
+      </div>,
+    );
+    const search = screen.getByRole("searchbox", { name: "Filter spaces..." });
+    await search.click();
+    await userEvent.keyboard("{Tab}{Tab}");
+    const second = screen.getByRole("button", { name: /Project fixture 02/ });
+    await expect.element(second).toHaveFocus();
+    expect(getComputedStyle(second.element()).outlineWidth).toBe("2px");
+    expect(getComputedStyle(second.element()).outlineStyle).toBe("solid");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(second).toHaveAttribute("aria-current", "true");
+    await expect.element(second).toHaveFocus();
+    expect(getComputedStyle(second.element()).outlineWidth).toBe("2px");
   } finally {
     updateUiStylePreferences(previous);
   }
