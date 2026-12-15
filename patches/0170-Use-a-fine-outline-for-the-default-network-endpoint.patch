@@ -1,0 +1,98 @@
+From 7f47330dc2f65c19dcf763335afeb61fa20eb87f Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:22:32 -0500
+Subject: [PATCH 170/209] Use a fine outline for the default network endpoint
+
+Replace the decorative thick left marker with a shallow full-row selection treatment while retaining the default badge and callback.
+---
+ ...AuthorizedClientsSettings.browser.test.tsx | 44 ++++++++++++++++++-
+ .../settings/AuthorizedClientsSettings.tsx    | 11 +++--
+ 2 files changed, 50 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx b/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
+index f77b8d13f8..296db9ae5e 100644
+--- a/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
+@@ -3,13 +3,17 @@ import {
+   EnvironmentId,
+   managedCapabilityDenial,
+   type ManagedPolicySummary,
++  type AdvertisedEndpoint,
+ } from "@t3tools/contracts";
+ import { describe, expect, it, vi } from "vite-plus/test";
+ import { userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { render } from "../../../test/render";
+-import { AuthorizedClientsHeaderAction } from "./AuthorizedClientsSettings";
++import {
++  AdvertisedEndpointListRow,
++  AuthorizedClientsHeaderAction,
++} from "./AuthorizedClientsSettings";
+ 
+ const localId = EnvironmentId.make("local");
+ const serviceId = EnvironmentId.make("service");
+@@ -102,3 +106,41 @@ describe("AuthorizedClientsHeaderAction", () => {
+     );
+   });
+ });
++
++it("marks the default network endpoint without a thick one-sided bar", async () => {
++  setup([]);
++  const endpoint: AdvertisedEndpoint = {
++    id: "fixture-endpoint",
++    label: "Office network fixture",
++    provider: { id: "fixture", label: "Fixture provider", kind: "core", isAddon: false },
++    httpBaseUrl: "https://fixture.invalid",
++    wsBaseUrl: "wss://fixture.invalid",
++    reachability: "lan",
++    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
++    source: "server",
++    status: "available",
++  };
++  const setDefault = vi.fn();
++  const settings = (isDefault: boolean) => (
++    <AdvertisedEndpointListRow
++      endpoint={endpoint}
++      isDefault={isDefault}
++      onSetDefault={setDefault}
++      onSetupTailscaleServe={() => {}}
++      onDisableTailscaleServe={() => {}}
++      isUpdatingTailscaleServe={false}
++    />
++  );
++  await using screen = await render(settings(true));
++  await expect.element(screen.getByText("Default", { exact: true })).toBeVisible();
++  expect(
++    screen.container.querySelector('[aria-hidden="true"][class*="left-0"][class*="w-1"]'),
++  ).toBeNull();
++  const row = screen.container.querySelector("[data-default-endpoint]")!;
++  expect(getComputedStyle(row).outlineWidth).toBe("1px");
++  expect(getComputedStyle(row).outlineStyle).toBe("solid");
++  await screen.rerender(settings(false));
++  expect(screen.container.querySelector("[data-default-endpoint]")).toBeNull();
++  await screen.getByRole("button", { name: "Set as default" }).click();
++  expect(setDefault).toHaveBeenCalledExactlyOnceWith(endpoint);
++});
+diff --git a/apps/web/src/components/settings/AuthorizedClientsSettings.tsx b/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
+index 54c92f45a1..52a05948f7 100644
+--- a/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
++++ b/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
+@@ -943,10 +943,13 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
+   const m = useMessages();
+   const remoteDenial = managedCapabilityDenial(usePrimaryManagedPolicy(), "remoteClients", m);
+   return (
+-    <div className={endpointRowClassName(isAvailable)}>
+-      {isDefault ? (
+-        <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-primary" aria-hidden />
+-      ) : null}
++    <div
++      data-default-endpoint={isDefault ? "" : undefined}
++      className={cn(
++        endpointRowClassName(isAvailable),
++        isDefault && "bg-primary/5 outline-1 outline-solid -outline-offset-1 outline-primary/25",
++      )}
++    >
+       <div className="flex min-h-7 min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+         <div className="flex min-h-7 min-w-0 flex-1 items-center gap-3">
+           <h3 className="shrink-0 text-sm leading-5 font-medium text-foreground">

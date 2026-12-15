@@ -1,0 +1,213 @@
+From 151aa898ab15879e587caf42df1f4698ae10104b Mon Sep 17 00:00:00 2001
+From: OpenAI Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:43:07 -0500
+Subject: [PATCH 119/209] Stop the sidebar quota preview reopening on window
+ focus
+
+Close the read-only preview on deactivation without focus restoration and retain deliberate hover, keyboard focus, and navigation.
+---
+ .../SidebarFooterQuotaPill.browser.test.tsx   | 90 +++++++++++++++++++
+ .../usage/SidebarFooterQuotaPill.tsx          | 52 +++++++++--
+ 2 files changed, 136 insertions(+), 6 deletions(-)
+ create mode 100644 apps/web/src/components/usage/SidebarFooterQuotaPill.browser.test.tsx
+
+diff --git a/apps/web/src/components/usage/SidebarFooterQuotaPill.browser.test.tsx b/apps/web/src/components/usage/SidebarFooterQuotaPill.browser.test.tsx
+new file mode 100644
+index 0000000000..70e0806639
+--- /dev/null
++++ b/apps/web/src/components/usage/SidebarFooterQuotaPill.browser.test.tsx
+@@ -0,0 +1,90 @@
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { act, render } from "../../../test/render";
++import { SidebarFooterQuotaPill } from "./SidebarFooterQuotaPill";
++
++const usageFixture = vi.hoisted(() => ({
++  navigate: vi.fn(),
++  providers: [{ driver: "codex" }, { driver: "antigravity" }],
++}));
++vi.mock(import("@tanstack/react-router"), async (original) => ({
++  ...(await original()),
++  useNavigate: () => usageFixture.navigate,
++}));
++vi.mock(import("@t3tools/shared/usageLimits"), async (original) => ({
++  ...(await original()),
++  collectLimitPools: (() => usageFixture.providers) as never,
++  displayLimitWindows: ((pool: { driver: string }) => [
++    { label: "5h", remainingPercent: pool.driver === "codex" ? 67 : 82, resets: [] },
++    { label: "7d", remainingPercent: 42, resets: [] },
++  ]) as never,
++}));
++
++async function renderRail() {
++  return render(
++    <div
++      className="fixed inset-0 p-5"
++      style={{ display: "flex", alignItems: "center", gap: "3rem" }}
++    >
++      <div className="rounded-lg bg-background p-2">
++        <SidebarFooterQuotaPill layout="vertical" />
++      </div>
++      <button type="button">Next control</button>
++    </div>,
++  );
++}
++
++it("keeps keyboard focus on the quota rail, then closes once without grabbing focus back", async () => {
++  await using screen = await renderRail();
++  const trigger = screen.getByRole("button", { name: "Open usage details" });
++  const next = screen.getByRole("button", { name: "Next control" });
++  const card = page.getByText("Quota details", { exact: true });
++  (trigger.element() as HTMLElement).focus();
++  await expect.element(card).toBeVisible();
++  await expect.element(trigger).toHaveFocus();
++  await userEvent.keyboard("{Tab}");
++  await expect.element(next).toHaveFocus();
++  await expect.element(card).not.toBeInTheDocument();
++  await expect.element(next).toHaveFocus();
++});
++
++it("keeps hover preview non-modal and closes with Escape or navigation", async () => {
++  usageFixture.navigate.mockClear();
++  await using screen = await renderRail();
++  const trigger = screen.getByRole("button", { name: "Open usage details" });
++  const card = page.getByText("Quota details", { exact: true });
++  await trigger.hover();
++  await expect.element(card).toBeVisible();
++  await expect.element(trigger).not.toHaveFocus();
++  await userEvent.keyboard("{Escape}");
++  await expect.element(card).not.toBeInTheDocument();
++  await screen.getByRole("button", { name: "Next control" }).hover();
++  await trigger.hover();
++  await expect.element(card).toBeVisible();
++  await trigger.click();
++  expect(usageFixture.navigate).toHaveBeenCalledExactlyOnceWith({ to: "/usage" });
++  await expect.element(card).not.toBeInTheDocument();
++});
++
++it("dismisses a visible preview when the window blurs and ignores restored trigger focus", async () => {
++  await using screen = await renderRail();
++  const trigger = screen.getByRole("button", { name: "Open usage details" });
++  const triggerElement = trigger.element() as HTMLElement;
++  const card = page.getByText("Quota details", { exact: true });
++  await trigger.hover();
++  await expect.element(card).toBeVisible();
++  window.dispatchEvent(new FocusEvent("blur"));
++  await expect.element(card).not.toBeInTheDocument();
++
++  await act(() => {
++    window.dispatchEvent(new FocusEvent("focus"));
++    triggerElement.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
++  });
++  await expect.element(card).not.toBeInTheDocument();
++
++  await screen.getByRole("button", { name: "Next control" }).hover();
++  await trigger.hover();
++  await expect.element(card).toBeVisible();
++});
+diff --git a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+index 92937ae5f4..3f9236d443 100644
+--- a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
++++ b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+@@ -821,6 +821,8 @@ export function SidebarFooterQuotaPill({
+   const [open, setOpen] = useState(false);
+   const [hoverOpen, setHoverOpen] = useState(false);
+   const closeTimerRef = useRef<number | null>(null);
++  const windowInactive = useRef(false);
++  const ignoreRestoredFocus = useRef(false);
+   const [celebration, setCelebration] = useState<QuotaResetEvent | null>(null);
+ 
+   const cancelHoverClose = () => {
+@@ -838,15 +840,37 @@ export function SidebarFooterQuotaPill({
+     }, 140);
+   };
+ 
+-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending hover-close timeout on unmount
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the hover card with native window activation
+   useEffect(() => {
+-    return () => {
++    if (layout !== "vertical") return;
++    const clearCloseTimer = () => {
+       if (closeTimerRef.current !== null) {
+         window.clearTimeout(closeTimerRef.current);
+         closeTimerRef.current = null;
+       }
+     };
+-  }, []);
++    const onWindowBlur = () => {
++      windowInactive.current = true;
++      ignoreRestoredFocus.current = true;
++      clearCloseTimer();
++      setHoverOpen(false);
++    };
++    const onWindowFocus = () => {
++      windowInactive.current = false;
++    };
++    const onKeyDown = (event: KeyboardEvent) => {
++      if (event.key === "Tab") ignoreRestoredFocus.current = false;
++    };
++    window.addEventListener("blur", onWindowBlur);
++    window.addEventListener("focus", onWindowFocus);
++    window.addEventListener("keydown", onKeyDown, true);
++    return () => {
++      clearCloseTimer();
++      window.removeEventListener("blur", onWindowBlur);
++      window.removeEventListener("focus", onWindowFocus);
++      window.removeEventListener("keydown", onKeyDown, true);
++    };
++  }, [layout]);
+   const quotaSignature = quotas
+     .flatMap((q) => q.windows.map((w) => `${q.id}:${w.key}:${w.remainingPercent}`))
+     .join("|");
+@@ -914,7 +938,13 @@ export function SidebarFooterQuotaPill({
+ 
+     return (
+       <>
+-        <Popover open={hoverOpen} onOpenChange={setHoverOpen}>
++        <Popover
++          open={hoverOpen}
++          onOpenChange={(nextOpen) => {
++            // This preview opens only for hover or keyboard focus; a click navigates.
++            if (!nextOpen) setHoverOpen(false);
++          }}
++        >
+           <PopoverTrigger
+             render={
+               <button
+@@ -923,11 +953,19 @@ export function SidebarFooterQuotaPill({
+                 aria-description={description || undefined}
+                 aria-current={active ? "page" : undefined}
+                 onMouseEnter={() => {
++                  if (windowInactive.current) return;
+                   cancelHoverClose();
+                   setHoverOpen(true);
+                 }}
+                 onMouseLeave={scheduleHoverClose}
+-                onFocus={() => {
++                onFocus={(event) => {
++                  if (
++                    windowInactive.current ||
++                    (ignoreRestoredFocus.current && event.relatedTarget === null) ||
++                    !event.currentTarget.matches(":focus-visible")
++                  )
++                    return;
++                  ignoreRestoredFocus.current = false;
+                   cancelHoverClose();
+                   setHoverOpen(true);
+                 }}
+@@ -959,10 +997,12 @@ export function SidebarFooterQuotaPill({
+             side="right"
+             align="end"
+             sideOffset={10}
++            initialFocus={false}
++            finalFocus={false}
+             onMouseEnter={cancelHoverClose}
+             onMouseLeave={scheduleHoverClose}
+           >
+-            {hoverOpen ? <RailQuotaHoverCard quotas={quotas} now={now} /> : null}
++            <RailQuotaHoverCard quotas={quotas} now={now} />
+           </PopoverPopup>
+         </Popover>
+         {resetCelebration}

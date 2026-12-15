@@ -1,0 +1,110 @@
+From 103adbaca51bcf6b4bb83d00fd15e0d5d28a3743 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:16:20 -0500
+Subject: [PATCH 149/209] Give pull request replies compact semantic nesting
+
+Drop the one-sided line while preserving thread order and indentation on narrow screens.
+---
+ .../PullRequestSummaryTab.browser.test.tsx    | 63 ++++++++++++++++++-
+ .../pullRequest/PullRequestSummaryTab.tsx     | 10 ++-
+ 2 files changed, 69 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/components/pullRequest/PullRequestSummaryTab.browser.test.tsx b/apps/web/src/components/pullRequest/PullRequestSummaryTab.browser.test.tsx
+index 75ce1ca79e..48274d6fc4 100644
+--- a/apps/web/src/components/pullRequest/PullRequestSummaryTab.browser.test.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestSummaryTab.browser.test.tsx
+@@ -5,7 +5,7 @@ import {
+ } from "@t3tools/contracts";
+ import { EnvironmentId, ProjectId, type PullRequestDetailView } from "@t3tools/contracts";
+ import { expect, it, vi } from "vite-plus/test";
+-import { userEvent } from "vite-plus/test/browser";
++import { page, userEvent } from "vite-plus/test/browser";
+ 
+ const state = vi.hoisted(() => ({
+   update: vi.fn(),
+@@ -192,3 +192,64 @@ it("ticks a description checkbox placed after an attachment and edits from the t
+   );
+   expect(screen.container.querySelector("textarea")!.value).toBe(ticked);
+ });
++
++const replyFixture: PullRequestDetailView = {
++  ...detail,
++  commentCount: 3,
++  reviewThreads: [
++    {
++      id: "review-thread",
++      path: "example/empty-state.ts",
++      line: 3,
++      side: "right",
++      isResolved: false,
++      isOutdated: false,
++      comments: [
++        {
++          id: "root-comment",
++          author: { login: "reviewer", name: null, avatarUrl: null },
++          body: "Check the fallback when the label is missing.",
++          createdAt: "2026-09-01T00:00:00Z",
++          url: null,
++        },
++        {
++          id: "first-reply",
++          author: { login: "contributor", name: null, avatarUrl: null },
++          body: "Added an empty-label test.",
++          createdAt: "2026-09-01T00:05:00Z",
++          url: null,
++        },
++        {
++          id: "second-reply",
++          author: { login: "reviewer", name: null, avatarUrl: null },
++          body: "The new case covers the fallback.",
++          createdAt: "2026-09-01T00:10:00Z",
++          url: null,
++        },
++      ],
++    },
++  ],
++};
++
++it("keeps narrow PR replies indented and ordered without a side rule", async () => {
++  setup();
++  await page.viewport(390, 760);
++  await using screen = await render(replyFixture);
++  const parent = screen
++    .getByText("Check the fallback when the label is missing.")
++    .element()
++    .closest("article")!;
++  const first = screen.getByText("Added an empty-label test.").element().closest("article")!;
++  const second = screen
++    .getByText("The new case covers the fallback.")
++    .element()
++    .closest("article")!;
++  const replies = first.closest("ul") ?? first.parentElement!;
++  expect(getComputedStyle(replies).borderLeftWidth).toBe("0px");
++  expect(replies.tagName).toBe("UL");
++  expect(first.getBoundingClientRect().left).toBeGreaterThan(parent.getBoundingClientRect().left);
++  expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(
++    parent.getBoundingClientRect().right,
++  );
++  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
++});
+diff --git a/apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx b/apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx
+index 117e182a01..9713f43347 100644
+--- a/apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestSummaryTab.tsx
+@@ -931,9 +931,13 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
+     const thread = item.kind === "thread" ? item.thread : undefined;
+     const replies =
+       item.kind === "thread" && item.replies.length > 0 ? (
+-        <div className="ml-4 space-y-2 border-l-2 border-border/60 pl-3">
+-          {item.replies.map((reply) => renderCommentCard(reply, undefined, { reply: true }))}
+-        </div>
++        <ul role="list" className="ms-3 min-w-0 list-none space-y-2 sm:ms-6">
++          {item.replies.map((reply) => (
++            <li key={reply.id} className="min-w-0">
++              {renderCommentCard(reply, undefined, { reply: true })}
++            </li>
++          ))}
++        </ul>
+       ) : null;
+     const moreReplies =
+       item.kind === "thread" && item.hasMoreReplies ? (

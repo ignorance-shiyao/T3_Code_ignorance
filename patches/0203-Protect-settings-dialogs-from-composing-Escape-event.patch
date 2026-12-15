@@ -1,0 +1,73 @@
+From d3c9171ba03dffb363d876997ed8dd6d2d2a878a Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 15 Dec 2026 00:36:38 -0500
+Subject: [PATCH 203/209] Protect settings dialogs from composing Escape events
+
+Do not close a Settings or Usage route and commit its draft while Escape belongs to an IME candidate window.
+---
+ .../components/AppRouteModal.browser.test.tsx | 30 +++++++++++++++++++
+ apps/web/src/components/AppRouteModal.tsx     | 10 +++++--
+ 2 files changed, 38 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/AppRouteModal.browser.test.tsx b/apps/web/src/components/AppRouteModal.browser.test.tsx
+index 8f444fc19a..2d4de6673e 100644
+--- a/apps/web/src/components/AppRouteModal.browser.test.tsx
++++ b/apps/web/src/components/AppRouteModal.browser.test.tsx
+@@ -30,6 +30,36 @@ describe("AppRouteModal", () => {
+     expect(onCommit).toHaveBeenCalledWith("Keep titles short");
+   });
+ 
++  it("does not close Settings or commit the field when an IME owns Escape", async () => {
++    const onCommit = vi.fn();
++    await using _screen = await render(
++      <AppRouteModal label="Settings">
++        <CommitOnBlurField onCommit={onCommit} />
++      </AppRouteModal>,
++      { router: "/settings/general" },
++    );
++    const field = page.getByRole("textbox", { name: "Instructions" });
++    await field.fill("Synthetic settings draft");
++
++    for (const isComposing of [true, false]) {
++      const escape = new KeyboardEvent("keydown", {
++        key: "Escape",
++        bubbles: true,
++        cancelable: true,
++        isComposing,
++      });
++      if (!isComposing) Object.defineProperty(escape, "keyCode", { value: 229 });
++      field.element().dispatchEvent(escape);
++      await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
++      await expect.element(field).toHaveValue("Synthetic settings draft");
++      await expect.element(field).toHaveFocus();
++      expect(onCommit).not.toHaveBeenCalled();
++    }
++
++    await userEvent.keyboard("{Escape}");
++    expect(onCommit).toHaveBeenCalledExactlyOnceWith("Synthetic settings draft");
++  });
++
+   // regression: #42075. Navigation: Back (mod+[) leaves the Settings route without closing the dialog.
+   it("commits a focused field when the route goes back", async () => {
+     const onCommit = vi.fn();
+diff --git a/apps/web/src/components/AppRouteModal.tsx b/apps/web/src/components/AppRouteModal.tsx
+index 78ade41790..8aacfdc95c 100644
+--- a/apps/web/src/components/AppRouteModal.tsx
++++ b/apps/web/src/components/AppRouteModal.tsx
+@@ -80,8 +80,14 @@ export function AppRouteModal({
+       disablePointerDismissal
+       onOpenChange={(nextOpen, eventDetails) => {
+         if (nextOpen) return;
+-        // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes.
+-        if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
++        // Held Esc repeats after closing a child popup, and IME candidate Escape
++        // events (including older code 229) belong to neither route dismissal nor commit.
++        if (
++          eventDetails.reason === "escape-key" &&
++          (eventDetails.event.repeat ||
++            eventDetails.event.isComposing ||
++            eventDetails.event.keyCode === 229)
++        ) {
+           return eventDetails.cancel();
+         }
+         // Esc from a layer outside Base UI (Clerk's modals) is that layer's to handle.

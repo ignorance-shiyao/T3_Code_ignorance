@@ -1,0 +1,148 @@
+From 606ba0c496b46a449f01b361faa0d612aef36391 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 22:40:47 -0500
+Subject: [PATCH 187/209] Make preview zoom controls keyboard menu items
+
+Keep the inline layout and the popup open for repeated actions, provide an unobscured focus outline, and include arrow-key coverage.
+---
+ .../components/preview/PreviewMoreMenu.tsx    | 59 +++++++++----------
+ .../PreviewMoreMenu.zoom.browser.test.tsx     | 32 ++++++++++
+ 2 files changed, 59 insertions(+), 32 deletions(-)
+ create mode 100644 apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx
+
+diff --git a/apps/web/src/components/preview/PreviewMoreMenu.tsx b/apps/web/src/components/preview/PreviewMoreMenu.tsx
+index c57d8d7798..a64124f44c 100644
+--- a/apps/web/src/components/preview/PreviewMoreMenu.tsx
++++ b/apps/web/src/components/preview/PreviewMoreMenu.tsx
+@@ -1,5 +1,6 @@
+ import type { DesktopPreviewColorScheme } from "@t3tools/contracts";
+ import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
++import { useId } from "react";
+ import { Minus, MoreVertical, Plus as PlusIcon, RotateCcw } from "lucide-react";
+ 
+ import { Button } from "~/components/ui/button";
+@@ -88,8 +89,10 @@ export function PreviewMoreMenu({
+ }: Props) {
+   const gt = useGT();
+   const m = useMessages();
++  const zoomGroupLabelId = useId();
+   const zoomLabel = `${Math.round(zoomFactor * 100)}%`;
+   const disabled = !enabled;
++  const zoomControl = "size-6 min-h-6 justify-center rounded-sm p-0 data-highlighted:outline-1 data-highlighted:outline-solid data-highlighted:outline-ring data-highlighted:outline-offset-1";
+   return (
+     <Menu>
+       <MenuTriggerButton />
+@@ -130,51 +133,43 @@ export function PreviewMoreMenu({
+           </MenuSubPopup>
+         </MenuSub>
+         <MenuSeparator />
+-        <MenuItem
+-          closeOnClick={false}
+-          onClick={(event: React.MouseEvent) => event.preventDefault()}
+-          className="justify-between"
+-          disabled={disabled}
+-        >
+-          <span>
++        <MenuGroup aria-labelledby={zoomGroupLabelId} className="flex items-center justify-between gap-2 px-2 py-1">
++          <span id={zoomGroupLabelId} className="text-sm text-foreground">
+             <T>Zoom</T>
+           </span>
+-          <span className="flex items-center gap-1">
+-            <Button
+-              variant="outline"
+-              size="icon-xs"
+-              type="button"
+-              onClick={actions.zoomOut}
++          <div className="flex items-center gap-1">
++            <MenuItem
++              className={`${zoomControl} border border-border/70`}
+               aria-label={gt`Zoom out`}
+               disabled={disabled}
++              closeOnClick={false}
++              onClick={actions.zoomOut}
+             >
+-              <Minus />
+-            </Button>
+-            <span className="min-w-12 text-center text-xs tabular-nums text-muted-foreground">
++              <Minus aria-hidden />
++            </MenuItem>
++            <span aria-live="polite" className="min-w-12 text-center text-xs tabular-nums text-muted-foreground">
+               {zoomLabel}
+             </span>
+-            <Button
+-              variant="outline"
+-              size="icon-xs"
+-              type="button"
+-              onClick={actions.zoomIn}
++            <MenuItem
++              className={`${zoomControl} border border-border/70`}
+               aria-label={gt`Zoom in`}
+               disabled={disabled}
++              closeOnClick={false}
++              onClick={actions.zoomIn}
+             >
+-              <PlusIcon />
+-            </Button>
+-            <Button
+-              variant="ghost"
+-              size="icon-xs"
+-              type="button"
+-              onClick={actions.resetZoom}
++              <PlusIcon aria-hidden />
++            </MenuItem>
++            <MenuItem
++              className={zoomControl}
+               aria-label={gt`Reset zoom`}
+               disabled={disabled}
++              closeOnClick={false}
++              onClick={actions.resetZoom}
+             >
+-              <RotateCcw />
+-            </Button>
+-          </span>
+-        </MenuItem>
++              <RotateCcw aria-hidden />
++            </MenuItem>
++          </div>
++        </MenuGroup>
+         <MenuSeparator />
+         <MenuGroup>
+           {profileName ? (
+diff --git a/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx b/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx
+new file mode 100644
+index 0000000000..51feff77d1
+--- /dev/null
++++ b/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx
+@@ -0,0 +1,32 @@
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../../test/render";
++import { PreviewMoreMenu } from "./PreviewMoreMenu";
++
++it("reaches inline zoom actions via menu arrows without closing the popup", async () => {
++  const noop = () => {};
++  const zoomIn = vi.fn();
++  await using screen = await render(
++    <PreviewMoreMenu enabled zoomFactor={1.1} colorScheme="system" deviceToolbarVisible={false}
++      onToggleDeviceToolbar={noop} profileName={undefined}
++      actions={{hardReload:noop,setColorScheme:noop,zoomOut:noop,zoomIn,resetZoom:noop,clearCookies:noop,clearCache:noop}}
++    />,
++  );
++  const trigger = screen.getByRole("button",{name:"Preview menu"});
++  (trigger.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  const item = page.getByRole("menuitem",{name:"Zoom in",exact:true});
++  await expect.element(item, { timeout: 2500 }).toBeVisible();
++  const target = item.element();
++  for(let n=0;n<10&&document.activeElement!==target;n++) {
++    await userEvent.keyboard("{ArrowDown}");
++  }
++  await expect.element(item).toHaveFocus();
++  expect(getComputedStyle(item.element()).outlineStyle).toBe("solid");
++  await userEvent.keyboard("{Enter}");
++  expect(zoomIn).toHaveBeenCalledOnce();
++  await expect.element(item, { timeout: 2500 }).toBeVisible();
++  await userEvent.keyboard("{ArrowDown}");
++  await expect.element(page.getByRole("menuitem",{name:"Reset zoom",exact:true})).toHaveFocus();
++});

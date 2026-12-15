@@ -1,0 +1,204 @@
+From d333af50ee7c475cfb7bab96f46296f28513fd1f Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:42:09 -0500
+Subject: [PATCH 139/209] Restore preview list focus after removing a recent
+ URL
+
+Focus the next remaining item without opening it, then the last previous item or preview empty-state target. Leave focus alone if the user already moved elsewhere.
+---
+ ...PreviewEmptyState.history.browser.test.tsx | 63 +++++++++++++++++++
+ .../components/preview/PreviewEmptyState.tsx  | 46 ++++++++++++--
+ .../preview/PreviewRecentUrlCard.tsx          |  5 +-
+ 3 files changed, 107 insertions(+), 7 deletions(-)
+ create mode 100644 apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx
+
+diff --git a/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx b/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx
+new file mode 100644
+index 0000000000..aa5414d293
+--- /dev/null
++++ b/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx
+@@ -0,0 +1,63 @@
++import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
++import { useState } from "react";
++import "~/index.css";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++import { PreviewEmptyState } from "./PreviewEmptyState";
++
++vi.mock("./useDiscoveredLocalServers", () => ({ useDiscoveredLocalServers: () => [] }));
++vi.mock(import("~/browserFaviconStore"), async (previous) => ({
++  ...(await previous()),
++  useFaviconForThreadUrl: () => null,
++}));
++const t = 1700000000000;
++const first = { url: "https://example.test/one", title: "First preview", lastVisitedAt: t };
++const second = { url: "https://example.test/two", title: "Second preview", lastVisitedAt: t + 1 };
++const third = { url: "https://example.test/three", title: "Third preview", lastVisitedAt: t + 2 };
++
++it("moves keyboard focus to the next preview, the previous row, then the empty state after removals", async () => {
++  const open = vi.fn();
++  const html = document.documentElement;
++  const style = html.getAttribute("data-ui-style");
++  function Fixture() {
++    const [items, setItems] = useState([first, second, third]);
++    return (
++      <PreviewEmptyState
++        threadRef={{ environmentId: "fixture", threadId: "fixture" } as ScopedThreadRef}
++        environmentId={"fixture" as EnvironmentId}
++        recentEntries={items}
++        onRemoveRecent={(url) => setItems((current) => current.filter((item) => item.url !== url))}
++        onOpenUrl={open}
++      />
++    );
++  }
++  try {
++    html.dataset.uiStyle = "liquid-glass";
++    await page.viewport(440, 540);
++    await using screen = await render(<Fixture />, { router: false });
++    const secondRemove = screen.getByRole("button", {
++      name: /Remove example\.test\/two from history/,
++    });
++    (secondRemove.element() as HTMLButtonElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByRole("button", { name: /Third preview/ })).toHaveFocus();
++    const thirdRemove = screen.getByRole("button", {
++      name: /Remove example\.test\/three from history/,
++    });
++    (thirdRemove.element() as HTMLButtonElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByRole("button", { name: /First preview/ })).toHaveFocus();
++    const firstRemove = screen.getByRole("button", {
++      name: /Remove example\.test\/one from history/,
++    });
++    (firstRemove.element() as HTMLButtonElement).focus();
++    await userEvent.keyboard("{Enter}");
++    expect(document.activeElement?.textContent).toContain("No preview yet");
++    expect(document.activeElement).not.toBe(document.body);
++    expect(open).not.toHaveBeenCalled();
++  } finally {
++    if (style === null) html.removeAttribute("data-ui-style");
++    else html.setAttribute("data-ui-style", style);
++  }
++}, 25000);
+diff --git a/apps/web/src/components/preview/PreviewEmptyState.tsx b/apps/web/src/components/preview/PreviewEmptyState.tsx
+index 75c57da9cb..ef04e02bf0 100644
+--- a/apps/web/src/components/preview/PreviewEmptyState.tsx
++++ b/apps/web/src/components/preview/PreviewEmptyState.tsx
+@@ -1,4 +1,5 @@
+ import { T } from "gt-react";
++import { useLayoutEffect, useRef } from "react";
+ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+ import { parseUrl } from "@t3tools/shared/url";
+ import { Globe, History, RadioTower } from "lucide-react";
+@@ -33,10 +34,34 @@ export function PreviewEmptyState({
+     configuredUrls,
+   });
+   const recents = recentEntries.filter((entry) => parseUrl(entry.url) !== null).slice(0, 8);
++  const recentSection = useRef<HTMLDivElement>(null);
++  const fallbackFocus = useRef<HTMLElement>(null);
++  const pendingFocus = useRef<{ url: string; index: number; trigger: HTMLElement } | null>(null);
++
++  useLayoutEffect(() => {
++    const pending = pendingFocus.current;
++    if (!pending || recents.some((entry) => entry.url === pending.url)) return;
++    pendingFocus.current = null;
++    const active = pending.trigger.ownerDocument.activeElement;
++    if (active && active !== pending.trigger.ownerDocument.body && active !== pending.trigger) {
++      return;
++    }
++    const remaining = recentSection.current?.querySelectorAll<HTMLButtonElement>(
++      "[data-preview-history-open]",
++    );
++    const next =
++      remaining?.[Math.min(pending.index, remaining.length - 1)] ?? fallbackFocus.current;
++    next?.focus();
++  }, [recents]);
+ 
+   if (servers.length === 0 && recents.length === 0) {
+     return (
+-      <Empty>
++      <Empty
++        tabIndex={-1}
++        ref={(node) => {
++          fallbackFocus.current = node;
++        }}
++      >
+         <EmptyMedia variant="icon">
+           <Globe className="size-4.5 text-muted-foreground" />
+         </EmptyMedia>
+@@ -57,7 +82,7 @@ export function PreviewEmptyState({
+     <div className="scrollbar-gutter-both flex h-full min-h-0 overflow-y-auto px-5 py-8">
+       <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
+         {recents.length > 0 ? (
+-          <div className="flex flex-col gap-3">
++          <div className="flex flex-col gap-3" ref={recentSection}>
+             <div className="flex items-center gap-2 text-sm text-muted-foreground">
+               <History className="size-4 shrink-0" />
+               <h2 className="font-medium">
+@@ -65,13 +90,18 @@ export function PreviewEmptyState({
+               </h2>
+             </div>
+             <DiscoveryList>
+-              {recents.map((entry) => (
++              {recents.map((entry, index) => (
+                 <PreviewRecentUrlCard
+                   key={entry.url}
+                   threadRef={threadRef}
+                   entry={entry}
+                   onOpen={() => onOpenUrl(entry.url)}
+-                  onRemove={() => onRemoveRecent(entry.url)}
++                  onRemove={(trigger) => {
++                    if (trigger.ownerDocument.activeElement === trigger) {
++                      pendingFocus.current = { index, url: entry.url, trigger };
++                    }
++                    onRemoveRecent(entry.url);
++                  }}
+                 />
+               ))}
+             </DiscoveryList>
+@@ -81,7 +111,13 @@ export function PreviewEmptyState({
+           <div className="flex flex-col gap-3">
+             <div className="flex items-center gap-2 text-sm text-muted-foreground">
+               <RadioTower className="size-4 shrink-0" />
+-              <h2 className="font-medium">
++              <h2
++                className="font-medium"
++                tabIndex={-1}
++                ref={(node) => {
++                  fallbackFocus.current = node;
++                }}
++              >
+                 <T>Local servers</T>
+               </h2>
+             </div>
+diff --git a/apps/web/src/components/preview/PreviewRecentUrlCard.tsx b/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
+index 1731ccc6b3..82c96c8d74 100644
+--- a/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
++++ b/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
+@@ -11,7 +11,7 @@ interface Props {
+   threadRef: ScopedThreadRef;
+   entry: BrowserHistoryEntry;
+   onOpen: () => void;
+-  onRemove: () => void;
++  onRemove: (trigger: HTMLButtonElement) => void;
+ }
+ 
+ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Props) {
+@@ -27,6 +27,7 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
+       <button
+         type="button"
+         onClick={onOpen}
++        data-preview-history-open=""
+         className="flex w-full items-center gap-3 px-3 py-3 pr-12 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+       >
+         <PreviewFaviconIcon threadRef={threadRef} url={entry.url} />
+@@ -43,7 +44,7 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
+       <button
+         type="button"
+         aria-label={gt`Remove ${{ url: label }} from history`}
+-        onClick={onRemove}
++        onClick={(event) => onRemove(event.currentTarget)}
+         data-preview-history-remove=""
+         className="absolute right-2 grid size-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+       >

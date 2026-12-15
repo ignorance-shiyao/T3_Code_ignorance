@@ -1,0 +1,125 @@
+From 795eede61b32edf96383551ba21f3d4f0097e2f9 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 22:03:49 -0500
+Subject: [PATCH 181/209] Retain review filter focus after a status change
+
+Keep keyboard navigation anchored when a resolved or reopened review item leaves the current status filter. Pointer behavior and persistent status remain unchanged.
+---
+ ...CenterPage.filtered-focus.browser.test.tsx | 26 +++++++++++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   | 21 +++++++++++----
+ 2 files changed, 42 insertions(+), 5 deletions(-)
+ create mode 100644 apps/web/src/workspace/ReviewCenterPage.filtered-focus.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.filtered-focus.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.filtered-focus.browser.test.tsx
+new file mode 100644
+index 0000000000..54f5fde190
+--- /dev/null
++++ b/apps/web/src/workspace/ReviewCenterPage.filtered-focus.browser.test.tsx
+@@ -0,0 +1,26 @@
++import { expect, it } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../test/render";
++import { ReviewCenterPage } from "./ReviewCenterPage";
++
++it("returns keyboard focus to status filtering when a completed item leaves the filtered list", async () => {
++  const key="t3code:review-center:v1",previous=localStorage.getItem(key);
++  try {
++    localStorage.setItem(key,JSON.stringify([{id:"review-focus-fixture",kind:"code_diff",status:"pending",title:"Check synthetic note",detail:"Review in a separate fixture",createdAt:"",updatedAt:""}]));
++    await page.viewport(390,790);
++    await using screen = await render(<ReviewCenterPage />);
++    const status=screen.getByRole("combobox",{name:"Filter by status"});
++    await status.selectOptions("pending");
++    const resolve=screen.getByRole("button",{name:"Resolve",exact:true});
++    (resolve.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByText("Check synthetic note",{exact:true})).not.toBeInTheDocument();
++    await expect.element(status).toHaveFocus();
++    await expect.element(status).toHaveValue("pending");
++    await status.selectOptions("resolved");
++    await expect.element(screen.getByText("Check synthetic note",{exact:true})).toBeVisible();
++  } finally {
++    if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous);
++  }
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index 34bdb3532f..31d3d3bdb6 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -15,7 +15,7 @@ import {
+   SendIcon,
+   Trash2Icon,
+ } from "lucide-react";
+-import { type FormEvent, useState } from "react";
++import { type FormEvent, type MouseEvent, useRef, useState } from "react";
+ 
+ import { Button } from "../components/ui/button";
+ import { Input } from "../components/ui/input";
+@@ -58,6 +58,7 @@ export function ReviewCenterPage() {
+ 
+   const [kindFilter, setKindFilter] = useState<ReviewItemKind | "all">("all");
+   const [statusFilter, setStatusFilter] = useState<ReviewItemStatus | "all">("all");
++  const statusControl = useRef<HTMLSelectElement>(null);
+   const [draftKind, setDraftKind] = useState<ReviewItemKind>("design_annotation");
+   const [draftTitle, setDraftTitle] = useState("");
+   const [draftDesignTarget, setDraftDesignTarget] = useState("");
+@@ -99,6 +100,15 @@ export function ReviewCenterPage() {
+     return true;
+   });
+ 
++  const changeStatus = (event: MouseEvent<HTMLButtonElement>, id: string, state: ReviewItemStatus) => {
++    // A keyboard user's active action would be removed by the current filter.
++    // Send them back to that filter so they can continue or find the updated item.
++    if (event.detail === 0 && statusFilter !== "all" && statusFilter !== state) {
++      statusControl.current?.focus();
++    }
++    transitionReviewItem(id, state);
++  };
++
+   const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
+ 
+   const draftTarget = draftKind === "design_annotation" ? draftDesignTarget : draftFileTarget;
+@@ -428,6 +438,7 @@ export function ReviewCenterPage() {
+ 
+             <select
+               data-review-select=""
++              ref={statusControl}
+               style={reviewSelectSurface}
+               aria-label={gt`Filter by status`}
+               value={statusFilter}
+@@ -501,7 +512,7 @@ export function ReviewCenterPage() {
+                           type="button"
+                           size="xs"
+                           variant="outline"
+-                          onClick={() => transitionReviewItem(item.id, "in_progress")}
++                          onClick={(event) => changeStatus(event, item.id, "in_progress")}
+                         >
+                           {gt`Start fix`}
+                         </Button>
+@@ -511,7 +522,7 @@ export function ReviewCenterPage() {
+                           type="button"
+                           size="xs"
+                           variant="outline"
+-                          onClick={() => transitionReviewItem(item.id, "needs_reverify")}
++                          onClick={(event) => changeStatus(event, item.id, "needs_reverify")}
+                         >
+                           {gt`Ready to reverify`}
+                         </Button>
+@@ -520,7 +531,7 @@ export function ReviewCenterPage() {
+                         <Button
+                           type="button"
+                           size="xs"
+-                          onClick={() => transitionReviewItem(item.id, "resolved")}
++                          onClick={(event) => changeStatus(event, item.id, "resolved")}
+                         >
+                           {gt`Resolve`}
+                         </Button>
+@@ -529,7 +540,7 @@ export function ReviewCenterPage() {
+                           type="button"
+                           size="xs"
+                           variant="outline"
+-                          onClick={() => transitionReviewItem(item.id, "reopened")}
++                          onClick={(event) => changeStatus(event, item.id, "reopened")}
+                         >
+                           <RotateCcwIcon className="size-3" />
+                           <span>{gt`Reopen`}</span>

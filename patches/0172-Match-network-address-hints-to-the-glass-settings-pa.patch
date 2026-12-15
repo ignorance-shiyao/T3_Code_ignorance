@@ -1,0 +1,139 @@
+From ccbedf71c14eb39e635168e0268687f12d43fe7f Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:47:55 -0500
+Subject: [PATCH 172/209] Match network address hints to the glass settings
+ palette
+
+Use a readable tinted popup over busy settings while preserving existing quiet-backdrop optics, native focus handling and the solid accessibility fallback.
+---
+ ...AuthorizedClientsSettings.browser.test.tsx | 63 +++++++++++++++++++
+ .../settings/AuthorizedClientsSettings.tsx    |  6 ++
+ apps/web/src/workspace/liquidGlass.css        |  6 ++
+ 3 files changed, 75 insertions(+)
+
+diff --git a/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx b/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
+index 1fe17823c8..e3efd958c1 100644
+--- a/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
+@@ -10,6 +10,7 @@ import { userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { render } from "../../../test/render";
++import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+ import {
+   AdvertisedEndpointListRow,
+   AuthorizedClientsHeaderAction,
+@@ -191,3 +192,65 @@ it("makes a truncated network address reachable by keyboard without changing the
+   await expect.poll(popup, { timeout: 1500 }).toBeNull();
+   expect(changed).not.toHaveBeenCalled();
+ });
++
++it("uses a glass address hint, with an opaque hint whenever transparency is reduced", async () => {
++  setup([]);
++  const endpoint: AdvertisedEndpoint = {
++    id: "long-fixture-endpoint",
++    label: "Fixture",
++    provider: {
++      id: "fixture",
++      label: "Fixture provider",
++      kind: "core",
++      isAddon: false,
++    },
++    httpBaseUrl:
++      "https://very-long-synthetic-workstation-name-for-network-settings.fixture.invalid",
++    wsBaseUrl: "wss://fixture.invalid",
++    reachability: "lan",
++    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
++    source: "server",
++    status: "available",
++  };
++
++  const previous = readUiStylePreferences();
++  const popup = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
++  try {
++    updateUiStylePreferences({
++      uiStyle: "liquid-glass",
++      reducedTransparency: false,
++      reducedMotion: true,
++    });
++    await using screen = await render(
++      <div style={{ width: 280 }}>
++        <button type="button">Previous control</button>
++        <AdvertisedEndpointListRow
++          endpoint={endpoint}
++          isDefault
++          onSetDefault={() => {}}
++          onSetupTailscaleServe={() => {}}
++          onDisableTailscaleServe={() => {}}
++          isUpdatingTailscaleServe={false}
++        />
++      </div>,
++    );
++    const start = screen.getByRole("button", { name: "Previous control" }).element() as HTMLElement;
++    start.focus();
++    await userEvent.keyboard("{Tab}");
++    await expect.poll(() => popup()?.textContent, { timeout: 1500 }).toBe(endpoint.httpBaseUrl);
++    expect(popup()!.classList.contains("dropdown-glass")).toBe(true);
++    const protectiveFill = getComputedStyle(popup()!).backgroundColor;
++    // No readability observer is mounted here; the busy backdrop stays protected.
++    expect(getComputedStyle(popup()!).backdropFilter).toBe("none");
++    await userEvent.keyboard("{Escape}");
++    updateUiStylePreferences({ reducedTransparency: true });
++    start.focus();
++    await userEvent.keyboard("{Tab}");
++    await expect.poll(() => popup()?.textContent, { timeout: 1500 }).toBe(endpoint.httpBaseUrl);
++    expect(popup()!.classList.contains("dropdown-glass")).toBe(false);
++    expect(getComputedStyle(popup()!).backdropFilter).toBe("none");
++    expect(getComputedStyle(popup()!).backgroundColor).not.toBe(protectiveFill);
++  } finally {
++    updateUiStylePreferences(previous);
++  }
++});
+diff --git a/apps/web/src/components/settings/AuthorizedClientsSettings.tsx b/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
+index 8f7229e38d..e21077b531 100644
+--- a/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
++++ b/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
+@@ -77,6 +77,7 @@ import {
+   endpointShareHint,
+ } from "./ConnectionsSettings.logic";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { useReducedTransparency, useUiStyle } from "../../workspace/uiStyleStore";
+ 
+ function AccessScopeSummary({
+   scopes,
+@@ -935,6 +936,9 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
+   isUpdatingTailscaleServe,
+ }: AdvertisedEndpointListRowProps) {
+   const gt = useGT();
++  const { uiStyle } = useUiStyle();
++  const reducedTransparency = useReducedTransparency();
++  const addressHint = uiStyle === "liquid-glass" && !reducedTransparency ? "glass" : "default";
+   const isAvailable = endpoint.status === "available";
+   const needsTailscaleSetup = isTailscaleHttpsEndpoint(endpoint) && endpoint.status !== "available";
+   const canDisableTailscaleServe =
+@@ -957,6 +961,8 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
+           </h3>
+           {shouldShowEndpointUrl ? (
+             <SharedTooltipTrigger
++              variant={addressHint}
++              className="t3-network-address-hint"
+               render={
+                 <p
+                   tabIndex={0}
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 0ebec30f4e..8b521f11f2 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -1183,6 +1183,12 @@ html[data-ui-style="liquid-glass"]
+   }
+ }
+ 
++/* Keep network addresses readable over a busy backdrop; quiet overlays still use the standard optics. */
++html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
++  [data-slot="tooltip-popup"].t3-network-address-hint:not([data-glass-quiet]) {
++  background-color: color-mix(in srgb, var(--popover) 76%, var(--lg-canvas)) !important;
++}
++
+ /* Native traffic lights stay fixed in screen points while the web UI zooms. */
+ @media (min-width: 768px) {
+   html[data-ui-style="liquid-glass"] [data-macos-window-controls] {

@@ -1,0 +1,63 @@
+From 91924587945e2fd4b28cf15801fa8761aa4dc93a Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 18:04:14 -0500
+Subject: [PATCH 154/209] Focus topology thread details when opened from the
+ keyboard
+
+Move focus into the newly opened inspector rather than making keyboard users tab through the remaining graph; pointer interactions keep their existing behavior.
+---
+ .../workspace/fleet/FleetPage.host-filter.browser.test.tsx   | 5 +++--
+ apps/web/src/workspace/fleet/FleetPage.tsx                   | 5 ++++-
+ 2 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
+index e2129f7a18..065ed6078d 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
+@@ -218,11 +218,12 @@ it("opens a thread card from the keyboard and restores its focus when closing de
+     await userEvent.keyboard("{Enter}");
+     const close = screen.getByRole("button", { name: "Close inspector" });
+     await expect.element(close).toBeVisible();
+-    await act(() => (close.element() as HTMLElement).focus());
++    await expect.poll(() => document.activeElement === close.element()).toBe(true);
+     await userEvent.keyboard("{Escape}");
+     await expect.poll(() => document.activeElement === thread).toBe(true);
+     await expect.element(close).not.toBeInTheDocument();
+-    await userEvent.keyboard("{Enter}");
++    await userEvent.keyboard(" ");
++    await expect.poll(() => document.activeElement === close.element()).toBe(true);
+     await userEvent.click(close);
+     await expect.poll(() => document.activeElement === thread).toBe(true);
+     await expect.element(close).not.toBeInTheDocument();
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index bb294630cc..da9857cbc8 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -325,6 +325,7 @@ export function FleetPage({
+     ? graph.cards.filter((c) => c.parentKey === selectedCard.key)
+     : [];
+ 
++  const closeInspectorButton = useRef<HTMLButtonElement>(null);
+   const closeThreadInspector = () => {
+     const returnKey = selectedCardKey;
+     setSelectedCardKey(null);
+@@ -1156,6 +1157,7 @@ export function FleetPage({
+                       return;
+                     event.preventDefault();
+                     setSelectedCardKey(card.key);
++                    requestAnimationFrame(() => closeInspectorButton.current?.focus());
+                   }}
+                   onPointerDown={(event) => handleNodePointerDown(event, card.key, card.x, card.y)}
+                   onClick={() => {
+@@ -1339,9 +1341,10 @@ export function FleetPage({
+               </span>
+               <button
+                 type="button"
++                ref={closeInspectorButton}
+                 aria-label={gt`Close inspector`}
+                 onClick={closeThreadInspector}
+-                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
++                className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+               >
+                 <XIcon className="size-4" />
+               </button>

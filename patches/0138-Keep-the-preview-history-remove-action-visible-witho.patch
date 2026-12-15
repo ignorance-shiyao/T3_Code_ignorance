@@ -1,0 +1,127 @@
+From 13650c6f8d4be42d6d325d661744cf45d13b30d5 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:33:58 -0500
+Subject: [PATCH 138/209] Keep the preview history remove action visible
+ without hover
+
+Reserve space for the button on narrow rows and keep keyboard focus and activation separate from opening a recent URL.
+---
+ .../PreviewRecentUrlCard.browser.test.tsx     | 61 +++++++++++++++++++
+ .../preview/PreviewRecentUrlCard.tsx          |  7 ++-
+ apps/web/src/workspace/liquidGlass.css        |  7 +++
+ 3 files changed, 72 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx
+
+diff --git a/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx b/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx
+new file mode 100644
+index 0000000000..2cd9dfbdce
+--- /dev/null
++++ b/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx
+@@ -0,0 +1,61 @@
++import type { ScopedThreadRef } from "@t3tools/contracts";
++import "~/index.css";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++import { PreviewRecentUrlCard } from "./PreviewRecentUrlCard";
++
++vi.mock(import("~/browserFaviconStore"), async (original) => ({
++  ...(await original()),
++  useFaviconForThreadUrl: () => null,
++}));
++
++it("keeps the recent-preview remove button visible and keyboard reachable without opening the URL", async () => {
++  const html = document.documentElement;
++  const old = html.getAttribute("data-ui-style");
++  const oldDark = html.classList.contains("dark");
++  const previousStyle = document.body.style.cssText;
++  const open = vi.fn(),
++    remove = vi.fn();
++  try {
++    await page.viewport(410, 300);
++    html.dataset.uiStyle = "liquid-glass";
++    html.classList.add("dark");
++    document.body.style.backgroundColor = "var(--background)";
++    document.body.style.padding = "16px";
++    await using screen = await render(
++      <div className="rounded-xl border border-border bg-card">
++        <PreviewRecentUrlCard
++          threadRef={{ environmentId: "fixture", threadId: "fixture" } as ScopedThreadRef}
++          entry={{
++            url: "https://example.test/synthetic",
++            title: "Example preview",
++            lastVisitedAt: 1700000000000,
++          }}
++          onOpen={open}
++          onRemove={remove}
++        />
++      </div>,
++      { router: false },
++    );
++    const button = screen.getByRole("button", {
++      name: /Remove example\.test\/synthetic from history/,
++    });
++    const preview = screen.getByRole("button", { name: /Example preview/ });
++    expect(getComputedStyle(button.element()).opacity).toBe("1");
++    await userEvent.keyboard("{Tab}");
++    await expect.element(preview).toHaveFocus();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(button).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    expect(remove).toHaveBeenCalledTimes(1);
++    expect(open).not.toHaveBeenCalled();
++    html.dataset.uiStyle = "flat";
++    expect(getComputedStyle(button.element()).opacity).toBe("1");
++  } finally {
++    if (old === null) html.removeAttribute("data-ui-style");
++    else html.setAttribute("data-ui-style", old);
++    html.classList.toggle("dark", oldDark);
++    document.body.style.cssText = previousStyle;
++  }
++}, 25000);
+diff --git a/apps/web/src/components/preview/PreviewRecentUrlCard.tsx b/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
+index 3f1a9180ca..1731ccc6b3 100644
+--- a/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
++++ b/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
+@@ -23,11 +23,11 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
+     <RelativeTime timestamp={new Date(entry.lastVisitedAt).toISOString()} />
+   ) : null;
+   return (
+-    <div className="group relative flex w-full items-center">
++    <div className="relative flex w-full items-center">
+       <button
+         type="button"
+         onClick={onOpen}
+-        className="flex w-full items-center gap-3 px-3 py-3 pr-10 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++        className="flex w-full items-center gap-3 px-3 py-3 pr-12 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+       >
+         <PreviewFaviconIcon threadRef={threadRef} url={entry.url} />
+         <div className="flex min-w-0 flex-1 flex-col">
+@@ -44,7 +44,8 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
+         type="button"
+         aria-label={gt`Remove ${{ url: label }} from history`}
+         onClick={onRemove}
+-        className="absolute right-3 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover:opacity-100"
++        data-preview-history-remove=""
++        className="absolute right-2 grid size-9 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+       >
+         <X className="size-3.5" />
+       </button>
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index cd1c075b55..7c7c0922c8 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -508,6 +508,13 @@ html[data-ui-style="liquid-glass"]
+   }
+ }
+ 
++html[data-ui-style="liquid-glass"] [data-preview-history-remove] {
++  border-radius: var(--lg-radius-control);
++}
++html[data-ui-style="liquid-glass"] [data-preview-history-remove]:hover {
++  background-color: var(--lg-surface-subtle);
++}
++
+ html[data-ui-style="liquid-glass"] [data-custom-model-editor] {
+   border-radius: var(--lg-radius-card);
+   background-color: var(--lg-surface-card);

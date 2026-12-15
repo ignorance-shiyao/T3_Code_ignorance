@@ -1,0 +1,66 @@
+From c1821bea958d3b2703ab6c1dec24944e3638e9ed Mon Sep 17 00:00:00 2001
+From: Dot <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:11:08 -0500
+Subject: [PATCH 161/209] Retain shelf focus after keyboard pinning
+
+A pinned idle thread leaves the off-canvas shelf, so its original focused button can disappear. Keep focus on the persistent disclosure so Escape and Tab remain usable.
+---
+ .../FleetPage.shelf-focus.browser.test.tsx    | 29 +++++++++++++++++++
+ apps/web/src/workspace/fleet/FleetPage.tsx    |  7 ++++-
+ 2 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.shelf-focus.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.shelf-focus.browser.test.tsx
+index 87a31e0c7c..1a732495e8 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.shelf-focus.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.shelf-focus.browser.test.tsx
+@@ -83,3 +83,32 @@ it("focuses the open shelf from the empty-canvas keyboard shortcut", async () =>
+     else localStorage.setItem(FLEET_STORAGE_KEY, saved);
+   }
+ });
++
++it("retains a keyboard focus target after pinning the last off-canvas thread", async () => {
++  const saved = localStorage.getItem(FLEET_STORAGE_KEY);
++  localStorage.removeItem(FLEET_STORAGE_KEY);
++  try {
++    await page.viewport(620, 620);
++    const root = document.createElement("div");
++    root.style.cssText = "height:620px;width:100%;display:flex;flex-direction:column";
++    await using screen = await render(<FleetPage />, { container: root });
++    const toggle = screen.getByRole("button", { name: /Off-canvas threads/ });
++    await toggle.click();
++    const shelf = root.querySelector("footer")!;
++    for (let remaining = 3; remaining >= 1; remaining--) {
++      const pins = shelf.querySelectorAll<HTMLButtonElement>("button[aria-label='Pin to canvas']");
++      expect(pins.length).toBe(remaining);
++      pins[0]!.focus();
++      await userEvent.keyboard("{Enter}");
++    }
++    await expect
++      .element(screen.getByText("All active threads are already on the canvas."))
++      .toBeVisible();
++    await expect.element(toggle).toHaveFocus();
++    await userEvent.keyboard("{Escape}");
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
++  } finally {
++    if (saved === null) localStorage.removeItem(FLEET_STORAGE_KEY);
++    else localStorage.setItem(FLEET_STORAGE_KEY, saved);
++  }
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index de0b427b6a..788f98ce3a 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -1618,7 +1618,12 @@ export function FleetPage({
+                     <button
+                       type="button"
+                       aria-label={gt`Pin to canvas`}
+-                      onClick={() => togglePin(key)}
++                      onClick={(event) => {
++                        // Pinning can remove this shelf row. Keep keyboard focus on the disclosure.
++                        if (event.detail === 0)
++                          shelfToggleRef.current?.focus({ preventScroll: true });
++                        togglePin(key);
++                      }}
+                       className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                     >
+                       <PinIcon className="size-3.5" />

@@ -1,0 +1,57 @@
+From 9fda618ff28e87c127979d42c5a7442ab9ef0076 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 22:34:17 -0500
+Subject: [PATCH 186/209] Keep preview zoom notice expiry through tiny updates
+
+Do not cancel the existing hide timer for a below-threshold scale change. Clear the timer at unmount or on a meaningful new notice.
+---
+ .../preview/ZoomIndicator.browser.test.tsx          | 13 +++++++++++++
+ apps/web/src/components/preview/ZoomIndicator.tsx   | 11 ++++++++---
+ 2 files changed, 21 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/components/preview/ZoomIndicator.browser.test.tsx
+
+diff --git a/apps/web/src/components/preview/ZoomIndicator.browser.test.tsx b/apps/web/src/components/preview/ZoomIndicator.browser.test.tsx
+new file mode 100644
+index 0000000000..aaf0fb3422
+--- /dev/null
++++ b/apps/web/src/components/preview/ZoomIndicator.browser.test.tsx
+@@ -0,0 +1,13 @@
++import { expect, it } from "vite-plus/test";
++import { render } from "../../../test/render";
++import { ZoomIndicator } from "./ZoomIndicator";
++
++it("still hides the zoom notice when a sub-threshold zoom update follows", async () => {
++  await using screen = await render(<ZoomIndicator zoomFactor={1} />);
++  await screen.rerender(<ZoomIndicator zoomFactor={1.1} />);
++  const percent = screen.getByText("110%", { exact: true });
++  await expect.element(percent).toHaveAttribute("aria-hidden", "false");
++  await screen.rerender(<ZoomIndicator zoomFactor={1.1002} />);
++  await expect.poll(() => percent.element().getAttribute("aria-hidden"), { timeout: 2500 })
++    .toBe("true");
++});
+diff --git a/apps/web/src/components/preview/ZoomIndicator.tsx b/apps/web/src/components/preview/ZoomIndicator.tsx
+index 2ee7543044..ffbda17425 100644
+--- a/apps/web/src/components/preview/ZoomIndicator.tsx
++++ b/apps/web/src/components/preview/ZoomIndicator.tsx
+@@ -24,13 +24,18 @@ export function ZoomIndicator({ zoomFactor }: Props) {
+       setVisible(false);
+       timerRef.current = null;
+     }, HIDE_AFTER_MS);
+-    return () => {
++  }, [zoomFactor]);
++
++  // Only unmount cancels a pending hide. Minor factor updates must leave it running.
++  useEffect(
++    () => () => {
+       if (timerRef.current !== null) {
+         window.clearTimeout(timerRef.current);
+         timerRef.current = null;
+       }
+-    };
+-  }, [zoomFactor]);
++    },
++    [],
++  );
+ 
+   const percent = `${Math.round(zoomFactor * 100)}%`;
+ 

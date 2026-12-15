@@ -1,0 +1,125 @@
+From f62cce658d4b2ff6dae7353fa8ad7f3836c7c651 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:16:13 -0500
+Subject: [PATCH 175/209] Keep connection error actions inside narrow preview
+ panes
+
+Wrap long host names and move-to-browser labels without shrinking actions out of the embedded pane; confirm keyboard and glass behavior in real Chromium.
+---
+ .../PreviewUnreachable.browser.test.tsx       | 31 +++++++++++++++++++
+ .../components/preview/PreviewUnreachable.tsx | 23 ++++++++------
+ 2 files changed, 45 insertions(+), 9 deletions(-)
+
+diff --git a/apps/web/src/components/preview/PreviewUnreachable.browser.test.tsx b/apps/web/src/components/preview/PreviewUnreachable.browser.test.tsx
+index bc2642530a..c1a139ff44 100644
+--- a/apps/web/src/components/preview/PreviewUnreachable.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewUnreachable.browser.test.tsx
+@@ -55,3 +55,34 @@ it("exposes expanded connection details and adapts their surface without changin
+     html.classList.toggle("dark", dark);
+   }
+ }, 25000);
++
++it("keeps every connection action inside a narrow embedded pane with a long environment name", async () => {
++  await page.viewport(820, 560);
++  const reload = vi.fn(), move = vi.fn();
++  const label = "Open in Design Lab Workstation's browser";
++  await using screen = await render(
++    <div data-narrow-preview="" className="h-[480px] w-[280px]">
++      <PreviewUnreachable
++        url="https://preview.example.invalid"
++        code={-102}
++        description="ERR_CONNECTION_REFUSED"
++        onReload={reload}
++        move={{ label, onMove: move }}
++      />
++    </div>,
++    { router: false },
++  );
++  const pane = screen.container.querySelector("[data-narrow-preview]")!;
++  const button = screen.getByRole("button", { name: label });
++  const retry = screen.getByRole("button", { name: "Reload" });
++  const box = pane.getBoundingClientRect();
++  for (const action of [button,retry]) {
++    const rect = action.element().getBoundingClientRect();
++    expect(rect.left).toBeGreaterThanOrEqual(box.left);
++    expect(rect.right).toBeLessThanOrEqual(box.right);
++  }
++  await button.click();
++  await retry.click();
++  expect(move).toHaveBeenCalledTimes(1);
++  expect(reload).toHaveBeenCalledTimes(1);
++});
+diff --git a/apps/web/src/components/preview/PreviewUnreachable.tsx b/apps/web/src/components/preview/PreviewUnreachable.tsx
+index e4cc797ed6..7456c61c89 100644
+--- a/apps/web/src/components/preview/PreviewUnreachable.tsx
++++ b/apps/web/src/components/preview/PreviewUnreachable.tsx
+@@ -27,12 +27,12 @@ export function PreviewFileNotShown({
+   const host = safeHost(url) ?? url;
+   return (
+     <div className="scrollbar-gutter-both relative flex h-full min-h-0 w-full overflow-y-auto bg-background">
+-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
++      <div className="mx-auto flex w-full min-w-0 max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
+         <ErrorIcon className="mb-6 size-12 text-muted-foreground/70" />
+         <h1 className="mb-3 text-2xl font-semibold leading-tight text-foreground">
+           <T>This file can&rsquo;t be shown here</T>
+         </h1>
+-        <p className="text-sm leading-relaxed text-muted-foreground">
++        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+           <T>
+             <span className="font-semibold text-foreground">
+               <Var>{fileName}</Var>
+@@ -40,8 +40,7 @@ export function PreviewFileNotShown({
+             from <Var>{host}</Var> was downloaded instead.
+           </T>
+         </p>
+-        <div className="mt-auto flex items-center gap-2 pt-8">
+-          <div className="flex-1" />
++        <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-8">
+           <Button type="button" variant="outline" size="sm" onClick={onOpen}>
+             <T>Open in browser</T>
+           </Button>
+@@ -67,12 +66,12 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
+ 
+   return (
+     <div className="scrollbar-gutter-both relative flex h-full min-h-0 w-full overflow-y-auto bg-background">
+-      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
++      <div className="mx-auto flex w-full min-w-0 max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
+         <ErrorIcon className="mb-6 size-12 text-muted-foreground/70" />
+         <h1 className="mb-3 text-2xl font-semibold leading-tight text-foreground">
+           <T>This site can&rsquo;t be reached</T>
+         </h1>
+-        <p className="text-sm leading-relaxed text-muted-foreground">
++        <p className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+           <T>
+             <span className="font-semibold text-foreground">
+               <Var>{host}</Var>
+@@ -112,20 +111,26 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
+           {errorLabel}
+         </div>
+ 
+-        <div className="mt-auto flex items-center gap-2 pt-8">
++        <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-8">
+           <Button
+             type="button"
+             variant="outline"
+             size="sm"
++            className="me-auto"
+             aria-controls={detailsId}
+             aria-expanded={showDetails}
+             onClick={() => setShowDetails((value) => !value)}
+           >
+             {showDetails ? gt`Hide details` : gt`Details`}
+           </Button>
+-          <div className="flex-1" />
+           {move ? (
+-            <Button type="button" variant="outline" size="sm" onClick={move.onMove}>
++            <Button
++              type="button"
++              variant="outline"
++              size="sm"
++              className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-center [overflow-wrap:anywhere]"
++              onClick={move.onMove}
++            >
+               {move.label}
+             </Button>
+           ) : null}

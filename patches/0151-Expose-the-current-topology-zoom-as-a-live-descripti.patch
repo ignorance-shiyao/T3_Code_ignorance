@@ -1,0 +1,69 @@
+From 61ce9475076bf551f60916d61c6332c7ad0b3d9c Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 17:34:52 -0500
+Subject: [PATCH 151/209] Expose the current topology zoom as a live
+ description
+
+Keep the reset control name and pointer/keyboard handling while making the percent available without looking at the canvas.
+---
+ .../FleetPage.host-filter.browser.test.tsx    | 19 +++++++++++++++++++
+ apps/web/src/workspace/fleet/FleetPage.tsx    |  5 +++++
+ 2 files changed, 24 insertions(+)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
+index 28fa9f5d3a..eb99a1820f 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
+@@ -146,3 +146,22 @@ it("uses a Glass surface and visible keyboard outline on the native host filter"
+     });
+   }
+ });
++
++it("provides the current topology scale to the reset button while retaining zoom focus", async () => {
++  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
++  localStorage.removeItem(FLEET_STORAGE_KEY);
++  try {
++    await using screen = await render(<FleetPage />);
++    const plus = screen.getByRole("button", { name: "Zoom in", exact: true });
++    const reset = screen.getByRole("button", { name: "Reset zoom", exact: true });
++    await expect.element(reset).toHaveAccessibleDescription("100%");
++    await userEvent.click(plus);
++    await expect.element(reset).toHaveAccessibleDescription("112%");
++    await expect.element(plus).toHaveFocus();
++    await userEvent.keyboard("-");
++    await expect.element(reset).toHaveAccessibleDescription("100%");
++  } finally {
++    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
++    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
++  }
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index d7dc0f7177..10b2e74d3c 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -145,6 +145,7 @@ export function FleetPage({
+   const gt = useGT();
+   const locale = useLocale();
+   const projectScopeId = useId();
++  const zoomStatusId = useId();
+   const navigate = useNavigate();
+   const registry = useContext(RegistryContext);
+   const webglGlassActive = useWebGL2GlassActive();
+@@ -721,6 +722,9 @@ export function FleetPage({
+           </div>
+ 
+           {/* Zoom & Layout Controls */}
++          <span id={zoomStatusId} role="status" aria-atomic="true" className="sr-only">
++            {Math.round(viewport.scale * 100)}%
++          </span>
+           <div className="inline-flex items-center rounded-lg border border-border/70 bg-background/80 p-0.5">
+             <button
+               type="button"
+@@ -733,6 +737,7 @@ export function FleetPage({
+             <button
+               type="button"
+               aria-label={gt`Reset zoom`}
++              aria-describedby={zoomStatusId}
+               onClick={() => setViewport({ x: 24, y: 24, scale: 1 })}
+               className="px-1.5 text-2xs font-medium text-muted-foreground tabular-nums hover:text-foreground"
+             >

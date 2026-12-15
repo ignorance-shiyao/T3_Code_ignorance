@@ -1,0 +1,89 @@
+From dbb4dda66739ec3a50d7fe0c9070e538e72bedac Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 15 Dec 2026 00:11:35 -0500
+Subject: [PATCH 199/209] Stop a settling glass lens on window focus loss
+
+A pointer may have released while the lens still hides the selected highlight. Clear the animation state on blur without selecting another option or rebuilding the canvas.
+---
+ .../T3GlassLens.blur.browser.test.tsx         | 46 +++++++++++++++++++
+ .../liquid-glass-ui/vendor/glass-lens.tsx     |  5 +-
+ 2 files changed, 49 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx b/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx
+index c765b9f79c..a32e0bc6ac 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx
++++ b/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx
+@@ -76,3 +76,49 @@ it.each(["blur", "hidden"] as const)(
+   },
+   15000,
+ );
++
++it(
++  "stops a settling selected lens even when focus is lost after the pointer was released",
++  async () => {
++    const prior = readUiStylePreferences();
++    try {
++      updateUiStylePreferences({
++        uiStyle: "liquid-glass",
++        reducedMotion: false,
++        reducedTransparency: false,
++      });
++      await using screen = await render(<Fixture />);
++      const target = screen.getByRole("radio", { name: "All", exact: true });
++      const group = target.element().closest("[data-glass-host]")!;
++      const canvas = group.querySelector("canvas");
++      expect(canvas).not.toBeNull();
++      await new Promise((resolve) => setTimeout(resolve, 160));
++      const bounds = target.element().getBoundingClientRect();
++      const pointer = (x: number) => ({
++        pointerId: 15,
++        pointerType: "mouse",
++        button: 0,
++        bubbles: true,
++        clientX: x,
++        clientY: bounds.y + bounds.height / 2,
++      });
++      const x = bounds.x + bounds.width / 2;
++      target.element().dispatchEvent(new PointerEvent("pointerdown", pointer(x)));
++      window.dispatchEvent(new PointerEvent("pointermove", pointer(x + 6)));
++      await expect.poll(() => group.hasAttribute("data-glass-moving"), { timeout: 5000 }).toBe(true);
++      window.dispatchEvent(new PointerEvent("pointerup", pointer(x + 6)));
++      // A native pointerup has happened, but the optical lens has not yet settled.
++      expect(group.hasAttribute("data-glass-moving")).toBe(true);
++      window.dispatchEvent(new FocusEvent("blur"));
++      expect(group.hasAttribute("data-glass-moving")).toBe(false);
++      expect(group.querySelector("canvas")).toBe(canvas);
++      await expect.element(target).toHaveAttribute("aria-checked", "true");
++      await expect
++        .element(screen.getByRole("radio", { name: "Active", exact: true }))
++        .toHaveAttribute("aria-checked", "false");
++    } finally {
++      updateUiStylePreferences(prior);
++    }
++  },
++  15000,
++);
+diff --git a/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx b/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx
+index 990fc2d48d..33f9cb6cc3 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx
++++ b/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx
+@@ -602,8 +602,9 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
+     }
+     // T3: an interrupted drag must not commit the hovered option, or leave the
+     // selected highlight hidden by a lens whose pointerup went to another window.
++    // A released pointer can also leave a settling highlight behind.
+     const onWindowBlur = () => {
+-      if (finger === -1 && !pressed && !apart) return
++      if (finger === -1 && !pressed && !apart && !active && !leaving && !fade) return
+       finger = -1
+       pressed = moved = false
+       dragX = dragY = null
+@@ -613,7 +614,7 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
+       clearTimeout(holdTimer)
+       clearTimeout(graceTimer)
+       holdTimer = graceTimer = 0
+-      if (active || apart || fade) stop()
++      if (active || apart || leaving || fade) stop()
+       engine.wake()
+     }
+     const onVisibilityChange = () => {

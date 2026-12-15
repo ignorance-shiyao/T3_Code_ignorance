@@ -1,0 +1,123 @@
+From ec1024fde95137e5b80755f5dd15f6bcbfcf2f9e Mon Sep 17 00:00:00 2001
+From: Dot <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:18:03 -0500
+Subject: [PATCH 162/209] Share toolbar optics with the off-canvas shelf
+
+Match the visible bottom disclosure to the workspace toolbar in Liquid Glass while retaining static and solid fallbacks and keyboard controls.
+---
+ .../FleetPage.host-filter.browser.test.tsx    | 38 +++++++++++++++++++
+ apps/web/src/workspace/fleet/FleetPage.tsx    |  7 +++-
+ apps/web/src/workspace/liquidGlass.css        | 16 ++++++++
+ 3 files changed, 59 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
+index 065ed6078d..c6d430a7c7 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.host-filter.browser.test.tsx
+@@ -232,3 +232,41 @@ it("opens a thread card from the keyboard and restores its focus when closing de
+     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+   }
+ });
++
++it("uses the toolbar's optical glass in the off-canvas shelf and skips it in solid modes", async () => {
++  const preferences = readUiStylePreferences();
++  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
++  localStorage.removeItem(FLEET_STORAGE_KEY);
++  try {
++    await page.viewport(620, 620);
++    await act(() =>
++      updateUiStylePreferences({
++        uiStyle: "liquid-glass",
++        reducedTransparency: false,
++        reducedMotion: false,
++      }),
++    );
++    await using screen = await render(<FleetPage />);
++    const toggle = screen.getByRole("button", { name: /Off-canvas threads/ });
++    const footer = () => toggle.element().closest("footer")!;
++    expect(footer()).toHaveAttribute("data-fleet-thread-shelf", "");
++    await expect.poll(() => footer().hasAttribute("data-glass-ready")).toBe(true);
++    await toggle.click();
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
++    await act(() => updateUiStylePreferences({ reducedTransparency: true }));
++    await expect.poll(() => footer().hasAttribute("data-glass-host")).toBe(false);
++    expect(getComputedStyle(footer()).backdropFilter).toBe("none");
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
++    await act(() => updateUiStylePreferences({ reducedTransparency: false, reducedMotion: true }));
++    await expect.poll(() => footer().hasAttribute("data-glass-host")).toBe(false);
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
++    await act(() => updateUiStylePreferences({ uiStyle: "flat", reducedMotion: false }));
++    expect(footer()).not.toHaveAttribute("data-glass-host");
++    await userEvent.keyboard("{Escape}");
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
++  } finally {
++    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
++    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
++    await act(() => updateUiStylePreferences(preferences));
++  }
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index 788f98ce3a..9498a495c2 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -1550,6 +1550,8 @@ export function FleetPage({
+ 
+       {/* Bottom Collapsible Unpinned Shelf */}
+       <footer
++        data-fleet-thread-shelf=""
++        data-glass-host={webglGlassActive ? "" : undefined}
+         className="relative z-20 shrink-0 border-t border-border/70 bg-card/90"
+         onKeyDown={(event) => {
+           if (
+@@ -1564,13 +1566,14 @@ export function FleetPage({
+           shelfToggleRef.current?.focus({ preventScroll: true });
+         }}
+       >
++        <T3GlassToolbarLayer />
+         <button
+           ref={shelfToggleRef}
+           type="button"
+           aria-expanded={shelfOpen}
+           aria-controls={shelfId}
+           onClick={() => setShelfOpen((open) => !open)}
+-          className="flex w-full items-center justify-between px-5 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
++          className="relative z-10 flex w-full items-center justify-between px-5 py-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+         >
+           <span className="flex items-center gap-2 font-medium">
+             <LayersIcon className="size-3.5" />
+@@ -1590,7 +1593,7 @@ export function FleetPage({
+           id={shelfId}
+           hidden={!shelfOpen}
+           className={cn(
+-            "gap-2 overflow-x-auto border-t border-border/60 px-5 py-2.5",
++            "relative z-10 gap-2 overflow-x-auto border-t border-border/60 px-5 py-2.5",
+             shelfOpen ? "flex" : "hidden",
+           )}
+         >
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 0092107858..af4544f2a3 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -360,6 +360,22 @@ html[data-ui-style="liquid-glass"] [data-diffs-header] {
+   box-shadow: var(--lg-specular-top);
+ }
+ 
++/* The bottom disclosure shares the navigation material without a stacked border. */
++html[data-ui-style="liquid-glass"] [data-fleet-thread-shelf] {
++  background-color: var(--lg-surface-subtle) !important;
++  border-top-color: var(--lg-line);
++  backdrop-filter: var(--lg-blur-standard);
++  -webkit-backdrop-filter: var(--lg-blur-standard);
++  box-shadow: var(--lg-specular-top);
++}
++
++html[data-ui-style="liquid-glass"] [data-fleet-thread-shelf][data-glass-ready] {
++  background: transparent !important;
++  backdrop-filter: none !important;
++  -webkit-backdrop-filter: none !important;
++  box-shadow: none !important;
++}
++
+ html[data-ui-style="liquid-glass"] [data-preview-url-input] {
+   border-radius: 9999px;
+   background-color: var(--lg-surface-floating) !important;

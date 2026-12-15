@@ -1,0 +1,107 @@
+From f060fe444918d98034f4495c24d1df3b11ff52da Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:46:24 -0500
+Subject: [PATCH 132/209] Match the keybinding filter to shared glass controls
+
+Apply the shallow optical surface without obscuring focus, reduced transparency, or existing keyboard and IME behavior.
+---
+ .../KeybindingsSettings.browser.test.tsx      | 46 +++++++++++++++++++
+ .../settings/KeybindingsSettings.tsx          |  5 +-
+ apps/web/src/workspace/liquidGlass.css        |  7 ++-
+ 3 files changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx b/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx
+index 4aea159822..e73879991b 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx
+@@ -135,3 +135,49 @@ it("clears a shortcut search by button or keyboard and returns focus to the sear
+   await expect.element(search).toHaveValue("");
+   await expect.element(search).toHaveFocus();
+ });
++
++it("matches the shortcut search to the glass control radius without changing Flat or keyboard reset", async () => {
++  const html = document.documentElement;
++  const style = html.getAttribute("data-ui-style");
++  const transparency = html.getAttribute("data-reduced-transparency");
++  try {
++    html.dataset.uiStyle = "flat";
++    await using screen = await render(
++      <RegistryProvider>
++        <KeybindingsSettingsPanel />
++      </RegistryProvider>,
++    );
++    const search = screen.getByRole("searchbox", { name: "Search keybindings" });
++    const box = search.element().closest('[data-slot="input-group"]');
++    expect(box).not.toBeNull();
++    const original = getComputedStyle(box!).borderRadius;
++    html.dataset.uiStyle = "liquid-glass";
++    expect(getComputedStyle(box!).borderRadius).toBe("10px");
++    const canvas = document.createElement("canvas");
++    canvas.width = canvas.height = 1;
++    const ctx = canvas.getContext("2d")!;
++    const alpha = () => {
++      ctx.clearRect(0, 0, 1, 1);
++      ctx.fillStyle = getComputedStyle(box!).backgroundColor;
++      ctx.fillRect(0, 0, 1, 1);
++      return ctx.getImageData(0, 0, 1, 1).data[3];
++    };
++    expect(alpha()).toBeLessThan(240);
++    html.dataset.reducedTransparency = "true";
++    expect(alpha()).toBe(255);
++    await search.fill("missing-keybinding-fixture");
++    await search.click();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(screen.getByRole("button", { name: "Clear search" })).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(search).toHaveValue("");
++    await expect.element(search).toHaveFocus();
++    html.dataset.uiStyle = "flat";
++    expect(getComputedStyle(box!).borderRadius).toBe(original);
++  } finally {
++    if (style === null) html.removeAttribute("data-ui-style");
++    else html.setAttribute("data-ui-style", style);
++    if (transparency === null) html.removeAttribute("data-reduced-transparency");
++    else html.setAttribute("data-reduced-transparency", transparency);
++  }
++}, 25000);
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.tsx b/apps/web/src/components/settings/KeybindingsSettings.tsx
+index 876a722a40..58b369a64f 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.tsx
++++ b/apps/web/src/components/settings/KeybindingsSettings.tsx
+@@ -128,7 +128,10 @@ function KeybindingsSearchInput({
+ }) {
+   const gt = useGT();
+   return (
+-    <InputGroup className="min-w-0 basis-full **:[input]:h-9 sm:basis-0 sm:flex-1 sm:**:[input]:h-8">
++    <InputGroup
++      data-keybindings-search
++      className="min-w-0 basis-full **:[input]:h-9 sm:basis-0 sm:flex-1 sm:**:[input]:h-8"
++    >
+       <InputGroupAddon>
+         <SearchIcon aria-hidden className="size-3.5" />
+       </InputGroupAddon>
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index eaf867b70e..9be96b8619 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -486,7 +486,7 @@ html[data-ui-style="liquid-glass"]
+   outline-offset: -2px;
+ }
+ 
+-html[data-ui-style="liquid-glass"] [data-agent-mcp-filter] {
++html[data-ui-style="liquid-glass"] :is([data-agent-mcp-filter], [data-keybindings-search]) {
+   background-color: var(--lg-surface-standard);
+   border-radius: var(--lg-radius-control);
+ }
+@@ -495,6 +495,11 @@ html[data-ui-style="liquid-glass"] [data-agent-mcp-filter]:not(:focus-visible, :
+   border-color: var(--lg-border-outer);
+   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
+ }
++html[data-ui-style="liquid-glass"]
++  [data-keybindings-search]:not(:focus-within, :has(:disabled, [aria-invalid="true"])) {
++  border-color: var(--lg-border-outer);
++  box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
++}
+ 
+ @keyframes lg-surface-enter {
+   from {

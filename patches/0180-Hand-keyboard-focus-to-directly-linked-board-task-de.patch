@@ -1,0 +1,71 @@
+From f9c9077e82e38ea6c318139a9a0542d1640ca7b2 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:56:22 -0500
+Subject: [PATCH 180/209] Hand keyboard focus to directly linked board task
+ details
+
+Focus the inspector once for a valid linked task, leave ordinary selection unchanged, and narrow the real-route browser fixture without suppressing exact optional checks.
+---
+ .../agentBoard/AgentBoardPage.browser.test.tsx      | 13 ++++++++-----
+ .../src/components/agentBoard/AgentBoardPage.tsx    | 10 +++++++++-
+ 2 files changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index aae2cafe21..f4f04dbfaa 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -339,9 +339,9 @@ it("navigates from the project task card to the validated board route and exact
+     const root=createRootRoute({component:Outlet});
+     const shell=createRoute({getParentRoute:()=>root,id:"_chat",component:Outlet});
+     const spaces=createRoute({getParentRoute:()=>shell,path:"/spaces",component:SpacesPage});
+-    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",
+-      validateSearch:agentBoardFileRoute.options.validateSearch,
+-      component:agentBoardFileRoute.options.component});
++    const {validateSearch, component}=agentBoardFileRoute.options;
++    if (!validateSearch || !component) throw new Error("The task board route must expose a search validator and page");
++    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",validateSearch,component});
+     const router=createRouter({routeTree:root.addChildren([shell.addChildren([spaces,board])]),
+       history:createMemoryHistory({initialEntries:["/spaces"]}),disableGlobalCatchBoundary:true});
+     await page.viewport(840,760);
+@@ -350,8 +350,11 @@ it("navigates from the project task card to the validated board route and exact
+     (card.element() as HTMLElement).focus();
+     await userEvent.keyboard("{Enter}");
+     await expect.poll(()=>router.state.location.pathname).toBe("/agent-board");
+-    await expect.element(screen.getByRole("complementary",{name:"Task details"})
+-      .getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
++    const inspector=screen.getByRole("complementary",{name:"Task details"});
++    await expect.element(inspector.getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
++    await expect.element(inspector).toHaveFocus();
++    await userEvent.keyboard("{Tab}");
++    expect(inspector.element().contains(document.activeElement)).toBe(true);
+     expect(startTurn).not.toHaveBeenCalled();
+     expect(localStorage.getItem(storageKey)).toBe(data);
+   } finally { if(prior===null)localStorage.removeItem(storageKey); else localStorage.setItem(storageKey,prior); }
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 82a646f925..32ee9bd93e 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -365,6 +365,7 @@ export function AgentBoardPage({ initialTaskId }: { readonly initialTaskId?: str
+   const [viewMode, setViewMode] = useState<"board" | "list">("board");
+   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
+   const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
++  const entryInspectorFocus = useRef(entryTask?.id ?? null);
+   const [creating, setCreating] = useState(false);
+   const [error, setError] = useState("");
+   const createOpener = useRef<HTMLElement | null>(null);
+@@ -1444,7 +1445,14 @@ export function AgentBoardPage({ initialTaskId }: { readonly initialTaskId?: str
+           {active && (
+             <aside
+               data-board-inspector=""
+-              className="w-full shrink-0 overflow-auto border-t border-border/75 bg-background p-4 sm:p-5 lg:w-[480px] lg:border-t-0 lg:border-l xl:w-[520px]"
++              tabIndex={-1}
++              ref={(panel) => {
++                if (panel && entryInspectorFocus.current === active.id) {
++                  entryInspectorFocus.current = null;
++                  panel.focus();
++                }
++              }}
++              className="w-full shrink-0 overflow-auto border-t border-border/75 bg-background p-4 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring/60 sm:p-5 lg:w-[480px] lg:border-t-0 lg:border-l xl:w-[520px]"
+               aria-label={gt`Task details`}
+             >
+               <TaskDetails

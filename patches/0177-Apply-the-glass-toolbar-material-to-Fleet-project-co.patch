@@ -1,0 +1,63 @@
+From 2753b959467b2b4c66ace93d49b718dd3f990074 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:30:31 -0500
+Subject: [PATCH 177/209] Apply the glass toolbar material to Fleet project
+ controls
+
+Reuse the existing subheader surface, respecting the solid fallback and preserving the native project selection and disclosure behavior.
+---
+ .../fleet/FleetPage.browser.test.tsx          | 27 +++++++++++++++++++
+ apps/web/src/workspace/fleet/FleetPage.tsx    |  5 +++-
+ 2 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+index 600a549eef..3f5f18b19e 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.browser.test.tsx
+@@ -345,3 +345,30 @@ it("moves keyboard focus to the reverse action when bulk disclosure disables its
+   await expect.element(open).toBeDisabled();
+   await expect.element(fold).toHaveFocus();
+ });
++
++it("shares the dark glass material across host and project controls without replacing either", async () => {
++  using _restore = prepareFleet("liquid-glass");
++  const html = document.documentElement;
++  const dark = html.classList.contains("dark");
++  try {
++    html.classList.add("dark");
++    await page.viewport(390, 844);
++    await using screen = await render(<div className="flex h-dvh flex-col"><FleetPage /></div>);
++    const fold = screen.getByRole("button", {name:"Collapse all"});
++    const toolbar = fold.element().closest("[data-surface-subheader]") ?? fold.element().parentElement!.parentElement!;
++    const header = screen.container.querySelector("header")!;
++    expect(getComputedStyle(toolbar).backdropFilter).toContain("blur");
++    expect(getComputedStyle(header).backdropFilter).toContain("blur");
++    const token = getComputedStyle(toolbar).getPropertyValue("--lg-surface-subtle").trim();
++    expect(getComputedStyle(toolbar).backgroundColor).toBe(token);
++    updateUiStylePreferences({reducedTransparency:true});
++    await expect.poll(()=>getComputedStyle(toolbar).backdropFilter).toBe("none");
++    (fold.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByRole("button", {name:"Expand all"})).toHaveFocus();
++    updateUiStylePreferences({uiStyle:"flat"});
++    await expect.poll(()=>getComputedStyle(toolbar).backdropFilter).toBe("none");
++  } finally {
++    html.classList.toggle("dark",dark);
++  }
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index 9498a495c2..0f91751935 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -839,7 +839,10 @@ export function FleetPage({
+       {graph.frames.length > 0 ||
+       graph.projects.length > 1 ||
+       (isSearching && graph.projects.length > 0) ? (
+-        <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 bg-background/80 px-3 py-1.5 sm:px-5">
++        <div
++          data-surface-subheader=""
++          className="relative z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/50 bg-background/80 px-3 py-1.5 sm:px-5"
++        >
+           {graph.frames.length > 0 ? (
+             <div className="flex shrink-0 items-center gap-1">
+               <Button

@@ -1,0 +1,134 @@
+From 7627b10628440e6f0f4a772754a6ec414bafcf34 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:27:41 -0500
+Subject: [PATCH 125/209] Match scheduled task editor fields to Liquid Glass
+ controls
+
+Use a continuous rim and shared light/dark/solid surface tokens while leaving Flat, focus and validation behavior intact.
+---
+ .../ScheduledTasksSettings.browser.test.tsx   | 55 +++++++++++++++++++
+ .../settings/ScheduledTasksSettings.tsx       |  2 +-
+ apps/web/src/workspace/liquidGlass.css        | 31 +++++++++++
+ 3 files changed, 87 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
+index 901acee8a3..e17abd7c34 100644
+--- a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
+@@ -250,6 +250,61 @@ async function fillTitleAndPrompt() {
+ }
+ 
+ describe("ScheduledTasksSettings", () => {
++  it("gives the task editor fields the same glass edge in light and dark, with a solid fallback", async () => {
++    setup();
++    const root = document.documentElement;
++    const saved = {
++      style: root.getAttribute("data-ui-style"),
++      reduced: root.getAttribute("data-reduced-transparency"),
++      dark: root.classList.contains("dark"),
++    };
++    try {
++      root.dataset.uiStyle = "flat";
++      await using screen = await render(<ScheduledTasksSettings />);
++      await userEvent.click(screen.getByRole("button", { name: "New task", exact: true }));
++      const field = page.getByRole("textbox", { name: "Name" });
++      await expect.element(field).toBeVisible();
++      await userEvent.fill(field, "Follow-up fixture");
++      const style = () =>
++        getComputedStyle(field.element().closest('[data-slot="input-control"]') ?? field.element());
++      expect(style().borderLeftWidth).toBe(style().borderRightWidth);
++      const baseRadius = style().borderRadius;
++      root.dataset.uiStyle = "liquid-glass";
++      await expect.poll(() => style().borderRadius).toBe("10px");
++      expect(style().borderLeftWidth).toBe(style().borderRightWidth);
++      const light = style().backgroundColor;
++      const alpha = (color: string) => {
++        const canvas = document.createElement("canvas");
++        canvas.width = canvas.height = 1;
++        const context = canvas.getContext("2d");
++        if (!context) throw Error("Missing canvas");
++        context.fillStyle = color;
++        context.fillRect(0, 0, 1, 1);
++        return context.getImageData(0, 0, 1, 1).data[3];
++      };
++      expect(alpha(light)).toBeGreaterThan(0);
++      expect(alpha(light)).toBeLessThan(255);
++      root.classList.add("dark");
++      expect(style().backgroundColor).not.toBe(light);
++      root.dataset.reducedTransparency = "true";
++      expect(alpha(style().backgroundColor)).toBe(255);
++      await expect.element(field).toHaveValue("Follow-up fixture");
++      root.dataset.uiStyle = "flat";
++      expect(style().borderRadius).toBe(baseRadius);
++      await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
++      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
++    } finally {
++      root.classList.toggle("dark", saved.dark);
++      for (const [key, value] of [
++        ["data-ui-style", saved.style],
++        ["data-reduced-transparency", saved.reduced],
++      ] as const) {
++        if (value === null) root.removeAttribute(key);
++        else root.setAttribute(key, value);
++      }
++    }
++  });
++
+   it("only deletes a scheduled task after confirmation, including after cancelling", async () => {
+     setup();
+     await using screen = await render(
+diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.tsx
+index e1cdb19d73..1ddf9f8430 100644
+--- a/apps/web/src/components/settings/ScheduledTasksSettings.tsx
++++ b/apps/web/src/components/settings/ScheduledTasksSettings.tsx
+@@ -1275,7 +1275,7 @@ function ScheduledTaskEditorDialog({
+       }}
+     >
+       {/* The form owns the draft so a keystroke re-renders it, not the dialog chrome. */}
+-      <DialogPopup className="max-w-xl">
++      <DialogPopup className="max-w-xl" data-scheduled-task-editor="">
+         <ScheduledTaskEditorForm
+           initialEnvironmentId={initialEnvironmentId}
+           task={task}
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 2ab335903f..e5e49804da 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -428,6 +428,37 @@ html[data-ui-style="liquid-glass"] [data-slot="sheet-popup"] {
+   box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating) !important;
+ }
+ 
++/* Scheduled-task editors use the same shallow field glass as other compact controls.
++   No nested blur layer; reduced transparency resolves the shared surface to an opaque token. */
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-editor]
++  :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"]) {
++  border-radius: var(--lg-radius-control);
++  background-color: var(--lg-surface-standard);
++}
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-editor]
++  :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"])
++  :where([data-slot="input"], [data-slot="textarea"]) {
++  background-color: transparent;
++}
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-editor]
++  :is(
++    [data-slot="input-control"],
++    [data-slot="textarea-control"],
++    [data-slot="select-trigger"]
++  ):not(
++    :focus-within,
++    :focus-visible,
++    :disabled,
++    [aria-invalid="true"],
++    :has(:disabled, [aria-invalid="true"])
++  ) {
++  border-color: var(--lg-border-outer);
++  box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
++}
++
+ @keyframes lg-surface-enter {
+   from {
+     opacity: 0;

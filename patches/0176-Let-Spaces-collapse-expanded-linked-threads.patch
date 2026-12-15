@@ -1,0 +1,115 @@
+From 3e2536c9e8d35b228ea5dd5bdbfd26e78bcc7066 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:24:46 -0500
+Subject: [PATCH 176/209] Let Spaces collapse expanded linked threads
+
+Keep each project space independent and return keyboard focus to Show more when resetting to its first batch.
+---
+ .../SpacesPage.linked.browser.test.tsx        |  7 +++
+ apps/web/src/workspace/SpacesPage.tsx         | 54 +++++++++++++++----
+ 2 files changed, 50 insertions(+), 11 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+index e9326574c9..148301f8f2 100644
+--- a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+@@ -45,6 +45,13 @@ it("reveals linked conversations beyond the first batch with the keyboard", asyn
+   await userEvent.keyboard("{Enter}");
+   await expect.element(last).toBeVisible();
+   await expect.element(screen.getByRole("button", { name: /Linked fixture 13/ })).toHaveFocus();
++  const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
++  (fewer.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(last).not.toBeInTheDocument();
++  await expect.element(more).toHaveFocus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(last).toBeVisible();
+   await last.click();
+   expect(navigate).toHaveBeenCalledExactlyOnceWith({
+     to: "/$environmentId/$threadId",
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 5f7fca0b2f..101b393ad8 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -62,6 +62,8 @@ export function SpacesPage() {
+   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
+   const [linkedLimits, setLinkedLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
+   const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
++  const pendingLinkedMoreFocus = useRef<string | null>(null);
++  const linkedList = useRef<HTMLDivElement>(null);
+   const [draftsBySpace, setDraftsBySpace] = useState<ReadonlyMap<string, SpaceEditorDraft>>(
+     () => new Map(),
+   );
+@@ -124,6 +126,18 @@ export function SpacesPage() {
+     );
+   };
+ 
++  const restoreLinkedBatch = () => {
++    if (!activeSpaceKey) return;
++    pendingLinkedFocus.current = null;
++    pendingLinkedMoreFocus.current = activeSpaceKey;
++    if (linkedList.current) linkedList.current.scrollTop = 0;
++    setLinkedLimits((previous) => {
++      const next = new Map(previous);
++      next.delete(activeSpaceKey);
++      return next;
++    });
++  };
++
+   const spaceTasks = activeProject
+     ? boardTasks.filter(
+         (task) =>
+@@ -390,7 +404,7 @@ export function SpacesPage() {
+                     </p>
+                   ) : (
+                     <>
+-                      <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
++                      <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
+                         {spaceThreads.slice(0, linkedLimit).map((thread) => (
+                           <button
+                             key={thread.id}
+@@ -420,16 +434,34 @@ export function SpacesPage() {
+                           </button>
+                         ))}
+                       </div>
+-                      {spaceThreads.length > linkedLimit ? (
+-                        <Button
+-                          type="button"
+-                          size="xs"
+-                          variant="outline"
+-                          className="mt-2"
+-                          onClick={revealLinkedThreads}
+-                        >
+-                          {gt`Show more`}
+-                        </Button>
++                      {spaceThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (
++                        <div className="mt-2 flex flex-wrap items-center gap-2">
++                          {spaceThreads.length > linkedLimit ? (
++                            <Button
++                              type="button"
++                              size="xs"
++                              variant="outline"
++                              ref={(button) => {
++                                if (
++                                  button &&
++                                  activeSpaceKey !== null &&
++                                  pendingLinkedMoreFocus.current === activeSpaceKey
++                                ) {
++                                  pendingLinkedMoreFocus.current = null;
++                                  button.focus();
++                                }
++                              }}
++                              onClick={revealLinkedThreads}
++                            >
++                              {gt`Show more`}
++                            </Button>
++                          ) : null}
++                          {linkedLimit > linkedThreadBatchSize ? (
++                            <Button type="button" size="xs" variant="outline" onClick={restoreLinkedBatch}>
++                              {gt`Show fewer`}
++                            </Button>
++                          ) : null}
++                        </div>
+                       ) : null}
+                     </>
+                   )}

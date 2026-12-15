@@ -1,0 +1,123 @@
+From fd1e47942bbcbfacfd753724a6894b2357e3ab78 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 15 Dec 2026 00:24:38 -0500
+Subject: [PATCH 201/209] Clear unavailable MCP agent source filters after
+ refresh
+
+Avoid silently reapplying a stale filter if an agent reappears. A temporary pending or failed lookup does not reset the filter.
+---
+ ...ToolsSettingsPanel.filter.browser.test.tsx | 58 +++++++++++++++++--
+ .../settings/ToolsSettingsPanel.tsx           | 13 +++++
+ 2 files changed, 65 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/components/settings/ToolsSettingsPanel.filter.browser.test.tsx b/apps/web/src/components/settings/ToolsSettingsPanel.filter.browser.test.tsx
+index 181eba7ae6..1c5737d775 100644
+--- a/apps/web/src/components/settings/ToolsSettingsPanel.filter.browser.test.tsx
++++ b/apps/web/src/components/settings/ToolsSettingsPanel.filter.browser.test.tsx
+@@ -3,6 +3,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
+ import { DEFAULT_UNIFIED_SETTINGS, EnvironmentId } from "@t3tools/contracts";
+ import { expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
++import { useSyncExternalStore } from "react";
+ import "~/index.css";
+ import { render } from "../../../test/render";
+ import { ToolsSettingsPanel } from "./ToolsSettingsPanel";
+@@ -23,6 +24,17 @@ const servers = [
+     dropped: [],
+   },
+ ];
++let reportedServers = servers;
++const updates=new Set<()=>void>();
++const subscribe=(callback:()=>void)=>{
++  updates.add(callback);
++  return ()=>{ updates.delete(callback); };
++};
++const snapshot=()=>reportedServers;
++const report=(next:typeof servers)=>{
++  reportedServers=next;
++  for(const notify of updates) notify();
++};
+ const environment = { environmentId: EnvironmentId.make("fixture-laptop") };
+ vi.mock(import("./SettingsScopeContext"), async (original) => ({
+   ...(await original()),
+@@ -60,12 +72,15 @@ vi.mock(import("../../state/server"), async (original) => {
+ });
+ vi.mock(import("../../state/query"), async (original) => ({
+   ...(await original()),
+-  useEnvironmentQuery: ((request: unknown) => ({
+-    data: request === "fixture-agent-query" ? { servers } : null,
+-    error: null,
+-    isPending: false,
+-    refresh: vi.fn(),
+-  })) as never,
++  useEnvironmentQuery: ((request: unknown) => {
++    const live=useSyncExternalStore(subscribe,snapshot);
++    return {
++      data: request === "fixture-agent-query" ? { servers: live } : null,
++      error: null,
++      isPending: false,
++      refresh: vi.fn(),
++    };
++  }) as never,
+ }));
+ 
+ it("keeps imported-agent filtering functional at narrow widths and uses the glass control scale", async () => {
+@@ -113,3 +128,34 @@ it("keeps imported-agent filtering functional at narrow widths and uses the glas
+     else root.setAttribute("data-ui-style", previous);
+   }
+ }, 25000);
++
++it("keeps All agents selected after an unavailable source returns", async () => {
++  const registry = AtomRegistry.make();
++  const panel = () => (
++    <RegistryContext.Provider value={registry}>
++      <ToolsSettingsPanel />
++    </RegistryContext.Provider>
++  );
++  try {
++    await using screen = await render(panel());
++    const filter = screen.getByRole("combobox", { name: "Show servers from" });
++    filter.element().focus();
++    await userEvent.keyboard("{Enter}");
++    const codex = page.getByRole("option", { name: "Codex", exact: true });
++    await expect.element(codex).toBeVisible();
++    codex.element().focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByText("fixture-claude", { exact: true })).not.toBeInTheDocument();
++
++    report(servers.slice(1));
++    await expect.element(screen.getByText("fixture-claude", { exact: true })).toBeVisible();
++    await expect.element(filter).not.toBeInTheDocument();
++
++    report(servers);
++    await expect.element(filter).toHaveTextContent("All agents");
++    await expect.element(screen.getByText("fixture-codex", { exact: true })).toBeVisible();
++    await expect.element(screen.getByText("fixture-claude", { exact: true })).toBeVisible();
++  } finally {
++    report(servers);
++  }
++}, 25000);
+diff --git a/apps/web/src/components/settings/ToolsSettingsPanel.tsx b/apps/web/src/components/settings/ToolsSettingsPanel.tsx
+index 90f3fda825..a38eed759b 100644
+--- a/apps/web/src/components/settings/ToolsSettingsPanel.tsx
++++ b/apps/web/src/components/settings/ToolsSettingsPanel.tsx
+@@ -796,6 +796,19 @@ function AgentMcpServerRows({
+     useMessages(),
+   );
+   const [agentFilter, setAgentFilter] = useState<string>("all");
++  const missingAgent =
++    agentFilter !== "all" &&
++    query.data !== null &&
++    !query.isPending &&
++    query.error === null &&
++    !query.data.servers.some((server) =>
++      server.sources.some((source) => source.driver === agentFilter),
++    );
++  useEffect(() => {
++    // A successful result can remove the selected source. Do not silently
++    // reactivate that filter if the agent is discovered again later.
++    if (missingAgent) setAgentFilter("all");
++  }, [missingAgent]);
+   const section = (children: ReactNode, filter?: ReactNode) => (
+     <SettingsSection
+       id="agent-mcp-servers"

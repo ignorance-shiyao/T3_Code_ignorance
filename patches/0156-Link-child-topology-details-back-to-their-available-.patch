@@ -1,0 +1,97 @@
+From 734998514993fbc560208037738f959fdc0c2170 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:33:32 -0500
+Subject: [PATCH 156/209] Link child topology details back to their available
+ parent
+
+Expose a keyboard-reachable parent thread only when the relationship exists in the current graph, without clearing project or host filters.
+---
+ ...FleetPage.child-inspector.browser.test.tsx | 29 +++++++++++++++++++
+ apps/web/src/workspace/fleet/FleetPage.tsx    | 27 +++++++++++++----
+ 2 files changed, 51 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx
+index 9dca65891b..e5fb10217e 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx
+@@ -87,3 +87,32 @@ it("moves focus into child thread details and restores the child card when closi
+     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+   }
+ });
++
++it("offers the actual parent task while inspecting a visible child", async () => {
++  const previousPrefs = localStorage.getItem(FLEET_STORAGE_KEY);
++  localStorage.removeItem(FLEET_STORAGE_KEY);
++  try {
++    await page.viewport(900, 720);
++    const container = document.createElement("div");
++    container.style.cssText = "height:720px;display:flex;flex-direction:column;width:100%";
++    await using screen = await render(<FleetPage />, { container });
++    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
++    const child = screen.getByRole("group", { name: "Child fixture task" });
++    (child.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    const close = screen.getByRole("button", { name: "Close inspector" });
++    await expect.element(close).toHaveFocus();
++    const parent = screen.getByRole("button", { name: "Alpha fixture task", exact: true });
++    await expect.element(parent).toBeVisible();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(parent).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByRole("heading", { name: "Alpha fixture task" })).toBeVisible();
++    await expect.element(close).toHaveFocus();
++    await userEvent.keyboard("{Escape}");
++    await expect.element(screen.getByRole("group", { name: "Alpha fixture task" })).toHaveFocus();
++  } finally {
++    if (previousPrefs === null) localStorage.removeItem(FLEET_STORAGE_KEY);
++    else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
++  }
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index c9b6a97ab2..cc8bc70426 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -321,6 +321,10 @@ export function FleetPage({
+   ];
+   const selectedCard = graph.cards.find((c) => c.key === selectedCardKey) ?? null;
+ 
++  const parentCardOfSelected =
++    selectedCard?.parentKey && selectedCard.parentKey !== selectedCard.key
++      ? graph.cards.find((card) => card.key === selectedCard.parentKey)
++      : undefined;
+   const childCardsOfSelected = selectedCard
+     ? graph.cards.filter((c) => c.parentKey === selectedCard.key)
+     : [];
+@@ -1396,14 +1400,27 @@ export function FleetPage({
+                 </div>
+               </dl>
+ 
+-              {selectedCard.delegatedFromTitle ? (
++              {parentCardOfSelected || selectedCard.delegatedFromTitle ? (
+                 <div className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs">
+                   <div className="text-2xs font-medium text-muted-foreground">
+-                    {gt`Delegated from`}
+-                  </div>
+-                  <div className="mt-1 font-medium text-foreground">
+-                    {selectedCard.delegatedFromTitle}
++                    {parentCardOfSelected ? gt`Parent thread` : gt`Delegated from`}
+                   </div>
++                  {parentCardOfSelected ? (
++                    <button
++                      type="button"
++                      className="mt-1 block max-w-full truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
++                      onClick={(event) => {
++                        setSelectedCardKey(parentCardOfSelected.key);
++                        if (event.detail === 0) focusThreadInspector();
++                      }}
++                    >
++                      {parentCardOfSelected.title || gt`Untitled thread`}
++                    </button>
++                  ) : (
++                    <div className="mt-1 font-medium text-foreground">
++                      {selectedCard.delegatedFromTitle}
++                    </div>
++                  )}
+                 </div>
+               ) : null}
+ 

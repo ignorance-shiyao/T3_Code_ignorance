@@ -1,0 +1,192 @@
+From 413a944508f62dac46f942e29e093cfd5cff8d97 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:48:15 -0500
+Subject: [PATCH 179/209] Open linked board task details from Spaces
+
+Route project task cards to their own existing board inspector without touching stored view preferences or dispatching work.
+---
+ .../AgentBoardPage.browser.test.tsx           | 60 +++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  |  6 +-
+ apps/web/src/routes/_chat.agent-board.tsx     | 11 +++-
+ .../SpacesPage.board.browser.test.tsx         |  7 +++
+ apps/web/src/workspace/SpacesPage.tsx         |  8 ++-
+ 5 files changed, 86 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index 04c1cd8e68..aae2cafe21 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -1,5 +1,6 @@
+ import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+ import * as Cause from "effect/Cause";
++import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+ import { AsyncResult, Atom } from "effect/reactivity";
+ import { expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+@@ -8,6 +9,8 @@ import "~/index.css";
+ import { act, render } from "../../../test/render";
+ import { AgentBoardPage } from "./AgentBoardPage";
+ import { boardSnapshot, parseBoard } from "./boardState";
++import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
++import { SpacesPage } from "../../workspace/SpacesPage";
+ 
+ const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
+ const environmentId = EnvironmentId.make("board-environment");
+@@ -296,3 +299,60 @@ it("clears only the task search by keyboard and returns focus without resetting
+     .element(screen.getByRole("button", { name: "Sort by schedule", exact: true }))
+     .toBeVisible();
+ });
++
++it("opens only the requested local task in board details without dispatching anything", async () => {
++  const boardStorage = "t3.agent-board.v1";
++  const surfaceStorage = "t3.agent-board.surface-tab.v1";
++  const fixture = JSON.stringify(["one","two"].map(id => ({
++    id, environmentId, projectId, title: `Deep link fixture ${id}`, goal:"Inspect the linked task",
++    acceptance:"Do not start work", decision:"open",attempts:[],
++  })));
++  const previousBoard=localStorage.getItem(boardStorage), previousSurface=localStorage.getItem(surfaceStorage);
++  try {
++    localStorage.setItem(boardStorage,fixture);
++    localStorage.setItem(surfaceStorage,"topology");
++    startTurn.mockClear();
++    await page.viewport(390,844);
++    await using screen = await render(<AgentBoardPage initialTaskId="two" />);
++    const detail=screen.getByRole("complementary",{name:"Task details"});
++    await expect.element(detail.getByRole("heading", {name:"Deep link fixture two",exact:true})).toBeVisible();
++    await expect.element(detail.getByRole("heading", {name:"Deep link fixture one",exact:true})).not.toBeInTheDocument();
++    expect(startTurn).not.toHaveBeenCalled();
++    expect(localStorage.getItem(surfaceStorage)).toBe("topology");
++    expect(localStorage.getItem(boardStorage)).toBe(fixture);
++  } finally {
++    for(const [key,prior] of [[boardStorage,previousBoard],[surfaceStorage,previousSurface]] as const) {
++      if(prior===null)localStorage.removeItem(key); else localStorage.setItem(key,prior);
++    }
++  }
++});
++
++
++it("navigates from the project task card to the validated board route and exact details", async () => {
++  const storageKey="t3.agent-board.v1";
++  const prior=localStorage.getItem(storageKey);
++  const data=JSON.stringify([{id:"linked-fixture",environmentId,projectId,title:"Linked route fixture",
++    goal:"Validate the actual link",acceptance:"No command dispatch",decision:"open",attempts:[]}]);
++  try {
++    localStorage.setItem(storageKey,data);
++    startTurn.mockClear();
++    const root=createRootRoute({component:Outlet});
++    const shell=createRoute({getParentRoute:()=>root,id:"_chat",component:Outlet});
++    const spaces=createRoute({getParentRoute:()=>shell,path:"/spaces",component:SpacesPage});
++    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",
++      validateSearch:agentBoardFileRoute.options.validateSearch,
++      component:agentBoardFileRoute.options.component});
++    const router=createRouter({routeTree:root.addChildren([shell.addChildren([spaces,board])]),
++      history:createMemoryHistory({initialEntries:["/spaces"]}),disableGlobalCatchBoundary:true});
++    await page.viewport(840,760);
++    await using screen=await render(<RouterProvider router={router} />, {router:false});
++    const card=screen.getByRole("link",{name:/Linked route fixture/});
++    (card.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.poll(()=>router.state.location.pathname).toBe("/agent-board");
++    await expect.element(screen.getByRole("complementary",{name:"Task details"})
++      .getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
++    expect(startTurn).not.toHaveBeenCalled();
++    expect(localStorage.getItem(storageKey)).toBe(data);
++  } finally { if(prior===null)localStorage.removeItem(storageKey); else localStorage.setItem(storageKey,prior); }
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 19262df7a9..82a646f925 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -326,11 +326,12 @@ const PRIORITY_RANK: Record<BoardPriority, number> = {
+   low: 2,
+ };
+ 
+-export function AgentBoardPage() {
++export function AgentBoardPage({ initialTaskId }: { readonly initialTaskId?: string | undefined } = {}) {
+   const webglGlassActive = useWebGL2GlassActive();
+   const gt = useGT();
+   const snapshot = useSyncExternalStore(subscribeBoard, boardSnapshot, () => "[]");
+   const tasks = readTasks(snapshot);
++  const entryTask = tasks?.find((task) => task.id === initialTaskId);
+   const projects = useProjects().filter((project) => !project.archivedAt && !project.isScratch);
+   const providers = useEnvironmentProviders();
+   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
+@@ -344,6 +345,7 @@ export function AgentBoardPage() {
+   const searchInputRef = useRef<HTMLInputElement>(null);
+   const [sortMode, setSortMode] = useState<BoardSortMode>("manual");
+   const [surfaceTab, setSurfaceTab] = useState<"board" | "topology">(() => {
++    if (entryTask) return "board";
+     try {
+       return localStorage.getItem("t3.agent-board.surface-tab.v1") === "topology"
+         ? "topology"
+@@ -362,7 +364,7 @@ export function AgentBoardPage() {
+   };
+   const [viewMode, setViewMode] = useState<"board" | "list">("board");
+   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
+-  const [selected, setSelected] = useState<string | null>(null);
++  const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
+   const [creating, setCreating] = useState(false);
+   const [error, setError] = useState("");
+   const createOpener = useRef<HTMLElement | null>(null);
+diff --git a/apps/web/src/routes/_chat.agent-board.tsx b/apps/web/src/routes/_chat.agent-board.tsx
+index 8458f2012c..d14da8a927 100644
+--- a/apps/web/src/routes/_chat.agent-board.tsx
++++ b/apps/web/src/routes/_chat.agent-board.tsx
+@@ -3,5 +3,14 @@ import { createFileRoute } from "@tanstack/react-router";
+ import { AgentBoardPage } from "../components/agentBoard/AgentBoardPage";
+ 
+ export const Route = createFileRoute("/_chat/agent-board")({
+-  component: AgentBoardPage,
++  validateSearch: (raw: Record<string, unknown>): { readonly task?: string } =>
++    typeof raw.task === "string" && raw.task.length > 0 && raw.task.length <= 160
++      ? { task: raw.task }
++      : {},
++  component: AgentBoardRoute,
+ });
++
++function AgentBoardRoute() {
++  const { task } = Route.useSearch();
++  return <AgentBoardPage key={task ?? ""} initialTaskId={task} />;
++}
+diff --git a/apps/web/src/workspace/SpacesPage.board.browser.test.tsx b/apps/web/src/workspace/SpacesPage.board.browser.test.tsx
+index 3a5d4f724f..993c253bc7 100644
+--- a/apps/web/src/workspace/SpacesPage.board.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.board.browser.test.tsx
+@@ -43,3 +43,10 @@ it("shows the same task decisions in simplified Chinese", async () => {
+     .element(screen.getByText("已退回", { exact: true }), { timeout: 2000 })
+     .toBeVisible();
+ });
++
++it("links each project task directly to its corresponding board detail", async () => {
++  await using screen = await render(<SpacesPage />);
++  const link = screen.getByRole("link",{name:/Sample task returned/});
++  await expect.element(link).toHaveAttribute("href","/agent-board?task=task-returned");
++  await expect.element(screen.getByRole("link",{name:"Open board"})).toHaveAttribute("href","/agent-board");
++});
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 101b393ad8..a4ad897b76 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -486,9 +486,11 @@ export function SpacesPage() {
+                   ) : (
+                     <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+                       {spaceTasks.map((task) => (
+-                        <div
++                        <Link
+                           key={task.id}
+-                          className="rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs"
++                          to="/agent-board"
++                          search={{ task: task.id }}
++                          className="block rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                         >
+                           <div className="flex items-center justify-between gap-2">
+                             <span className="truncate font-medium text-foreground">
+@@ -503,7 +505,7 @@ export function SpacesPage() {
+                               {task.goal}
+                             </p>
+                           ) : null}
+-                        </div>
++                        </Link>
+                       ))}
+                     </div>
+                   )}

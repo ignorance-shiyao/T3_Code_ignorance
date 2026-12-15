@@ -1,0 +1,173 @@
+From 73ed962f5c27ce47b67d39257079e0993945fe0c Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 12:35:32 -0500
+Subject: [PATCH 126/209] Match scheduled task delivery previews to Liquid
+ Glass
+
+Use a continuous field rim and accessible delivery-row focus. Preserve literal text rendering, Back navigation and Flat styling.
+---
+ .../ScheduledTasksSettings.browser.test.tsx   | 57 ++++++++++++++++++-
+ .../settings/ScheduledTasksSettings.tsx       |  8 ++-
+ apps/web/src/workspace/liquidGlass.css        | 27 +++++++++
+ 3 files changed, 87 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
+index e17abd7c34..a1348654d8 100644
+--- a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
+@@ -69,6 +69,25 @@ const state = vi.hoisted(() => ({
+   settings: null as unknown as UnifiedSettings,
+   upsert: vi.fn(),
+ }));
++
++const demoDelivery = {
++  id: "fixture-delivery",
++  taskId: "nightly",
++  receivedAt: "2026-11-03T00:00:00.000Z",
++  method: "POST",
++  contentType: "text/plain",
++  bodyBytes: 22,
++  outcome: "accepted",
++  signatureVerified: false,
++  missingFields: [],
++  error: null,
++  query: "",
++  headers: { "content-type": "text/plain" },
++  body: "<sample>note</sample>",
++  bodyTruncated: false,
++  renderedPrompt: "(example prompt)",
++};
++
+ const secondaryId = EnvironmentId.make("secondary");
+ const permissions = new Map<string, Atom.Writable<boolean>>();
+ type TaskList = { readonly tasks: ReadonlyArray<ScheduledTask>; readonly timeZone: string };
+@@ -152,6 +171,8 @@ vi.mock(import("../../state/server"), async (original) => {
+         run: state.remove,
+       },
+       providersValueAtom: (() => state.providers) as never,
++      scheduledTaskWebhookDeliveries: (() => "fixture-delivery-list") as never,
++      scheduledTaskWebhookDelivery: (() => "fixture-delivery-detail") as never,
+       scheduledTasksLive: (({ environmentId }: { environmentId: string }) =>
+         taskList(environmentId)) as never,
+       upsertScheduledTask: {
+@@ -174,9 +195,13 @@ vi.mock(import("../../state/query"), async (original) => ({
+   ...(await original()),
+   useEnvironmentQuery: ((request: unknown) => ({
+     data:
+-      request === null || request === threadFamilyRead
+-        ? request
+-        : { tasks: state.tasksLoaded ? state.tasks : [] },
++      request === "fixture-delivery-list"
++        ? { deliveries: [demoDelivery] }
++        : request === "fixture-delivery-detail"
++          ? { delivery: demoDelivery }
++          : request === null || request === threadFamilyRead
++            ? request
++            : { tasks: state.tasksLoaded ? state.tasks : [] },
+     error: null,
+     isPending: false,
+     refresh: vi.fn(),
+@@ -250,6 +275,32 @@ async function fillTitleAndPrompt() {
+ }
+ 
+ describe("ScheduledTasksSettings", () => {
++  it("gives actual delivery payload previews a continuous glass rim without interpreting text", async () => {
++    setup();
++    state.tasks = [{ ...task, schedule: { type: "webhook", signature: null } }];
++    const root = document.documentElement;
++    const saved = root.getAttribute("data-ui-style");
++    try {
++      await using screen = await render(<ScheduledTasksSettings />);
++      await userEvent.click(screen.getByRole("button", { name: "Actions for Review issues" }));
++      await userEvent.click(page.getByRole("menuitem", { name: "Deliveries", exact: true }));
++      await userEvent.click(page.getByRole("button", { name: /POST/ }));
++      const payload = page.getByText("<sample>note</sample>", { exact: true });
++      await expect.element(payload).toBeVisible();
++      expect(payload.element().querySelector("sample")).toBeNull();
++      root.dataset.uiStyle = "liquid-glass";
++      await expect.poll(() => getComputedStyle(payload.element()).borderRadius).toBe("10px");
++      expect(getComputedStyle(payload.element()).borderLeftWidth).toBe(
++        getComputedStyle(payload.element()).borderRightWidth,
++      );
++      await userEvent.click(page.getByRole("button", { name: "Back", exact: true }));
++      await expect.element(page.getByRole("button", { name: /POST/ })).toBeVisible();
++    } finally {
++      if (saved === null) root.removeAttribute("data-ui-style");
++      else root.setAttribute("data-ui-style", saved);
++    }
++  }, 25000);
++
+   it("gives the task editor fields the same glass edge in light and dark, with a solid fallback", async () => {
+     setup();
+     const root = document.documentElement;
+diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.tsx
+index 1ddf9f8430..bc7ae84690 100644
+--- a/apps/web/src/components/settings/ScheduledTasksSettings.tsx
++++ b/apps/web/src/components/settings/ScheduledTasksSettings.tsx
+@@ -994,7 +994,7 @@ function WebhookDeliveriesDialog({
+         if (!next) onClose();
+       }}
+     >
+-      <DialogPopup className="max-w-2xl">
++      <DialogPopup className="max-w-2xl" data-scheduled-task-deliveries="">
+         <DialogHeader>
+           <DialogTitle>
+             <T>
+@@ -1080,6 +1080,7 @@ function WebhookDeliveriesDialog({
+                 <li key={delivery.id}>
+                   <button
+                     type="button"
++                    data-scheduled-delivery-row=""
+                     className="flex w-full flex-wrap items-center gap-2 py-2 text-left text-sm hover:bg-accent/40"
+                     onClick={() => setSelectedId(delivery.id)}
+                   >
+@@ -1142,7 +1143,10 @@ function DeliveryBlock({ title, children }: { title: string; children: ReactNode
+   return (
+     <div className="space-y-1">
+       <Label>{title}</Label>
+-      <pre className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all">
++      <pre
++        data-scheduled-delivery-block=""
++        className="max-h-64 overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap break-all"
++      >
+         {children}
+       </pre>
+     </div>
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index e5e49804da..71c8dc6ba5 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -459,6 +459,33 @@ html[data-ui-style="liquid-glass"]
+   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
+ }
+ 
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-deliveries]
++  :is([data-scheduled-delivery-row], [data-scheduled-delivery-block]) {
++  border-radius: var(--lg-radius-control);
++}
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-deliveries]
++  [data-scheduled-delivery-block] {
++  background-color: var(--lg-surface-standard);
++  border: 1px solid var(--lg-border-outer);
++  box-shadow: var(--lg-specular-top);
++}
++html[data-ui-style="liquid-glass"] [data-scheduled-task-deliveries] [data-scheduled-delivery-row] {
++  padding-inline: 0.5rem;
++}
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-deliveries]
++  [data-scheduled-delivery-row]:hover {
++  background-color: var(--lg-surface-subtle);
++}
++html[data-ui-style="liquid-glass"]
++  [data-scheduled-task-deliveries]
++  [data-scheduled-delivery-row]:focus-visible {
++  outline: 2px solid var(--ring);
++  outline-offset: -2px;
++}
++
+ @keyframes lg-surface-enter {
+   from {
+     opacity: 0;

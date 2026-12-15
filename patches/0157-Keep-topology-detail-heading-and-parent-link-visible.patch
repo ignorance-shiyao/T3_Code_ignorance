@@ -1,0 +1,331 @@
+From b4032305f62a6aa16581178aebfa563f4acc1c10 Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:42:28 -0500
+Subject: [PATCH 157/209] Keep topology detail heading and parent link visible
+ above scrolling metadata
+
+A short narrow inspector could require scrolling beneath its metadata for the parent control. Keep the title and existing relationship action visible while preserving the canvas height, static fallback, and keyboard order.
+---
+ ...FleetPage.child-inspector.browser.test.tsx |  37 +++
+ apps/web/src/workspace/fleet/FleetPage.css    |   2 +-
+ apps/web/src/workspace/fleet/FleetPage.tsx    | 220 +++++++++---------
+ 3 files changed, 152 insertions(+), 107 deletions(-)
+
+diff --git a/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx b/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx
+index e5fb10217e..84f6dc1f80 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.child-inspector.browser.test.tsx
+@@ -116,3 +116,40 @@ it("offers the actual parent task while inspecting a visible child", async () =>
+     else localStorage.setItem(FLEET_STORAGE_KEY, previousPrefs);
+   }
+ });
++
++it("keeps the parent navigation visible in a short and narrow inspector", async () => {
++  const saved = localStorage.getItem(FLEET_STORAGE_KEY);
++  localStorage.removeItem(FLEET_STORAGE_KEY);
++  try {
++    await page.viewport(390, 620);
++    const container = document.createElement("div");
++    container.style.cssText = "height:620px;display:flex;flex-direction:column;width:100%";
++    await using screen = await render(<FleetPage />, { container });
++    await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
++    (screen.getByRole("group", { name: "Child fixture task" }).element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    const close = screen.getByRole("button", { name: "Close inspector" });
++    await expect.element(close).toHaveFocus();
++    const link = screen.getByRole("button", { name: "Alpha fixture task", exact: true }).element();
++    const body = link.closest("[data-fleet-parent-nav]") ?? link.closest(".overflow-y-auto")!;
++    const panel = link.closest("[data-fleet-thread-inspector]")!;
++    const canvas = container.querySelector("[data-fleet-canvas]")!;
++    const inside = link.getBoundingClientRect(),
++      clip = body.getBoundingClientRect();
++    expect(inside.top).toBeGreaterThanOrEqual(clip.top - 1);
++    expect(inside.bottom).toBeLessThanOrEqual(clip.bottom + 1);
++    const actions = screen
++      .getByRole("complementary")
++      .getByRole("button", { name: "Open thread", exact: true })
++      .element()
++      .getBoundingClientRect();
++    expect(actions.bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom + 1);
++    expect(canvas.getBoundingClientRect().height).toBeGreaterThan(80);
++    expect(
++      panel.getBoundingClientRect().height + canvas.getBoundingClientRect().height,
++    ).toBeLessThan(430);
++  } finally {
++    if (saved === null) localStorage.removeItem(FLEET_STORAGE_KEY);
++    else localStorage.setItem(FLEET_STORAGE_KEY, saved);
++  }
++});
+diff --git a/apps/web/src/workspace/fleet/FleetPage.css b/apps/web/src/workspace/fleet/FleetPage.css
+index 9fc5367374..c853e80138 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.css
++++ b/apps/web/src/workspace/fleet/FleetPage.css
+@@ -8,7 +8,7 @@
+ 
+ .fleet-topology-inspector {
+   inline-size: 100%;
+-  max-block-size: min(52%, 26rem);
++  max-block-size: min(60%, 26rem);
+   border-block-start-width: 1px;
+ }
+ 
+diff --git a/apps/web/src/workspace/fleet/FleetPage.tsx b/apps/web/src/workspace/fleet/FleetPage.tsx
+index cc8bc70426..0478b62a88 100644
+--- a/apps/web/src/workspace/fleet/FleetPage.tsx
++++ b/apps/web/src/workspace/fleet/FleetPage.tsx
+@@ -1337,15 +1337,20 @@ export function FleetPage({
+             className="ade-glass-surface fleet-topology-inspector relative z-10 flex min-h-0 shrink-0 flex-col border-border/70 bg-card/95"
+           >
+             <T3GlassPanelLayer tint={0.86} blur={6} />
+-            <div className="relative z-10 flex items-center justify-between border-b border-border/70 px-4 py-3">
+-              <span
+-                className={cn(
+-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium",
+-                  statusBadgeClass(selectedCard.status),
+-                )}
+-              >
+-                {statusLabel(selectedCard.status)}
+-              </span>
++            <div className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
++              <div className="flex min-w-0 flex-1 items-center gap-2">
++                <h2 className="min-w-0 truncate text-sm font-semibold leading-snug text-foreground">
++                  {selectedCard.title || gt`Untitled thread`}
++                </h2>
++                <span
++                  className={cn(
++                    "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-2xs font-medium",
++                    statusBadgeClass(selectedCard.status),
++                  )}
++                >
++                  {statusLabel(selectedCard.status)}
++                </span>
++              </div>
+               <button
+                 type="button"
+                 ref={closeInspectorButton}
+@@ -1357,125 +1362,128 @@ export function FleetPage({
+               </button>
+             </div>
+ 
+-            <div className="relative z-10 min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+-              <div className="space-y-1">
+-                <h2 className="text-sm font-semibold leading-snug text-foreground">
+-                  {selectedCard.title || gt`Untitled thread`}
+-                </h2>
+-                <p className="text-xs text-muted-foreground">{selectedCard.projectName}</p>
++            {parentCardOfSelected ? (
++              <div
++                data-fleet-parent-nav=""
++                className="relative z-10 flex shrink-0 items-center gap-2 border-b border-border/70 px-3 py-1.5 text-xs"
++              >
++                <span className="shrink-0 text-2xs text-muted-foreground">{gt`Parent thread`}</span>
++                <button
++                  type="button"
++                  className="min-w-0 truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
++                  onClick={(event) => {
++                    setSelectedCardKey(parentCardOfSelected.key);
++                    if (event.detail === 0) focusThreadInspector();
++                  }}
++                >
++                  {parentCardOfSelected.title || gt`Untitled thread`}
++                </button>
+               </div>
++            ) : null}
+ 
+-              <dl className="space-y-2 rounded-xl border border-border/60 bg-background/60 p-3 text-xs">
+-                <div className="flex items-center justify-between gap-2">
+-                  <dt className="text-muted-foreground">{gt`Host`}</dt>
+-                  <dd className="truncate font-medium text-foreground">
+-                    {graph.hubs.find((h) => h.environmentId === selectedCard.environmentId)
+-                      ?.label ?? selectedCard.environmentId}
+-                  </dd>
+-                </div>
+-                {selectedCard.modelName ? (
++            <div className="relative z-10 min-h-0 flex-1 overflow-y-auto">
++              <div className="space-y-4 p-4">
++                <p className="text-xs text-muted-foreground">{selectedCard.projectName}</p>
++
++                <dl className="space-y-2 rounded-xl border border-border/60 bg-background/60 p-3 text-xs">
+                   <div className="flex items-center justify-between gap-2">
+-                    <dt className="text-muted-foreground">{gt`Model`}</dt>
++                    <dt className="text-muted-foreground">{gt`Host`}</dt>
+                     <dd className="truncate font-medium text-foreground">
+-                      {selectedCard.modelName}
++                      {graph.hubs.find((h) => h.environmentId === selectedCard.environmentId)
++                        ?.label ?? selectedCard.environmentId}
+                     </dd>
+                   </div>
+-                ) : null}
+-                {selectedCard.branch ? (
++                  {selectedCard.modelName ? (
++                    <div className="flex items-center justify-between gap-2">
++                      <dt className="text-muted-foreground">{gt`Model`}</dt>
++                      <dd className="truncate font-medium text-foreground">
++                        {selectedCard.modelName}
++                      </dd>
++                    </div>
++                  ) : null}
++                  {selectedCard.branch ? (
++                    <div className="flex items-center justify-between gap-2">
++                      <dt className="flex items-center gap-1 text-muted-foreground">
++                        <GitBranchIcon className="size-3" />
++                        {gt`Branch`}
++                      </dt>
++                      <dd className="truncate font-mono text-2xs text-foreground">
++                        {selectedCard.branch}
++                      </dd>
++                    </div>
++                  ) : null}
+                   <div className="flex items-center justify-between gap-2">
+-                    <dt className="flex items-center gap-1 text-muted-foreground">
+-                      <GitBranchIcon className="size-3" />
+-                      {gt`Branch`}
+-                    </dt>
+-                    <dd className="truncate font-mono text-2xs text-foreground">
+-                      {selectedCard.branch}
++                    <dt className="text-muted-foreground">{gt`Updated`}</dt>
++                    <dd className="text-foreground tabular-nums">
++                      {formatRelativeTime(selectedCard.updatedAt, nowMs)}
+                     </dd>
+                   </div>
+-                ) : null}
+-                <div className="flex items-center justify-between gap-2">
+-                  <dt className="text-muted-foreground">{gt`Updated`}</dt>
+-                  <dd className="text-foreground tabular-nums">
+-                    {formatRelativeTime(selectedCard.updatedAt, nowMs)}
+-                  </dd>
+-                </div>
+-              </dl>
++                </dl>
+ 
+-              {parentCardOfSelected || selectedCard.delegatedFromTitle ? (
+-                <div className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs">
+-                  <div className="text-2xs font-medium text-muted-foreground">
+-                    {parentCardOfSelected ? gt`Parent thread` : gt`Delegated from`}
+-                  </div>
+-                  {parentCardOfSelected ? (
+-                    <button
+-                      type="button"
+-                      className="mt-1 block max-w-full truncate rounded text-left font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+-                      onClick={(event) => {
+-                        setSelectedCardKey(parentCardOfSelected.key);
+-                        if (event.detail === 0) focusThreadInspector();
+-                      }}
+-                    >
+-                      {parentCardOfSelected.title || gt`Untitled thread`}
+-                    </button>
+-                  ) : (
++                {!parentCardOfSelected && selectedCard.delegatedFromTitle ? (
++                  <div className="rounded-xl border border-border/60 bg-muted/40 p-3 text-xs">
++                    <div className="text-2xs font-medium text-muted-foreground">{gt`Delegated from`}</div>
+                     <div className="mt-1 font-medium text-foreground">
+                       {selectedCard.delegatedFromTitle}
+                     </div>
+-                  )}
+-                </div>
+-              ) : null}
++                  </div>
++                ) : null}
+ 
+-              {(() => {
+-                const linked = linkedBoardTasks?.get(selectedCard.key);
+-                if (!linked) return null;
+-                return (
+-                  <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs">
+-                    <div className="flex items-center justify-between gap-2">
+-                      <span className="text-2xs font-medium text-primary">
+-                        {gt`Linked task · ${linked.role}`}
+-                      </span>
+-                      {onOpenBoardTask ? (
++                {(() => {
++                  const linked = linkedBoardTasks?.get(selectedCard.key);
++                  if (!linked) return null;
++                  return (
++                    <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs">
++                      <div className="flex items-center justify-between gap-2">
++                        <span className="text-2xs font-medium text-primary">
++                          {gt`Linked task · ${linked.role}`}
++                        </span>
++                        {onOpenBoardTask ? (
++                          <button
++                            type="button"
++                            onClick={() => onOpenBoardTask(linked.taskId)}
++                            className="text-2xs font-medium text-primary hover:underline"
++                          >
++                            {gt`View on board`}
++                          </button>
++                        ) : null}
++                      </div>
++                      <div className="mt-1 font-medium text-foreground">{linked.title}</div>
++                    </div>
++                  );
++                })()}
++
++                {childCardsOfSelected.length > 0 ? (
++                  <div className="space-y-1.5">
++                    <div className="text-2xs font-medium text-muted-foreground">
++                      {gt`Child agents (${childCardsOfSelected.length})`}
++                    </div>
++                    <div className="space-y-1.5">
++                      {childCardsOfSelected.map((child: FleetCardNode) => (
+                         <button
++                          key={child.key}
+                           type="button"
+-                          onClick={() => onOpenBoardTask(linked.taskId)}
+-                          className="text-2xs font-medium text-primary hover:underline"
++                          onClick={(event) => {
++                            setSelectedCardKey(child.key);
++                            if (event.detail === 0) focusThreadInspector();
++                          }}
++                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+                         >
+-                          {gt`View on board`}
++                          <span className="truncate font-medium text-foreground">
++                            {child.title}
++                          </span>
++                          <span className="shrink-0 text-3xs text-muted-foreground">
++                            {statusLabel(child.status)}
++                          </span>
+                         </button>
+-                      ) : null}
++                      ))}
+                     </div>
+-                    <div className="mt-1 font-medium text-foreground">{linked.title}</div>
+                   </div>
+-                );
+-              })()}
+-
+-              {childCardsOfSelected.length > 0 ? (
+-                <div className="space-y-1.5">
+-                  <div className="text-2xs font-medium text-muted-foreground">
+-                    {gt`Child agents (${childCardsOfSelected.length})`}
+-                  </div>
+-                  <div className="space-y-1.5">
+-                    {childCardsOfSelected.map((child: FleetCardNode) => (
+-                      <button
+-                        key={child.key}
+-                        type="button"
+-                        onClick={(event) => {
+-                          setSelectedCardKey(child.key);
+-                          if (event.detail === 0) focusThreadInspector();
+-                        }}
+-                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-2.5 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+-                      >
+-                        <span className="truncate font-medium text-foreground">{child.title}</span>
+-                        <span className="shrink-0 text-3xs text-muted-foreground">
+-                          {statusLabel(child.status)}
+-                        </span>
+-                      </button>
+-                    ))}
+-                  </div>
+-                </div>
+-              ) : null}
++                ) : null}
++              </div>
+             </div>
+ 
+-            <div className="relative z-10 flex items-center gap-2 border-t border-border/70 p-3">
++            <div className="relative z-10 flex shrink-0 items-center gap-2 border-t border-border/70 px-3 py-2.5">
+               <Button
+                 size="sm"
+                 className="flex-1"

@@ -1,0 +1,126 @@
+From f7e5f41521647469c03891992440d7e27b87ba3d Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 14:45:11 -0500
+Subject: [PATCH 135/209] Match browser viewport dimension controls to Liquid
+ Glass
+
+Keep actual dimension validation, persistence and native field focus unchanged under different themes.
+---
+ .../BrowserViewportSetting.browser.test.tsx   | 57 +++++++++++++++++++
+ .../settings/IntegrationsSettings.tsx         |  4 +-
+ apps/web/src/workspace/liquidGlass.css        | 16 ++++++
+ 3 files changed, 75 insertions(+), 2 deletions(-)
+ create mode 100644 apps/web/src/components/settings/BrowserViewportSetting.browser.test.tsx
+
+diff --git a/apps/web/src/components/settings/BrowserViewportSetting.browser.test.tsx b/apps/web/src/components/settings/BrowserViewportSetting.browser.test.tsx
+new file mode 100644
+index 0000000000..f927c4baca
+--- /dev/null
++++ b/apps/web/src/components/settings/BrowserViewportSetting.browser.test.tsx
+@@ -0,0 +1,57 @@
++import "~/index.css";
++
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++
++const mocks = vi.hoisted(() => ({ update: vi.fn() }));
++vi.mock(import("~/hooks/useSettings"), async (original) => ({
++  ...(await original()),
++  useClientSettings: ((select: (settings: unknown) => unknown) =>
++    select({
++      browserDefaultViewport: { _tag: "freeform", width: 1280, height: 720 },
++    })) as never,
++}));
++vi.mock(import("./useScopedSettings"), async (original) => ({
++  ...(await original()),
++  useUpdateScopedSettings: (() => mocks.update) as never,
++}));
++
++import { BrowserViewportSetting } from "./IntegrationsSettings";
++
++it("styles the actual browser viewport dimension fields without changing their commit or Flat behavior", async () => {
++  const html = document.documentElement;
++  const style = html.getAttribute("data-ui-style");
++  const transparency = html.getAttribute("data-reduced-transparency");
++  try {
++    await page.viewport(880, 550);
++    html.dataset.uiStyle = "flat";
++    mocks.update.mockClear();
++    await using screen = await render(<BrowserViewportSetting disabled={false} />);
++    const field = screen.getByLabelText("Default viewport width");
++    const control = field.element().closest('[data-slot="number-field-group"]')!;
++    const flatRadius = getComputedStyle(control).borderRadius;
++    html.dataset.uiStyle = "liquid-glass";
++    expect(getComputedStyle(control).borderRadius).toBe("10px");
++    await field.fill("1400");
++    expect(mocks.update).not.toHaveBeenCalled();
++    await userEvent.keyboard("{Enter}");
++    expect(mocks.update).toHaveBeenCalledWith({
++      browserDefaultViewport: { _tag: "freeform", width: 1400, height: 720 },
++    });
++    const canvas = document.createElement("canvas");
++    canvas.width = canvas.height = 1;
++    const ctx = canvas.getContext("2d")!;
++    html.dataset.reducedTransparency = "true";
++    ctx.fillStyle = getComputedStyle(control).backgroundColor;
++    ctx.fillRect(0, 0, 1, 1);
++    expect(ctx.getImageData(0, 0, 1, 1).data[3]).toBe(255);
++    html.dataset.uiStyle = "flat";
++    expect(getComputedStyle(control).borderRadius).toBe(flatRadius);
++  } finally {
++    if (style === null) html.removeAttribute("data-ui-style");
++    else html.setAttribute("data-ui-style", style);
++    if (transparency === null) html.removeAttribute("data-reduced-transparency");
++    else html.setAttribute("data-reduced-transparency", transparency);
++  }
++}, 25000);
+diff --git a/apps/web/src/components/settings/IntegrationsSettings.tsx b/apps/web/src/components/settings/IntegrationsSettings.tsx
+index 062323ae91..91c1500593 100644
+--- a/apps/web/src/components/settings/IntegrationsSettings.tsx
++++ b/apps/web/src/components/settings/IntegrationsSettings.tsx
+@@ -329,7 +329,7 @@ const rotateViewport = (
+   height: viewport.width,
+ });
+ 
+-function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
++export function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
+   const searchableSetting = useSearchableSetting();
+   const gt = useGT();
+   const m = useMessages();
+@@ -431,7 +431,7 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
+           </Select>
+ 
+           {sized ? (
+-            <div className="flex min-w-0 items-center gap-1">
++            <div className="flex min-w-0 items-center gap-1" data-browser-viewport-fields="">
+               <NumberField
+                 value={presentedSize.width}
+                 min={PREVIEW_VIEWPORT_MIN_DIMENSION}
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index a3611e43d6..d29416526e 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -520,6 +520,22 @@ html[data-ui-style="liquid-glass"]
+   box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
+ }
+ 
++html[data-ui-style="liquid-glass"] [data-browser-viewport-fields] [data-slot="number-field-group"] {
++  border-radius: var(--lg-radius-control);
++  background-color: var(--lg-surface-standard);
++}
++html[data-ui-style="liquid-glass"]
++  [data-browser-viewport-fields]
++  [data-slot="number-field-group"]:not(
++    :focus-within,
++    [data-disabled],
++    [aria-invalid="true"],
++    :has(:disabled, [aria-invalid="true"])
++  ) {
++  border-color: var(--lg-border-outer);
++  box-shadow: var(--lg-specular-top), var(--lg-specular-bottom);
++}
++
+ @keyframes lg-surface-enter {
+   from {
+     opacity: 0;

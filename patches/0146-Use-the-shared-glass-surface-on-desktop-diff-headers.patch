@@ -1,0 +1,114 @@
+From fbfe51d95347efe8e305ac612d10653107d8023a Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 16:51:16 -0500
+Subject: [PATCH 146/209] Use the shared glass surface on desktop diff headers
+
+Preserve the draggable desktop region and leave diff content and actions unchanged.
+---
+ .../DiffPanelShell.browser.test.tsx           | 66 +++++++++++++++++++
+ apps/web/src/components/DiffPanelShell.tsx    | 12 +---
+ 2 files changed, 69 insertions(+), 9 deletions(-)
+ create mode 100644 apps/web/src/components/DiffPanelShell.browser.test.tsx
+
+diff --git a/apps/web/src/components/DiffPanelShell.browser.test.tsx b/apps/web/src/components/DiffPanelShell.browser.test.tsx
+new file mode 100644
+index 0000000000..b76eaa3eed
+--- /dev/null
++++ b/apps/web/src/components/DiffPanelShell.browser.test.tsx
+@@ -0,0 +1,66 @@
++import "~/index.css";
++import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++import { render } from "../../test/render";
++import { DiffPanelShell } from "./DiffPanelShell";
++
++vi.mock("~/env", async (importOriginal) => ({
++  ...(await importOriginal<typeof import("~/env")>()),
++  isElectron: true,
++}));
++
++it("themes the desktop diff header without losing its window drag affordance", async () => {
++  const root = document.documentElement;
++  const style = root.getAttribute("data-ui-style"),
++    reduced = root.getAttribute("data-reduced-transparency");
++  const isDark = root.classList.contains("dark");
++  const click = vi.fn();
++  try {
++    await page.viewport(520, 330);
++    root.classList.add("dark");
++    root.dataset.uiStyle = "flat";
++    await using screen = await render(
++      <div className="h-72">
++        <DiffPanelShell
++          mode="inline"
++          header={
++            <>
++              <strong className="text-sm">Example changes</strong>
++              <button
++                type="button"
++                className="no-drag rounded-md border border-border px-2 py-1 text-xs"
++                onClick={click}
++              >
++                Review
++              </button>
++            </>
++          }
++        >
++          <div className="bg-background p-5 text-sm">Example diff content stays solid</div>
++        </DiffPanelShell>
++      </div>,
++      { router: false },
++    );
++    const header = screen.getByText("Example changes").element().parentElement!;
++    const body = screen.getByText("Example diff content stays solid").element();
++    const base = getComputedStyle(header).backgroundColor;
++    const baseBody = getComputedStyle(body).backgroundColor;
++    expect(header.classList.contains("drag-region")).toBe(true);
++    root.dataset.uiStyle = "liquid-glass";
++    expect(getComputedStyle(header).backgroundColor).not.toBe(base);
++    expect(getComputedStyle(header).backdropFilter).toContain("blur");
++    expect(getComputedStyle(body).backgroundColor).toBe(baseBody);
++    root.dataset.reducedTransparency = "true";
++    expect(getComputedStyle(header).backdropFilter).toBe("none");
++    await screen.getByRole("button", { name: "Review" }).click();
++    expect(click).toHaveBeenCalledTimes(1);
++    root.dataset.uiStyle = "flat";
++    expect(getComputedStyle(header).backgroundColor).toBe(base);
++  } finally {
++    if (style === null) root.removeAttribute("data-ui-style");
++    else root.setAttribute("data-ui-style", style);
++    if (reduced === null) root.removeAttribute("data-reduced-transparency");
++    else root.setAttribute("data-reduced-transparency", reduced);
++    root.classList.toggle("dark", isDark);
++  }
++});
+diff --git a/apps/web/src/components/DiffPanelShell.tsx b/apps/web/src/components/DiffPanelShell.tsx
+index effdb04b9f..a004348b18 100644
+--- a/apps/web/src/components/DiffPanelShell.tsx
++++ b/apps/web/src/components/DiffPanelShell.tsx
+@@ -23,8 +23,6 @@ export function DiffPanelShell(props: {
+   header: ReactNode;
+   children: ReactNode;
+ }) {
+-  const shouldUseDragRegion = isElectron && props.mode !== "sheet" && props.mode !== "embedded";
+-
+   return (
+     <div
+       className={cn(
+@@ -34,13 +32,9 @@ export function DiffPanelShell(props: {
+           : "w-full",
+       )}
+     >
+-      {shouldUseDragRegion ? (
+-        <div className={getDiffPanelHeaderRowClassName(props.mode)}>{props.header}</div>
+-      ) : (
+-        <div className={getDiffPanelHeaderRowClassName(props.mode)} data-surface-subheader>
+-          {props.header}
+-        </div>
+-      )}
++      <div className={getDiffPanelHeaderRowClassName(props.mode)} data-surface-subheader>
++        {props.header}
++      </div>
+       {props.children}
+     </div>
+   );

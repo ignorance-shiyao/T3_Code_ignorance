@@ -1,0 +1,137 @@
+From 5a66d3da3bf185aeeb926420d2977898306b7ef0 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:56:39 -0500
+Subject: [PATCH 141/209] Apply shared Liquid Glass to the browser device
+ toolbar
+
+Reuse compact field tokens with an opaque no-blur fallback and unchanged Flat and dimension edit shortcuts.
+---
+ ...rowserDeviceToolbar.glass.browser.test.tsx | 69 +++++++++++++++++++
+ apps/web/src/workspace/liquidGlass.css        | 17 ++++-
+ 2 files changed, 83 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/browser/BrowserDeviceToolbar.glass.browser.test.tsx
+
+diff --git a/apps/web/src/browser/BrowserDeviceToolbar.glass.browser.test.tsx b/apps/web/src/browser/BrowserDeviceToolbar.glass.browser.test.tsx
+new file mode 100644
+index 0000000000..3ad0b06771
+--- /dev/null
++++ b/apps/web/src/browser/BrowserDeviceToolbar.glass.browser.test.tsx
+@@ -0,0 +1,69 @@
++import "~/index.css";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { render } from "../../test/render";
++import { BrowserDeviceToolbar } from "./BrowserDeviceToolbar";
++
++const alpha = (color: string) => {
++  const canvas = document.createElement("canvas");
++  canvas.width = canvas.height = 1;
++  const ctx = canvas.getContext("2d")!;
++  ctx.fillStyle = color;
++  ctx.fillRect(0, 0, 1, 1);
++  return ctx.getImageData(0, 0, 1, 1).data[3];
++};
++
++it("matches the device toolbar and width field to Liquid Glass without losing cancellation", async () => {
++  const html = document.documentElement;
++  const were = [
++    html.getAttribute("data-ui-style"),
++    html.getAttribute("data-reduced-transparency"),
++  ] as const;
++  const dark = html.classList.contains("dark");
++  const previousStyle = document.body.style.cssText;
++  const update = vi.fn(async () => {});
++  try {
++    await page.viewport(540, 280);
++    document.body.style.backgroundColor = "var(--background)";
++    document.body.style.color = "var(--foreground)";
++    document.body.style.padding = "12px";
++    html.dataset.uiStyle = "flat";
++    html.classList.add("dark");
++    await using screen = await render(
++      <BrowserDeviceToolbar
++        setting={{ _tag: "freeform", width: 1280, height: 720 }}
++        width={500}
++        aspectRatio={null}
++        onAspectRatioChange={() => {}}
++        onChange={update}
++      />,
++      { router: false },
++    );
++    const bar = screen.getByRole("toolbar", { name: "Browser device toolbar" }).element();
++    const field = screen.getByRole("spinbutton", { name: "Viewport width" });
++    const control = field.element().closest('[data-slot="input-control"]')!;
++    const flatRadius = getComputedStyle(control).borderRadius;
++    html.dataset.uiStyle = "liquid-glass";
++    expect(getComputedStyle(control).borderRadius).not.toBe(flatRadius);
++    expect(alpha(getComputedStyle(control).backgroundColor)).toBeLessThan(255);
++    expect(alpha(getComputedStyle(bar).backgroundColor)).toBeLessThan(255);
++    html.dataset.reducedTransparency = "true";
++    expect(alpha(getComputedStyle(control).backgroundColor)).toBe(255);
++    expect(alpha(getComputedStyle(bar).backgroundColor)).toBe(255);
++    expect(getComputedStyle(bar).backdropFilter).toBe("none");
++    await field.fill("1480");
++    await userEvent.keyboard("{Escape}");
++    expect((field.element() as HTMLInputElement).value).toBe("1280");
++    expect(update).not.toHaveBeenCalled();
++    html.dataset.uiStyle = "flat";
++    expect(getComputedStyle(control).borderRadius).toBe(flatRadius);
++  } finally {
++    for (const [i, key] of ["data-ui-style", "data-reduced-transparency"].entries()) {
++      const before = were[i];
++      if (before === null || before === undefined) html.removeAttribute(key);
++      else html.setAttribute(key, before);
++    }
++    html.classList.toggle("dark", dark);
++    document.body.style.cssText = previousStyle;
++  }
++}, 25000);
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 7c7c0922c8..6c7659d575 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -436,7 +436,8 @@ html[data-ui-style="liquid-glass"]
+     [data-mcp-server-editor],
+     [data-branch-naming-fields],
+     [data-device-host-editor],
+-    [data-custom-model-editor]
++    [data-custom-model-editor],
++    [data-browser-device-toolbar]
+   )
+   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"]) {
+   border-radius: var(--lg-radius-control);
+@@ -448,7 +449,8 @@ html[data-ui-style="liquid-glass"]
+     [data-mcp-server-editor],
+     [data-branch-naming-fields],
+     [data-device-host-editor],
+-    [data-custom-model-editor]
++    [data-custom-model-editor],
++    [data-browser-device-toolbar]
+   )
+   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"])
+   :where([data-slot="input"], [data-slot="textarea"]) {
+@@ -460,7 +462,8 @@ html[data-ui-style="liquid-glass"]
+     [data-mcp-server-editor],
+     [data-branch-naming-fields],
+     [data-device-host-editor],
+-    [data-custom-model-editor]
++    [data-custom-model-editor],
++    [data-browser-device-toolbar]
+   )
+   :is(
+     [data-slot="input-control"],
+@@ -508,6 +511,14 @@ html[data-ui-style="liquid-glass"]
+   }
+ }
+ 
++html[data-ui-style="liquid-glass"] [data-browser-device-toolbar] {
++  background-color: var(--lg-surface-subtle);
++  border-bottom-color: var(--lg-border-outer);
++  box-shadow: var(--lg-specular-bottom);
++  backdrop-filter: var(--lg-blur-standard);
++  -webkit-backdrop-filter: var(--lg-blur-standard);
++}
++
+ html[data-ui-style="liquid-glass"] [data-preview-history-remove] {
+   border-radius: var(--lg-radius-control);
+ }

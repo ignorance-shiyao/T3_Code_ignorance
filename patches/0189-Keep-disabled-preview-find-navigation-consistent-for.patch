@@ -1,0 +1,126 @@
+From bd48999b973688950b9acda7c899b25db9e7a485 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 22:52:47 -0500
+Subject: [PATCH 189/209] Keep disabled preview find navigation consistent for
+ keys
+
+Do not step an unresolved or zero-match search. Exercise genuine positive results in the theme regression before sending Enter.
+---
+ .../preview/PreviewFindBar.browser.test.tsx   | 28 +++++++++++++++++++
+ .../PreviewFindBar.glass.browser.test.tsx     | 18 ++++++++++--
+ .../src/components/preview/PreviewFindBar.tsx |  6 ++--
+ 3 files changed, 46 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/components/preview/PreviewFindBar.browser.test.tsx b/apps/web/src/components/preview/PreviewFindBar.browser.test.tsx
+index 66d218983a..5d76825880 100644
+--- a/apps/web/src/components/preview/PreviewFindBar.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewFindBar.browser.test.tsx
+@@ -134,3 +134,31 @@ it("sends only the committed Chinese composition to preview search", async () =>
+   });
+   await expect.element(field).toHaveFocus();
+ });
++
++it("does not step a pending or empty preview find result with Enter", async () => {
++  bridge.findInPage.mockClear();
++  await using screen = await render(
++    <PreviewFindBar tabId="fixture-no-matches" focusRequestId={1} onClose={() => {}} />,
++    { router: false },
++  );
++  const field = screen.getByRole("searchbox", { name: "Find in page" });
++  await field.fill("synthetic missing text");
++  const next = screen.getByRole("button", { name: "Next match" });
++  await expect.element(next).toBeDisabled();
++  await userEvent.keyboard("{Enter}");
++  expect(bridge.findInPage).toHaveBeenCalledTimes(1);
++  await act(() => {
++    bridge.listener?.({ tabId: "fixture-no-matches", matches: 0, activeMatchOrdinal: 0 });
++  });
++  await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
++  expect(bridge.findInPage).toHaveBeenCalledTimes(1);
++  await act(() => {
++    bridge.listener?.({ tabId: "fixture-no-matches", matches: 2, activeMatchOrdinal: 1 });
++  });
++  await expect.element(next).not.toBeDisabled();
++  await userEvent.keyboard("{Enter}");
++  expect(bridge.findInPage).toHaveBeenLastCalledWith("fixture-no-matches", "synthetic missing text", {
++    forward: true,
++    newSession: false,
++  });
++});
+diff --git a/apps/web/src/components/preview/PreviewFindBar.glass.browser.test.tsx b/apps/web/src/components/preview/PreviewFindBar.glass.browser.test.tsx
+index ff247b5da7..52017f9d5f 100644
+--- a/apps/web/src/components/preview/PreviewFindBar.glass.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewFindBar.glass.browser.test.tsx
+@@ -1,15 +1,23 @@
++import type { DesktopPreviewFindResultEvent } from "@t3tools/contracts";
+ import "~/index.css";
+ import { expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+-import { render } from "../../../test/render";
++import { act, render } from "../../../test/render";
+ import { PreviewFindBar } from "./PreviewFindBar";
+ 
+-const engine = vi.hoisted(() => ({ find: vi.fn(async () => {}), stop: vi.fn(async () => {}) }));
++const engine = vi.hoisted(() => ({
++  find: vi.fn(async () => {}),
++  stop: vi.fn(async () => {}),
++  listener: undefined as ((result: DesktopPreviewFindResultEvent) => void) | undefined,
++}));
+ vi.mock("./previewBridge", () => ({
+   previewBridge: {
+     findInPage: engine.find,
+     stopFindInPage: engine.stop,
+-    onFindResult: () => () => {},
++    onFindResult: (listener: (result: DesktopPreviewFindResultEvent) => void) => {
++      engine.listener = listener;
++      return () => { engine.listener = undefined; };
++    },
+   },
+ }));
+ 
+@@ -38,6 +46,9 @@ it("uses glass only on the preview search surface and keeps keyboard search afte
+     const initialBackground = getComputedStyle(bar).backgroundColor;
+     const initialFilter = getComputedStyle(bar).backdropFilter;
+     await field.fill("sample");
++    await act(() => {
++      engine.listener?.({ tabId: "fixture", matches: 2, activeMatchOrdinal: 1 });
++    });
+     html.dataset.uiStyle = "liquid-glass";
+     expect(getComputedStyle(bar).backgroundColor).not.toBe(initialBackground);
+     expect(getComputedStyle(bar).backdropFilter).toContain("blur");
+@@ -45,6 +56,7 @@ it("uses glass only on the preview search surface and keeps keyboard search afte
+     html.dataset.reducedTransparency = "true";
+     expect(getComputedStyle(bar).backdropFilter).toBe("none");
+     await expect.element(field).toHaveFocus();
++    await expect.element(screen.getByRole("button", { name: "Next match" })).not.toBeDisabled();
+     await userEvent.keyboard("{Enter}");
+     expect(engine.find).toHaveBeenLastCalledWith("fixture", "sample", {
+       forward: true,
+diff --git a/apps/web/src/components/preview/PreviewFindBar.tsx b/apps/web/src/components/preview/PreviewFindBar.tsx
+index 6feb7e9636..96c2a236fc 100644
+--- a/apps/web/src/components/preview/PreviewFindBar.tsx
++++ b/apps/web/src/components/preview/PreviewFindBar.tsx
+@@ -63,8 +63,10 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
+     search(next, { forward: true, newSession: true });
+   };
+ 
++  const hasQuery = query.length > 0 && query === activeQuery.current;
++  const navigationDisabled = !hasQuery || !result || result.matches === 0;
+   const step = (forward: boolean) => {
+-    if (composing.current || query.length === 0) return;
++    if (composing.current || navigationDisabled) return;
+     search(query, { forward, newSession: false });
+   };
+ 
+@@ -85,11 +87,9 @@ export function PreviewFindBar({ tabId, focusRequestId, onClose }: PreviewFindBa
+     onClose();
+   };
+ 
+-  const hasQuery = query.length > 0 && query === activeQuery.current;
+   const noResults = hasQuery && result !== null && result.matches === 0;
+   const label =
+     hasQuery && result ? `${result.matches === 0 ? 0 : result.active}/${result.matches}` : "";
+-  const navigationDisabled = !hasQuery || !result || result.matches === 0;
+ 
+   return (
+     <div

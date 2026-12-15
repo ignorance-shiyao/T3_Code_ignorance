@@ -1,0 +1,211 @@
+From eee053ab1e78b56c3b6b00c25324d149568dc62d Mon Sep 17 00:00:00 2001
+From: OpenAI Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:51:36 -0500
+Subject: [PATCH 120/209] Keep the address field usable in narrow previews
+
+Compact the profile indicator and toolbar buttons only in the narrow preview container. Keep the profile name and navigation controls available.
+---
+ .../preview/PreviewChromeRow.browser.test.tsx | 59 +++++++++++++++++++
+ .../components/preview/PreviewChromeRow.tsx   | 25 ++++++--
+ .../src/components/preview/PreviewView.tsx    | 13 +---
+ apps/web/src/components/ui/button.tsx         |  2 +-
+ 4 files changed, 81 insertions(+), 18 deletions(-)
+
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx b/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
+index 81cd6a58ac..6a32c39f2b 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
+@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
+ import { userEvent } from "vite-plus/test/browser";
+ import "~/index.css";
+ import { render } from "../../../test/render";
++import { Button } from "../ui/button";
+ import { PreviewChromeRow } from "./PreviewChromeRow";
+ 
+ it("reaches Open in system browser directly from the address bar using Tab", async () => {
+@@ -48,3 +49,61 @@ it("reaches Open in system browser directly from the address bar using Tab", asy
+   await expect.element(field).not.toHaveFocus();
+   expect(submit).not.toHaveBeenCalled();
+ });
++
++it("preserves the address field and menu in a 360px preview with a long profile name", async () => {
++  const submit = vi.fn();
++  const noop = () => {};
++  const profileName = "Synthetic Workspace Profile";
++  function Fixture({ width }: { width: number }) {
++    const input = useRef<HTMLInputElement>(null);
++    return (
++      <section data-preview-panel-mode="inline" style={{ width }}>
++        <PreviewChromeRow
++          url="https://example.invalid/"
++          loading={false}
++          canGoBack
++          canGoForward
++          refreshDisabled={false}
++          urlInputRef={input}
++          onBack={noop}
++          onForward={noop}
++          onRefresh={noop}
++          onStopLoading={noop}
++          onSubmit={submit}
++          onOpenInBrowser={noop}
++          onCapture={noop}
++          onPickElement={noop}
++          onPictureInPicture={noop}
++          profileName={profileName}
++          trailingActions={
++            <>
++              <Button variant="ghost" size="icon-xs" type="button" aria-label="Pop preview" />
++              <Button variant="ghost" size="icon-xs" type="button" aria-label="Preview menu" />
++            </>
++          }
++        />
++      </section>
++    );
++  }
++
++  await using screen = await render(<Fixture width={360} />, { router: false });
++  const field = screen.getByRole("textbox", { name: "Search or enter URL" });
++  const menu = screen.getByRole("button", { name: "Preview menu" });
++  const form = field.element().closest("form")!;
++  const badge = form.querySelector("[data-preview-profile]")!;
++  await expect
++    .poll(() => Math.round(field.element().getBoundingClientRect().width))
++    .toBeGreaterThanOrEqual(72);
++  expect(form.scrollWidth).toBeLessThanOrEqual(form.clientWidth + 1);
++  expect(menu.element().getBoundingClientRect().right).toBeLessThanOrEqual(
++    form.getBoundingClientRect().right,
++  );
++  expect(badge.getBoundingClientRect().width).toBeLessThan(30);
++
++  await field.fill("https://example.invalid/demo");
++  await userEvent.keyboard("{Enter}");
++  expect(submit).toHaveBeenCalledExactlyOnceWith("https://example.invalid/demo");
++  await screen.rerender(<Fixture width={700} />);
++  await expect.poll(() => badge.getBoundingClientRect().width).toBeGreaterThan(80);
++  expect(getComputedStyle(badge.querySelector("[data-slot=badge]")!).display).not.toBe("none");
++});
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.tsx b/apps/web/src/components/preview/PreviewChromeRow.tsx
+index e7ac646910..0ca0c54c1a 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.tsx
+@@ -6,6 +6,7 @@ import {
+   ExternalLink,
+   MousePointerClick,
+   PanelTop,
++  UserRound,
+ } from "lucide-react";
+ import {
+   type FormEvent,
+@@ -16,6 +17,7 @@ import {
+ } from "react";
+ import { T, useGT } from "gt-react";
+ 
++import { Badge } from "~/components/ui/badge";
+ import { Button } from "~/components/ui/button";
+ import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
+ import { Tooltip, TooltipTrigger } from "~/components/ui/tooltip";
+@@ -49,7 +51,7 @@ interface Props {
+   pickDisabled?: boolean | undefined;
+   pickDisabledReason?: string | undefined;
+   trailingActions?: ReactNode;
+-  leadingActions?: ReactNode;
++  profileName?: string | undefined;
+ }
+ 
+ const NOOP = () => {};
+@@ -79,7 +81,7 @@ export function PreviewChromeRow({
+   pickDisabled,
+   pickDisabledReason,
+   trailingActions,
+-  leadingActions,
++  profileName,
+ }: Props) {
+   const gt = useGT();
+   const [draft, setDraft] = useState(url);
+@@ -94,10 +96,10 @@ export function PreviewChromeRow({
+   };
+ 
+   return (
+-    <div className="relative">
++    <div className="@container/preview-chrome relative">
+       <form
+         onSubmit={submit}
+-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
++        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 @max-[26rem]/preview-chrome:gap-0.5 @max-[26rem]/preview-chrome:px-1.5 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
+         data-surface-subheader
+       >
+         <div className="flex items-center gap-0.5" role="group" aria-label={gt`Navigation`}>
+@@ -156,7 +158,20 @@ export function PreviewChromeRow({
+           </SharedTooltipTrigger>
+         </div>
+ 
+-        {leadingActions}
++        {profileName ? (
++          <SharedTooltipTrigger
++            render={<span data-preview-profile className="inline-flex max-w-28 shrink-0" />}
++            label={profileName}
++          >
++            <Badge variant="outline" className="max-w-full @max-[26rem]/preview-chrome:hidden">
++              <span className="truncate">{profileName}</span>
++            </Badge>
++            <span className="hidden size-5 items-center justify-center rounded-md text-muted-foreground @max-[26rem]/preview-chrome:inline-flex">
++              <UserRound aria-hidden className="size-3" />
++              <span className="sr-only">{profileName}</span>
++            </span>
++          </SharedTooltipTrigger>
++        ) : null}
+ 
+         <InputGroup variant="ghost" className="group/address h-7 flex-1">
+           <Tooltip>
+diff --git a/apps/web/src/components/preview/PreviewView.tsx b/apps/web/src/components/preview/PreviewView.tsx
+index b82b8adc69..2320e69813 100644
+--- a/apps/web/src/components/preview/PreviewView.tsx
++++ b/apps/web/src/components/preview/PreviewView.tsx
+@@ -98,7 +98,6 @@ import { isBrowserSettingsReadError } from "~/browser/openFileInPreview";
+ import { PreviewFileNotShown, PreviewUnreachable } from "./PreviewUnreachable";
+ import type { MessageResolver } from "~/i18n/messages";
+ import { revealInFileExplorerLabel } from "./fileExplorerLabel";
+-import { Badge } from "~/components/ui/badge";
+ import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
+ import {
+   alternatePreviewRuntime,
+@@ -123,7 +122,6 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
+ import { useComposerHandleContext } from "~/composerHandleContext";
+ import { fileAttachmentTooLargeMessage } from "@t3tools/client-runtime/state/attachments";
+ import { observeResize } from "~/lib/observeResize";
+-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+ 
+ type SavedCaptureArtifact = Pick<
+   DesktopPreviewScreenshotArtifact | DesktopPreviewRecordingArtifact,
+@@ -1028,16 +1026,7 @@ export function PreviewView({
+             ? gt`Page didn't load. Pick is unavailable until the page renders`
+             : undefined
+         }
+-        leadingActions={
+-          activeProfileId !== browserDefaults.profileId ? (
+-            <SharedTooltipTrigger
+-              render={<Badge variant="outline" className="max-w-28 shrink-0" />}
+-              label={activeProfileName}
+-            >
+-              <span className="truncate">{activeProfileName}</span>
+-            </SharedTooltipTrigger>
+-          ) : null
+-        }
++        profileName={activeProfileId !== browserDefaults.profileId ? activeProfileName : undefined}
+         trailingActions={
+           <>
+             {tabId && (canPopOut || poppedOut) ? (
+diff --git a/apps/web/src/components/ui/button.tsx b/apps/web/src/components/ui/button.tsx
+index d3b0c79bab..eb2fb546ed 100644
+--- a/apps/web/src/components/ui/button.tsx
++++ b/apps/web/src/components/ui/button.tsx
+@@ -27,7 +27,7 @@ const buttonVariants = cva(
+         "icon-xl":
+           "size-11 sm:size-10 [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
+         "icon-xs":
+-          "size-7 sm:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
++          "size-7 sm:size-6 @max-[26rem]/preview-chrome:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
+         "icon-xs-pill":
+           "size-6 rounded-full before:rounded-full sm:size-5 [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5",
+         lg: "h-10 px-[calc(--spacing(3.5)-1px)] sm:h-9",

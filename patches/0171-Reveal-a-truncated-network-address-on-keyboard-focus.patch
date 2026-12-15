@@ -1,0 +1,91 @@
+From 58ba37e89fe642ce528730d4d381fa7b0cae031b Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:42:01 -0500
+Subject: [PATCH 171/209] Reveal a truncated network address on keyboard focus
+
+Keep the displayed URL reachable without making it navigate or change the default endpoint. Wrap the full value inside the focused tooltip.
+---
+ ...AuthorizedClientsSettings.browser.test.tsx | 47 +++++++++++++++++++
+ .../settings/AuthorizedClientsSettings.tsx    | 11 ++++-
+ 2 files changed, 56 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx b/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
+index 296db9ae5e..1fe17823c8 100644
+--- a/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx
+@@ -144,3 +144,50 @@ it("marks the default network endpoint without a thick one-sided bar", async ()
+   await screen.getByRole("button", { name: "Set as default" }).click();
+   expect(setDefault).toHaveBeenCalledExactlyOnceWith(endpoint);
+ });
++
++it("makes a truncated network address reachable by keyboard without changing the default", async () => {
++  setup([]);
++  const endpoint: AdvertisedEndpoint = {
++    id: "long-fixture-endpoint",
++    label: "Fixture",
++    provider: {
++      id: "fixture",
++      label: "Fixture provider",
++      kind: "core",
++      isAddon: false,
++    },
++    httpBaseUrl:
++      "https://very-long-synthetic-workstation-name-for-network-settings.fixture.invalid",
++    wsBaseUrl: "wss://fixture.invalid",
++    reachability: "lan",
++    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
++    source: "server",
++    status: "available",
++  };
++  const changed = vi.fn();
++  await using screen = await render(
++    <div style={{ width: 280 }}>
++      <button type="button">Previous control</button>
++      <AdvertisedEndpointListRow
++        endpoint={endpoint}
++        isDefault
++        onSetDefault={changed}
++        onSetupTailscaleServe={() => {}}
++        onDisableTailscaleServe={() => {}}
++        isUpdatingTailscaleServe={false}
++      />
++    </div>,
++  );
++  const address = screen.getByText(endpoint.httpBaseUrl, { exact: true });
++  const node = address.element() as HTMLElement;
++  expect(node.scrollWidth).toBeGreaterThan(node.clientWidth);
++  (screen.getByRole("button", { name: "Previous control" }).element() as HTMLElement).focus();
++  await userEvent.keyboard("{Tab}");
++  await expect.poll(() => document.activeElement, { timeout: 1500 }).toBe(node);
++  const popup = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
++  await expect.poll(() => popup()?.textContent, { timeout: 1500 }).toBe(endpoint.httpBaseUrl);
++  expect(popup()!.getBoundingClientRect().width).toBeGreaterThan(10);
++  await userEvent.keyboard("{Escape}");
++  await expect.poll(popup, { timeout: 1500 }).toBeNull();
++  expect(changed).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/components/settings/AuthorizedClientsSettings.tsx b/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
+index 52a05948f7..8f7229e38d 100644
+--- a/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
++++ b/apps/web/src/components/settings/AuthorizedClientsSettings.tsx
+@@ -958,11 +958,18 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
+           {shouldShowEndpointUrl ? (
+             <SharedTooltipTrigger
+               render={
+-                <p className="min-w-0 truncate text-xs leading-5 text-muted-foreground">
++                <p
++                  tabIndex={0}
++                  className="min-w-0 truncate rounded-sm text-xs leading-5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
++                >
+                   {endpoint.httpBaseUrl}
+                 </p>
+               }
+-              label={endpoint.httpBaseUrl}
++              label={
++                <span className="block max-w-[min(24rem,calc(100vw-2rem))] [overflow-wrap:anywhere]">
++                  {endpoint.httpBaseUrl}
++                </span>
++              }
+             />
+           ) : null}
+           {!isAvailable ? (

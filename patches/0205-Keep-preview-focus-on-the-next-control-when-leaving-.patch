@@ -1,0 +1,68 @@
+From 2d458071e7d184b2ca4c82a6df03f6fbb70cc25c Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 15 Dec 2026 00:59:24 -0500
+Subject: [PATCH 205/209] Keep preview focus on the next control when leaving
+ the address bar
+
+Only select the address in its deferred callback when the same input still owns focus.
+---
+ .../preview/PreviewChromeRow.browser.test.tsx | 27 +++++++++++++++++++
+ .../components/preview/PreviewChromeRow.tsx   |  8 ++++--
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx b/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
+index 6a32c39f2b..7246929935 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
+@@ -107,3 +107,30 @@ it("preserves the address field and menu in a 360px preview with a long profile
+   await expect.poll(() => badge.getBoundingClientRect().width).toBeGreaterThan(80);
+   expect(getComputedStyle(badge.querySelector("[data-slot=badge]")!).display).not.toBe("none");
+ });
++
++it("does not recapture focus when leaving the preview address field before selection runs", async () => {
++  const noop=()=>{};
++  function Fixture(){
++    const input=useRef<HTMLInputElement>(null);
++    return <section>
++      <PreviewChromeRow url="https://example.invalid/" loading={false}
++        canGoBack={false} canGoForward={false} refreshDisabled={false} urlInputRef={input}
++        onBack={noop} onForward={noop} onRefresh={noop} onStopLoading={noop} onSubmit={noop}/>
++      <button type="button">Next workspace control</button>
++    </section>;
++  }
++  await using screen=await render(<Fixture/>,{router:false});
++  const address=screen.getByRole("textbox",{name:"Search or enter URL"});
++  const next=screen.getByRole("button",{name:"Next workspace control"});
++  address.element().focus();
++  next.element().focus();
++  await new Promise<void>((resolve) => queueMicrotask(resolve));
++  await expect.element(next).toHaveFocus();
++
++  const input=address.element() as HTMLInputElement;
++  input.focus();
++  await new Promise<void>((resolve) => queueMicrotask(resolve));
++  await expect.element(address).toHaveFocus();
++  expect(input.selectionStart).toBe(0);
++  expect(input.selectionEnd).toBe(input.value.length);
++});
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.tsx b/apps/web/src/components/preview/PreviewChromeRow.tsx
+index 0ca0c54c1a..dfa3125f35 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.tsx
+@@ -181,10 +181,14 @@ export function PreviewChromeRow({
+                   ref={inputRef}
+                   value={inputFocused ? draft : url}
+                   onChange={(event) => setDraft(event.target.value)}
+-                  onFocus={() => {
++                  onFocus={(event) => {
++                    const address = event.currentTarget;
+                     setDraft(url);
+                     setInputFocused(true);
+-                    queueMicrotask(() => inputRef.current?.select());
++                    queueMicrotask(() => {
++                      if (inputRef.current === address && address.ownerDocument.activeElement === address)
++                        address.select();
++                    });
+                   }}
+                   onBlur={() => {
+                     setInputFocused(false);

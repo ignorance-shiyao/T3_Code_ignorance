@@ -1,0 +1,102 @@
+From 0bedf8ad5fedabf29c045e252738feca60b6436d Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 23:25:25 -0500
+Subject: [PATCH 193/209] Remember the task board layout across project views
+
+Restore the explicitly selected list or board layout when the route remounts. Expose the active setting to assistive technology.
+---
+ .../AgentBoardPage.browser.test.tsx           | 31 +++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  | 28 ++++++++++++++---
+ 2 files changed, 54 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index 1d4e11ecd0..7ae7a07ac3 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -421,3 +421,34 @@ it("keeps keyboard focus on task search when Clear filters disappears", async ()
+     else localStorage.setItem(key, before);
+   }
+ });
++
++it("keeps the task layout across project changes and announces which layout is active", async () => {
++  const layoutKey="t3.agent-board.task-layout.v1", surfaceKey="t3.agent-board.surface-tab.v1";
++  const oldLayout=localStorage.getItem(layoutKey),oldSurface=localStorage.getItem(surfaceKey);
++  try {
++    localStorage.removeItem(layoutKey);
++    localStorage.setItem(surfaceKey,"board");
++    await page.viewport(1210,800);
++    {
++      await using screen=await render(<AgentBoardPage/>);
++      const list=screen.getByRole("button",{name:"List view"});
++      await expect.element(screen.getByRole("button",{name:"Board view"})).toBeVisible();
++      await list.click();
++      await expect.element(screen.getByRole("table")).toBeVisible();
++    }
++    {
++      await using screen=await render(<AgentBoardPage initialProjectKey={`${environmentId}:${projectId}`}/>);
++      await expect.element(screen.getByRole("table")).toBeVisible();
++      await expect.element(screen.getByRole("button",{name:"List view"})).toHaveAttribute("aria-pressed","true");
++      await expect.element(screen.getByRole("button",{name:"Board view"})).toHaveAttribute("aria-pressed","false");
++      await screen.getByRole("button",{name:"Board view"}).click();
++      await expect.element(screen.getByRole("button",{name:"Board view"})).toHaveAttribute("aria-pressed","true");
++      await expect.element(screen.getByRole("table")).not.toBeInTheDocument();
++      expect(localStorage.getItem(layoutKey)).toBe("board");
++    }
++  } finally {
++    for(const [key,value] of [[layoutKey,oldLayout],[surfaceKey,oldSurface]] as const){
++      if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
++    }
++  }
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 37639dcc04..d74e5cfffd 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -373,7 +373,23 @@ export function AgentBoardPage({
+       // Ignore storage quota errors.
+     }
+   };
+-  const [viewMode, setViewMode] = useState<"board" | "list">("board");
++  const taskLayoutKey = "t3.agent-board.task-layout.v1";
++  const [viewMode, setViewMode] = useState<"board" | "list">(() => {
++    try {
++      return localStorage.getItem(taskLayoutKey) === "list" ? "list" : "board";
++    } catch {
++      return "board";
++    }
++  });
++  const chooseViewMode = (next: "board" | "list") => {
++    setViewMode(next);
++    try {
++      localStorage.setItem(taskLayoutKey, next);
++    } catch {
++      // The selected layout still works while browser storage is unavailable.
++      return;
++    }
++  };
+   const [narrowStatus, setNarrowStatus] = useState<BoardStatus>("todo");
+   const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
+   const entryInspectorFocus = useRef(entryTask?.id ?? null);
+@@ -1132,16 +1148,18 @@ export function AgentBoardPage({
+                 <button
+                   type="button"
+                   aria-label={gt`List view`}
+-                  onClick={() => setViewMode("list")}
+-                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "list" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
++                  aria-pressed={viewMode === "list"}
++                  onClick={() => chooseViewMode("list")}
++                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ${viewMode === "list" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                 >
+                   <ListIcon aria-hidden="true" className="size-4" />
+                 </button>
+                 <button
+                   type="button"
+                   aria-label={gt`Board view`}
+-                  onClick={() => setViewMode("board")}
+-                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors ${viewMode === "board" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
++                  aria-pressed={viewMode === "board"}
++                  onClick={() => chooseViewMode("board")}
++                  className={`inline-flex size-8 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ${viewMode === "board" ? "bg-primary/12 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                 >
+                   <LayoutGridIcon aria-hidden="true" className="size-4" />
+                 </button>

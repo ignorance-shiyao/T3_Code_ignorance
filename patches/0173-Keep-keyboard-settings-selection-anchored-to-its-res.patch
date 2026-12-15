@@ -1,0 +1,134 @@
+From 64ff76061bc35cef3838e71cc9d2f030685d39ca Mon Sep 17 00:00:00 2001
+From: Dot <dot@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:57:50 -0500
+Subject: [PATCH 173/209] Keep keyboard settings selection anchored to its
+ result
+
+An asynchronous list update can remove an earlier match without removing the selected match. Preserve the selection by stable ID so Enter cannot target a different setting.
+---
+ ...SettingsSidebarNav.narrow.browser.test.tsx | 38 +++++++++++++++++++
+ .../settings/SettingsSidebarNav.tsx           | 22 ++++++-----
+ 2 files changed, 50 insertions(+), 10 deletions(-)
+
+diff --git a/apps/web/src/components/settings/SettingsSidebarNav.narrow.browser.test.tsx b/apps/web/src/components/settings/SettingsSidebarNav.narrow.browser.test.tsx
+index 09fe65f869..f9b16f30f8 100644
+--- a/apps/web/src/components/settings/SettingsSidebarNav.narrow.browser.test.tsx
++++ b/apps/web/src/components/settings/SettingsSidebarNav.narrow.browser.test.tsx
+@@ -75,3 +75,41 @@ it("keeps the desktop settings search available when Escape clears the query", a
+   await expect.element(search).toHaveFocus();
+   expect(screen.router?.state.location.pathname).toBe("/settings/general");
+ });
++
++it("retains a valid active settings result when availability changes mid-search", async () => {
++  setup([
++    { ...THEME_ITEM, id: "theme-alpha", title: "Theme alpha" },
++    { ...THEME_ITEM, id: "theme-beta", title: "Theme beta" },
++    { ...THEME_ITEM, id: "theme-gamma", title: "Theme gamma" },
++  ]);
++  await page.viewport(390, 720);
++  const navigation = () => (
++    <SidebarProvider defaultOpen>
++      <SettingsSidebarNav pathname="/settings/general" />
++    </SidebarProvider>
++  );
++  await using screen = await render(navigation(), { router: "/settings/general" });
++  await page.getByRole("button", { name: "Search settings", exact: true }).click();
++  const search = page.getByRole("combobox", { name: "Search settings", exact: true });
++  await search.fill("theme");
++  await userEvent.keyboard("{ArrowDown}");
++  await expect
++    .element(search)
++    .toHaveAttribute("aria-activedescendant", "settings-search-result-theme-beta");
++  setup([
++    { ...THEME_ITEM, id: "theme-beta", title: "Theme beta" },
++    { ...THEME_ITEM, id: "theme-gamma", title: "Theme gamma" },
++  ]);
++  await screen.rerender(navigation());
++  await expect.element(page.getByRole("option", { name: /Theme beta/ })).toBeVisible();
++  await expect
++    .element(search, { timeout: 1800 })
++    .toHaveAttribute("aria-activedescendant", "settings-search-result-theme-beta");
++  setup([{ ...THEME_ITEM, id: "theme-gamma", title: "Theme gamma" }]);
++  await screen.rerender(navigation());
++  await expect
++    .element(search, { timeout: 1800 })
++    .toHaveAttribute("aria-activedescendant", "settings-search-result-theme-gamma");
++  await expect.element(search).toHaveFocus();
++  await expect.element(search).toHaveValue("theme");
++});
+diff --git a/apps/web/src/components/settings/SettingsSidebarNav.tsx b/apps/web/src/components/settings/SettingsSidebarNav.tsx
+index 172bfa7407..0ad1cc63c1 100644
+--- a/apps/web/src/components/settings/SettingsSidebarNav.tsx
++++ b/apps/web/src/components/settings/SettingsSidebarNav.tsx
+@@ -152,7 +152,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+   const [query, setQuery] = useState("");
+   // Below md the nav is an icon rail; searching expands it over the page.
+   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
+-  const [activeResultIndex, setActiveResultIndex] = useState(0);
++  const [activeResultId, setActiveResultId] = useState<string | null>(null);
+   const [scrollActiveResult, setScrollActiveResult] = useState(true);
+   const searchableItems = useAvailableSettingsSearchItems();
+   const navGroups = settingsNavGroups(
+@@ -162,11 +162,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+   const results = searchSettings(query, searchableItems, m);
+   const isSearching = query.trim().length > 0;
+   const hasResults = results.length > 0;
+-  const maxResultIndex = Math.max(results.length - 1, 0);
+-  // Persist the clamp so a shrink-then-recover of results keeps the clamped highlight.
+-  if (activeResultIndex > maxResultIndex) {
++  const activeMatchIndex = results.findIndex((item) => item.id === activeResultId);
++  const activeResultIndex = activeMatchIndex < 0 ? 0 : activeMatchIndex;
++  // Preserve the same setting across capability and locale changes, not its old row number.
++  // If it disappears, fall back once without jumping back if the setting later returns.
++  if (activeResultId !== null && activeMatchIndex < 0) {
+     setScrollActiveResult(true);
+-    setActiveResultIndex(maxResultIndex);
++    setActiveResultId(null);
+   }
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the find and slash search shortcuts
+@@ -226,7 +228,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+   const clearSearch = () => {
+     setQuery("");
+     setScrollActiveResult(true);
+-    setActiveResultIndex(0);
++    setActiveResultId(null);
+   };
+   const handleSearchResultClick = (item: SettingsSearchItem) => {
+     clearSearch();
+@@ -263,7 +265,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+       event.preventDefault();
+       const next = (activeResultIndex + 1) % results.length;
+       setScrollActiveResult(true);
+-      setActiveResultIndex(next);
++      setActiveResultId(results[next]?.id ?? null);
+       const result = results[next];
+       if (result) preloadSection(result.to);
+       return;
+@@ -272,7 +274,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+       event.preventDefault();
+       const next = (activeResultIndex - 1 + results.length) % results.length;
+       setScrollActiveResult(true);
+-      setActiveResultIndex(next);
++      setActiveResultId(results[next]?.id ?? null);
+       const result = results[next];
+       if (result) preloadSection(result.to);
+       return;
+@@ -314,7 +316,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                 onChange={(event) => {
+                   setQuery(event.currentTarget.value);
+                   setScrollActiveResult(true);
+-                  setActiveResultIndex(0);
++                  setActiveResultId(null);
+                 }}
+                 onKeyDown={handleSearchKeyDown}
+                 onFocus={() => setCompactSearchOpen(true)}
+@@ -386,7 +388,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
+                       className="h-auto min-h-10"
+                       onMouseMove={() => {
+                         setScrollActiveResult(false);
+-                        setActiveResultIndex(index);
++                        setActiveResultId(item.id);
+                       }}
+                       onPointerEnter={() => preloadSection(item.to)}
+                       onClick={() => handleSearchResultClick(item)}

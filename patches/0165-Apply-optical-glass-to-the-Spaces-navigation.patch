@@ -1,0 +1,96 @@
+From 55bab625427fc73c614c8b929086f5d6095847a5 Mon Sep 17 00:00:00 2001
+From: Dot <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 19:49:51 -0500
+Subject: [PATCH 165/209] Apply optical glass to the Spaces navigation
+
+Use the shared toolbar optical layer while preserving the active project, narrow layout and reduced-transparency fallback.
+---
+ .../SpacesPage.narrow.browser.test.tsx        | 31 +++++++++++++++++++
+ apps/web/src/workspace/SpacesPage.tsx         |  8 +++--
+ apps/web/src/workspace/liquidGlass.css        |  7 ++++-
+ 3 files changed, 42 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.narrow.browser.test.tsx b/apps/web/src/workspace/SpacesPage.narrow.browser.test.tsx
+index c439494037..c8ac7f281a 100644
+--- a/apps/web/src/workspace/SpacesPage.narrow.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.narrow.browser.test.tsx
+@@ -41,3 +41,34 @@ it.each(["flat", "liquid-glass"] as const)(
+     await expect.element(screen.getByRole("heading", { name: "Project fixture 01" })).toBeVisible();
+   },
+ );
++
++it("gives narrow Spaces navigation an optical glass layer without losing the current project", async () => {
++  const previous = readUiStylePreferences();
++  try {
++    updateUiStylePreferences({
++      uiStyle: "liquid-glass",
++      reducedTransparency: false,
++      reducedMotion: false,
++    });
++    await page.viewport(390, 844);
++    await using screen = await render(
++      <div style={{ width: "100%", height: "100dvh" }}>
++        <SpacesPage />
++      </div>,
++    );
++    const search = screen.getByRole("searchbox", { name: "Filter spaces..." });
++    const navigation = () => search.element().closest("aside")!;
++    await expect.poll(() => navigation().hasAttribute("data-glass-ready")).toBe(true);
++    await search.fill("fixture 24");
++    const project = screen.getByRole("button", { name: /Project fixture 24/ });
++    await project.click();
++    await expect.element(project).toHaveAttribute("aria-current", "true");
++    updateUiStylePreferences({ reducedTransparency: true });
++    await expect.poll(() => navigation().hasAttribute("data-glass-host")).toBe(false);
++    expect(getComputedStyle(navigation()).backdropFilter).toBe("none");
++    await expect.element(project).toHaveAttribute("aria-current", "true");
++    await expect.element(search).toHaveValue("fixture 24");
++  } finally {
++    updateUiStylePreferences(previous);
++  }
++});
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 928ce95cdf..dda0582c78 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -181,9 +181,11 @@ export function SpacesPage() {
+       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+         <aside
+           data-spaces-navigation=""
+-          className="flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
++          data-glass-host={webglGlassActive ? "" : undefined}
++          className="relative flex max-h-[min(15rem,38dvh)] min-h-0 w-full shrink-0 flex-col border-b border-border/70 bg-card/40 md:max-h-none md:w-72 md:border-r md:border-b-0"
+         >
+-          <div className="shrink-0 p-3">
++          <T3GlassToolbarLayer />
++          <div className="relative z-10 shrink-0 p-3">
+             <InputGroup className="min-w-0">
+               <InputGroupInput
+                 ref={searchRef}
+@@ -226,7 +228,7 @@ export function SpacesPage() {
+             </InputGroup>
+           </div>
+ 
+-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
++          <div className="relative z-10 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+             {filteredProjects.length === 0 ? (
+               <p className="px-2 py-4 text-xs text-muted-foreground">
+                 {gt`No matching project spaces.`}
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index ad5d256767..207c1cfe05 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -882,7 +882,12 @@ html[data-ui-style="liquid-glass"] [data-glass-workspace] {
+ 
+ /* Also prevent a stale per-surface --lg-optics during a preference change. */
+ html[data-ui-style="liquid-glass"][data-reduced-transparency="true"]
+-  :is(.ade-page-header, [data-workspace-toolbar], [data-workspace-filters]) {
++  :is(
++    .ade-page-header,
++    [data-workspace-toolbar],
++    [data-workspace-filters],
++    [data-spaces-navigation]
++  ) {
+   -webkit-backdrop-filter: none !important;
+   backdrop-filter: none !important;
+ }

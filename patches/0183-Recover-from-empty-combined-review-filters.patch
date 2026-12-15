@@ -1,0 +1,99 @@
+From 750c7b47855ab57b5233d1f978cab8b6e7690c1b Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 22:14:49 -0500
+Subject: [PATCH 183/209] Recover from empty combined review filters
+
+Offer a reset in the filtered empty state. Keep the draft intact and place keyboard focus at the status control.
+---
+ ...wCenterPage.reset-filters.browser.test.tsx | 39 +++++++++++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   | 24 ++++++++++--
+ 2 files changed, 60 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/workspace/ReviewCenterPage.reset-filters.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.reset-filters.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.reset-filters.browser.test.tsx
+new file mode 100644
+index 0000000000..ced190ed27
+--- /dev/null
++++ b/apps/web/src/workspace/ReviewCenterPage.reset-filters.browser.test.tsx
+@@ -0,0 +1,39 @@
++import { expect, it } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../test/render";
++import { ReviewCenterPage } from "./ReviewCenterPage";
++
++it("clears the category and status filters from no results without clearing the draft", async () => {
++  const key = "t3code:review-center:v1";
++  const previous = localStorage.getItem(key);
++  try {
++    localStorage.setItem(key, JSON.stringify([{
++      id: "review-filter-fixture",
++      kind: "code_diff",
++      status: "resolved",
++      title: "Existing review record",
++      detail: "",
++      createdAt: "",
++      updatedAt: "",
++    }]));
++    await page.viewport(390, 850);
++    await using screen = await render(<ReviewCenterPage />);
++    const title = screen.getByRole("textbox", { name: "Title", exact: true });
++    await title.fill("Unsaved field note");
++    await screen.getByRole("radio", { name: "Design", exact: true }).click();
++    const status = screen.getByRole("combobox", { name: "Filter by status" });
++    await status.selectOptions("pending");
++    await expect.element(screen.getByText("Existing review record")).not.toBeInTheDocument();
++    const reset = screen.getByRole("button", { name: "Reset", exact: true });
++    (reset.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByText("Existing review record")).toBeVisible();
++    await expect.element(status).toHaveValue("all");
++    await expect.element(status).toHaveFocus();
++    await expect.element(title).toHaveValue("Unsaved field note");
++  } finally {
++    if (previous === null) localStorage.removeItem(key);
++    else localStorage.setItem(key, previous);
++  }
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index 1bb1f5cc66..c9f24a6a66 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -121,6 +121,7 @@ export function ReviewCenterPage() {
+     transitionReviewItem(id, state);
+   };
+ 
++  const hasFilters = kindFilter !== "all" || statusFilter !== "all";
+   const actionableCount = visibleItems.filter((item) => item.status !== "resolved").length;
+ 
+   const draftTarget = draftKind === "design_annotation" ? draftDesignTarget : draftFileTarget;
+@@ -474,9 +475,26 @@ export function ReviewCenterPage() {
+               <p className="mt-2 text-sm font-medium text-foreground">
+                 {gt`No review items match the current filter`}
+               </p>
+-              <p className="mt-0.5 text-xs text-muted-foreground">
+-                {gt`Add a code comment, design annotation, or acceptance check above to start a verification loop.`}
+-              </p>
++              {hasFilters ? (
++                <Button
++                  type="button"
++                  size="xs"
++                  variant="outline"
++                  className="mt-3"
++                  onClick={() => {
++                    statusControl.current?.focus();
++                    setKindFilter("all");
++                    setStatusFilter("all");
++                  }}
++                >
++                  <RotateCcwIcon className="size-3.5" aria-hidden="true" />
++                  {gt`Reset`}
++                </Button>
++              ) : (
++                <p className="mt-0.5 text-xs text-muted-foreground">
++                  {gt`Add a code comment, design annotation, or acceptance check above to start a verification loop.`}
++                </p>
++              )}
+             </div>
+           ) : (
+             <div className="space-y-2.5">

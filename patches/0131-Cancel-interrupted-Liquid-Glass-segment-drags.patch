@@ -1,0 +1,156 @@
+From 243b590503e25fa64f524b0e00b3e5c65780d165 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:35:07 -0500
+Subject: [PATCH 131/209] Cancel interrupted Liquid Glass segment drags
+
+Restore the selected highlight on focus loss or page hide without clicking the hovered segment or recreating the canvas.
+---
+ .../T3GlassLens.blur.browser.test.tsx         | 78 +++++++++++++++++++
+ .../liquid-glass-ui/UPSTREAM_SOURCE.md        |  2 +-
+ .../liquid-glass-ui/vendor/glass-lens.tsx     | 23 ++++++
+ 3 files changed, 102 insertions(+), 1 deletion(-)
+ create mode 100644 apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx b/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx
+new file mode 100644
+index 0000000000..c765b9f79c
+--- /dev/null
++++ b/apps/web/src/workspace/liquid-glass-ui/T3GlassLens.blur.browser.test.tsx
+@@ -0,0 +1,78 @@
++import { useState } from "react";
++import { expect, it } from "vite-plus/test";
++import { render } from "../../../test/render";
++import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
++import "~/index.css";
++import { readUiStylePreferences, updateUiStylePreferences } from "../uiStyleStore";
++
++function Fixture() {
++  const [mode, setMode] = useState<readonly string[]>(["all"]);
++  return (
++    <ToggleGroup
++      value={mode}
++      onValueChange={(next) => {
++        if (next.length) setMode(next);
++      }}
++      aria-label="Preview scope"
++    >
++      <Toggle value="all">All</Toggle>
++      <Toggle value="active">Active</Toggle>
++    </ToggleGroup>
++  );
++}
++
++it.each(["blur", "hidden"] as const)(
++  "drops the dragged lens on %s without selecting the hovered option",
++  async (mode) => {
++    const prior = readUiStylePreferences();
++    try {
++      updateUiStylePreferences({
++        uiStyle: "liquid-glass",
++        reducedMotion: false,
++        reducedTransparency: false,
++      });
++      await using screen = await render(<Fixture />);
++      const selected = screen.getByRole("radio", { name: "All", exact: true });
++      const alternative = screen.getByRole("radio", { name: "Active", exact: true });
++      const group = selected.element().closest("[data-glass-host]");
++      expect(group).not.toBeNull();
++      const canvas = group!.querySelector("canvas");
++      await new Promise((r) => setTimeout(r, 160));
++      const a = selected.element().getBoundingClientRect(),
++        b = alternative.element().getBoundingClientRect();
++      const pointer = (r: DOMRect) => ({
++        pointerId: 12,
++        pointerType: "mouse",
++        button: 0,
++        bubbles: true,
++        clientX: r.x + r.width / 2,
++        clientY: r.y + r.height / 2,
++      });
++      selected.element().dispatchEvent(new PointerEvent("pointerdown", pointer(a)));
++      window.dispatchEvent(new PointerEvent("pointermove", pointer(b)));
++      await expect
++        .poll(() => group!.hasAttribute("data-glass-moving"), { timeout: 5000 })
++        .toBe(true);
++      if (mode === "blur") window.dispatchEvent(new FocusEvent("blur"));
++      else {
++        Object.defineProperty(document, "hidden", { value: true, configurable: true });
++        try {
++          document.dispatchEvent(new Event("visibilitychange"));
++        } finally {
++          Reflect.deleteProperty(document, "hidden");
++        }
++      }
++      await expect
++        .poll(() => group!.hasAttribute("data-glass-moving"), { timeout: 1800 })
++        .toBe(false);
++      expect(group!.querySelector("canvas")).toBe(canvas);
++      await expect.element(selected).toHaveAttribute("aria-checked", "true");
++      await expect.element(alternative).toHaveAttribute("aria-checked", "false");
++      await alternative.click();
++      await expect.element(alternative).toHaveAttribute("aria-checked", "true");
++    } finally {
++      updateUiStylePreferences(prior);
++    }
++  },
++  15000,
++);
+diff --git a/apps/web/src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md b/apps/web/src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md
+index c91c8bd351..6334ca7c06 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md
++++ b/apps/web/src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md
+@@ -6,5 +6,5 @@
+ - **License**: MIT License (Copyright (c) 2026 Bilal Abdullah Gürşen — see [vendor/LICENSE](./vendor/LICENSE))
+ - **Integration Boundary**:
+   - Core zero-dependency WebGL2 optical engine (`engine.ts`), DOM backdrop sampler (`dom-snapshot.ts`), and optical primitives (`glass-layer.tsx`, `glass-lens.tsx`, `glass-popup.tsx`, `glass-card.tsx`) are vendored under `vendor/`; T3 does not change the shader constants or spring physics.
+-  - Local lifecycle integration in `engine.ts` and `glass-layer.tsx`: release interrupted pointer, pull and activation lighting on window blur or while the document is hidden, without reinitializing the backdrop or changing normal clicks.
++  - Local lifecycle integration in `engine.ts` `glass-layer.tsx`, and `glass-lens.tsx`: release interrupted pointer, pull and activation lighting on window blur or while the document is hidden, without reinitializing the backdrop or changing normal clicks. An interrupted segmented drag returns to the existing selection and does not commit the hovered option.
+   - All T3 Code style-mode gating (`T3 Flat` zero-init, `Liquid Glass` opt-in, `Reduce transparency` & `Reduce motion` degradation) lives in [T3LiquidGlassAdapter.tsx](./T3LiquidGlassAdapter.tsx).
+diff --git a/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx b/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx
+index 30fc68133a..990fc2d48d 100644
+--- a/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx
++++ b/apps/web/src/workspace/liquid-glass-ui/vendor/glass-lens.tsx
+@@ -600,6 +600,25 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
+       addEventListener('pointercancel', onUp)
+       engine.wake()
+     }
++    // T3: an interrupted drag must not commit the hovered option, or leave the
++    // selected highlight hidden by a lens whose pointerup went to another window.
++    const onWindowBlur = () => {
++      if (finger === -1 && !pressed && !apart) return
++      finger = -1
++      pressed = moved = false
++      dragX = dragY = null
++      removeEventListener('pointermove', onMove)
++      removeEventListener('pointerup', onUp)
++      removeEventListener('pointercancel', onUp)
++      clearTimeout(holdTimer)
++      clearTimeout(graceTimer)
++      holdTimer = graceTimer = 0
++      if (active || apart || fade) stop()
++      engine.wake()
++    }
++    const onVisibilityChange = () => {
++      if (document.hidden) onWindowBlur()
++    }
+     const onKey = () => {
+       byKey = true
+     }
+@@ -609,6 +628,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
+     root.addEventListener('pointerdown', onDown)
+     root.addEventListener('keydown', onKey, { capture: true })
+     root.addEventListener('dragstart', onDragStart)
++    window.addEventListener('blur', onWindowBlur)
++    document.addEventListener('visibilitychange', onVisibilityChange)
+     const touchAction = root.style.touchAction
+     syncOrientation()
+     const mo = new MutationObserver(() => syncOrientation())
+@@ -633,6 +654,8 @@ export function GlassLens({ value, orientation, disabled = false }: GlassLensPro
+       root.removeEventListener('pointerdown', onDown)
+       root.removeEventListener('keydown', onKey, { capture: true })
+       root.removeEventListener('dragstart', onDragStart)
++      window.removeEventListener('blur', onWindowBlur)
++      document.removeEventListener('visibilitychange', onVisibilityChange)
+       removeEventListener('pointermove', onMove)
+       removeEventListener('pointerup', onUp)
+       removeEventListener('pointercancel', onUp)

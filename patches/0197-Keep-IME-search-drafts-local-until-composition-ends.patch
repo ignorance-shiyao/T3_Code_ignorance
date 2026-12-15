@@ -1,0 +1,130 @@
+From 01f94a64bc528b7bf92809f532ac8c39a15bd575 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 14 Dec 2026 23:53:50 -0500
+Subject: [PATCH 197/209] Keep IME search drafts local until composition ends
+
+Issues and pull requests now publish the committed input once without routing intermediate composition text.
+---
+ .../pullRequest/PullRequestListFilters.tsx    | 40 ++++++++++++++-----
+ .../PullRequestSearchInput.browser.test.tsx   | 33 ++++++++++++++-
+ 2 files changed, 61 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/src/components/pullRequest/PullRequestListFilters.tsx b/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
+index 69b8e8e715..48a72ecda6 100644
+--- a/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
+@@ -120,12 +120,19 @@ export function PullRequestSearchInput({
+ }) {
+   const gt = useGT();
+   const inputRef = useRef<HTMLInputElement>(null);
++  const composing = useRef(false);
++  const lastPublished = useRef(value);
+   const [draft, setDraft] = useState<string | null>(null);
+   const query = draft ?? value;
++  const publish = (next: string) => {
++    if (next === lastPublished.current) return;
++    lastPublished.current = next;
++    onChange(next);
++  };
+   const clearSearch = () => {
+     inputRef.current?.focus({ preventScroll: true });
+     setDraft("");
+-    onChange("");
++    publish("");
+   };
+   return (
+     <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
+@@ -138,24 +145,35 @@ export function PullRequestSearchInput({
+         type="text"
+         role="searchbox"
+         value={query}
+-        onFocus={() => setDraft(value)}
++        onFocus={() => {
++          lastPublished.current = value;
++          setDraft(value);
++        }}
+         onBlur={() => setDraft(null)}
++        onCompositionStart={() => { composing.current = true; }}
++        onCompositionEnd={(event) => {
++          composing.current = false;
++          const next = event.currentTarget.value;
++          setDraft(next);
++          publish(next);
++        }}
+         onChange={(event) => {
+-          setDraft(event.currentTarget.value);
+-          onChange(event.currentTarget.value);
+-          if ((event.nativeEvent as InputEvent).inputType === "insertFromPaste") {
+-            onSubmit(event.currentTarget.value);
+-          }
++          const next = event.currentTarget.value;
++          const native = event.nativeEvent as InputEvent;
++          setDraft(next);
++          if (composing.current || native.isComposing) return;
++          publish(next);
++          if (native.inputType === "insertFromPaste") onSubmit(next);
+         }}
+         onKeyDown={(event) => {
+-          const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+-          if (event.key === "Enter" && !composing) onSubmit(event.currentTarget.value);
++          const inputIsComposing = composing.current || event.nativeEvent.isComposing || event.keyCode === 229;
++          if (event.key === "Enter" && !inputIsComposing) onSubmit(event.currentTarget.value);
+           if (event.key !== "Escape" || event.defaultPrevented) return;
+           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+-          if (!composing && !event.currentTarget.value) return;
++          if (!inputIsComposing && !event.currentTarget.value) return;
+           // The pull requests page leaves on an Escape that reaches it.
+           event.stopPropagation();
+-          if (composing) return;
++          if (inputIsComposing) return;
+           clearSearch();
+         }}
+         placeholder={placeholder}
+diff --git a/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx b/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
+index 7474ebc92d..f94452b989 100644
+--- a/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
++++ b/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
+@@ -1,7 +1,7 @@
+ import { useState } from "react";
+ import { expect, it, vi } from "vite-plus/test";
+ import { userEvent } from "vite-plus/test/browser";
+-import { render } from "../../../test/render";
++import { act, render } from "../../../test/render";
+ import { PullRequestSearchInput } from "./PullRequestListFilters";
+ 
+ it.each(["Search pull requests", "Search issues"])(
+@@ -49,3 +49,34 @@ it.each(["Search pull requests", "Search issues"])(
+     await expect.element(input).toHaveFocus();
+   },
+ );
++
++it.each(["Search pull requests","Search issues"])(
++  "keeps IME composition local before publishing the final %s query",
++  async(label)=>{
++    const change=vi.fn(),submit=vi.fn();
++    await using screen=await render(<PullRequestSearchInput value="" label={label} placeholder={label}
++      onChange={change} onSubmit={submit}/>);
++    const locator=screen.getByRole("searchbox",{name:label});
++    const field=locator.element() as HTMLInputElement;
++    field.focus();
++    const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!;
++    await act(()=>{
++      field.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true,data:""}));
++      setValue.call(field,"xing");
++      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertCompositionText",data:"xing",isComposing:true}));
++    });
++    await expect.element(locator).toHaveValue("xing");
++    expect(change).not.toHaveBeenCalled();
++    await act(()=>{
++      field.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,isComposing:true}));
++      setValue.call(field,"现场告警");
++      field.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:"现场告警"}));
++      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:"现场告警"}));
++    });
++    await expect.element(locator).toHaveValue("现场告警");
++    expect(change).toHaveBeenCalledExactlyOnceWith("现场告警");
++    expect(submit).not.toHaveBeenCalled();
++    await userEvent.keyboard("{Enter}");
++    expect(submit).toHaveBeenCalledExactlyOnceWith("现场告警");
++  },
++);

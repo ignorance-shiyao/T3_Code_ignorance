@@ -1,0 +1,146 @@
+From e0e9fb1bd899354b9723ec18f8827b8ea5f27402 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 14:23:53 -0500
+Subject: [PATCH 134/209] Match device host editor fields to shared Liquid
+ Glass
+
+Reuse scoped surface styling while leaving endpoint validation, saved values and connection checks unchanged.
+---
+ .../DeviceHostEditor.browser.test.tsx         | 72 +++++++++++++++++++
+ .../components/settings/DeviceHostEditor.tsx  |  1 +
+ apps/web/src/workspace/liquidGlass.css        | 21 +++++-
+ 3 files changed, 91 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx
+
+diff --git a/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx b/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx
+new file mode 100644
+index 0000000000..66726589fc
+--- /dev/null
++++ b/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx
+@@ -0,0 +1,72 @@
++import "~/index.css";
++
++import { RegistryProvider } from "@effect/atom-react";
++import { DeviceHostId } from "@t3tools/contracts";
++import { expect, it, vi } from "vite-plus/test";
++import { page } from "vite-plus/test/browser";
++import { render } from "../../../test/render";
++import { DeviceHostEditor } from "./DeviceHostEditor";
++
++it("keeps device-host fields consistent in glass without sending any connection check", async () => {
++  const html = document.documentElement;
++  const original = html.getAttribute("data-ui-style");
++  const transparency = html.getAttribute("data-reduced-transparency");
++  try {
++    await page.viewport(840, 600);
++    html.dataset.uiStyle = "flat";
++    const save = vi.fn();
++    await using screen = await render(
++      <RegistryProvider>
++        <DeviceHostEditor
++          host={{
++            id: DeviceHostId.make("example-host"),
++            kind: "ssh",
++            label: "Synthetic machine",
++            target: "synthetic.invalid",
++            port: 2222,
++          }}
++          isNew={false}
++          targets={[]}
++          busy={false}
++          onSave={save}
++          onClose={vi.fn()}
++        />
++      </RegistryProvider>,
++    );
++    const address = screen.getByRole("textbox", { name: "SSH target" });
++    const port = screen.getByRole("spinbutton", { name: "Port" });
++    await expect.element(address).toHaveValue("synthetic.invalid");
++    await expect.element(port).toHaveValue(2222);
++    const flat = getComputedStyle(address.element()).borderRadius;
++    html.dataset.uiStyle = "liquid-glass";
++    expect(getComputedStyle(address.element()).borderRadius).toBe("10px");
++    expect(getComputedStyle(port.element()).borderRadius).toBe("10px");
++    await address.fill("fixture.invalid");
++    await port.fill("65536");
++    const submit = screen.getByRole("button", { name: "Save host" });
++    await expect.element(submit).toBeDisabled();
++    await port.fill("2002");
++    expect(save).not.toHaveBeenCalled();
++    html.dataset.reducedTransparency = "true";
++    const canvas = document.createElement("canvas");
++    canvas.width = canvas.height = 1;
++    const ctx = canvas.getContext("2d")!;
++    ctx.fillStyle = getComputedStyle(
++      address.element().closest('[data-slot="input-control"]')!,
++    ).backgroundColor;
++    ctx.fillRect(0, 0, 1, 1);
++    expect(ctx.getImageData(0, 0, 1, 1).data[3]).toBe(255);
++    html.dataset.uiStyle = "flat";
++    expect(getComputedStyle(address.element()).borderRadius).toBe(flat);
++    await submit.click();
++    expect(save).toHaveBeenCalledOnce();
++    expect(save).toHaveBeenCalledWith(
++      expect.objectContaining({ target: "fixture.invalid", port: 2002 }),
++    );
++  } finally {
++    if (original === null) html.removeAttribute("data-ui-style");
++    else html.setAttribute("data-ui-style", original);
++    if (transparency === null) html.removeAttribute("data-reduced-transparency");
++    else html.setAttribute("data-reduced-transparency", transparency);
++  }
++}, 25000);
+diff --git a/apps/web/src/components/settings/DeviceHostEditor.tsx b/apps/web/src/components/settings/DeviceHostEditor.tsx
+index aba1f3e1c7..b84be2224c 100644
+--- a/apps/web/src/components/settings/DeviceHostEditor.tsx
++++ b/apps/web/src/components/settings/DeviceHostEditor.tsx
+@@ -100,6 +100,7 @@ function DeviceHostEditorForm({
+       : gt`Check access before saving`;
+   return (
+     <form
++      data-device-host-editor=""
+       className="flex min-h-0 flex-col"
+       onSubmit={(event) => {
+         event.preventDefault();
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 267d74a041..a3611e43d6 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -431,19 +431,34 @@ html[data-ui-style="liquid-glass"] [data-slot="sheet-popup"] {
+ /* Settings editors use the same shallow field glass as compact controls.
+    No nested blur layer; reduced transparency resolves the shared surface to an opaque token. */
+ html[data-ui-style="liquid-glass"]
+-  :is([data-scheduled-task-editor], [data-mcp-server-editor], [data-branch-naming-fields])
++  :is(
++    [data-scheduled-task-editor],
++    [data-mcp-server-editor],
++    [data-branch-naming-fields],
++    [data-device-host-editor]
++  )
+   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"]) {
+   border-radius: var(--lg-radius-control);
+   background-color: var(--lg-surface-standard);
+ }
+ html[data-ui-style="liquid-glass"]
+-  :is([data-scheduled-task-editor], [data-mcp-server-editor], [data-branch-naming-fields])
++  :is(
++    [data-scheduled-task-editor],
++    [data-mcp-server-editor],
++    [data-branch-naming-fields],
++    [data-device-host-editor]
++  )
+   :is([data-slot="input-control"], [data-slot="textarea-control"], [data-slot="select-trigger"])
+   :where([data-slot="input"], [data-slot="textarea"]) {
+   background-color: transparent;
+ }
+ html[data-ui-style="liquid-glass"]
+-  :is([data-scheduled-task-editor], [data-mcp-server-editor], [data-branch-naming-fields])
++  :is(
++    [data-scheduled-task-editor],
++    [data-mcp-server-editor],
++    [data-branch-naming-fields],
++    [data-device-host-editor]
++  )
+   :is(
+     [data-slot="input-control"],
+     [data-slot="textarea-control"],

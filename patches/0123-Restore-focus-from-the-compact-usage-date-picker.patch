@@ -1,0 +1,346 @@
+From 3e733f5974abfc091ed530be81ab6348be2513a2 Mon Sep 17 00:00:00 2001
+From: Ignorance Edition <ignition@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 11:59:21 -0500
+Subject: [PATCH 123/209] Restore focus from the compact usage date picker
+
+Anchor the date dialog to the real period button and wait for the select list to close. Preserve keyboard focus when users cancel, apply, or reopen the dialog.
+---
+ .../usage/UsageCustomDateRangePopover.tsx     |  37 ++++--
+ .../UsagePage.custom-range.browser.test.tsx   |  93 +++++++++++++
+ apps/web/src/components/usage/UsagePage.tsx   | 124 ++++++++++--------
+ 3 files changed, 188 insertions(+), 66 deletions(-)
+ create mode 100644 apps/web/src/components/usage/UsagePage.custom-range.browser.test.tsx
+
+diff --git a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+index c42d67ef6b..25c825e61d 100644
+--- a/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
++++ b/apps/web/src/components/usage/UsageCustomDateRangePopover.tsx
+@@ -1,11 +1,11 @@
+ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+ import { useGT, useLocale } from "gt-react";
+-import { useState } from "react";
++import { useRef, useState, type RefObject } from "react";
+ import { UsageDay, type UsageSummaryInput } from "@t3tools/contracts";
+ 
+ import { cn } from "../../lib/utils";
+ import { Button } from "../ui/button";
+-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
++import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ 
+ const RANGE_ZH = {
+   rangeCaption: "自定义日期范围",
+@@ -139,7 +139,8 @@ export interface UsageCustomDateRangePopoverProps {
+   readonly sinceDay: string;
+   readonly untilDay: string;
+   readonly onApply: (sinceDay: string, untilDay: string) => void;
+-  readonly trigger: React.ReactElement;
++  readonly trigger?: React.ReactElement;
++  readonly anchor?: RefObject<HTMLButtonElement | null>;
+ }
+ 
+ export function UsageCustomDateRangePopover({
+@@ -149,10 +150,12 @@ export function UsageCustomDateRangePopover({
+   untilDay,
+   onApply,
+   trigger,
++  anchor,
+ }: UsageCustomDateRangePopoverProps) {
+   const gt = useGT();
+   const locale = useLocale();
+   const isZh = locale.toLowerCase().startsWith("zh");
++  const firstDateField = useRef<HTMLButtonElement>(null);
+   const [todayIso, setTodayIso] = useState(() => formatLocalIsoDate(new Date()));
+ 
+   const [draftSince, setDraftSince] = useState(sinceDay);
+@@ -264,9 +267,26 @@ export function UsageCustomDateRangePopover({
+     draftSince <= draftUntil ? [draftSince, draftUntil] : [draftUntil, draftSince];
+ 
+   return (
+-    <Popover open={open} onOpenChange={handleOpenChange}>
+-      <PopoverTrigger render={trigger} />
+-      <PopoverPopup align="end" sideOffset={6} className="w-72">
++    <Popover open={open} onOpenChange={handleOpenChange} modal={anchor ? "trap-focus" : undefined}>
++      {trigger ? <PopoverTrigger render={trigger} /> : null}
++      <PopoverPopup
++        anchor={anchor}
++        initialFocus={anchor ? firstDateField : undefined}
++        finalFocus={anchor}
++        onKeyDown={
++          anchor
++            ? (event) => {
++                if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
++                event.preventDefault();
++                event.stopPropagation();
++                handleOpenChange(false);
++              }
++            : undefined
++        }
++        align="end"
++        sideOffset={6}
++        className="w-72"
++      >
+         <div className="space-y-3 p-1">
+           <div className="flex items-center justify-between">
+             <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+@@ -277,6 +297,7 @@ export function UsageCustomDateRangePopover({
+ 
+           <div className="grid grid-cols-2 gap-1.5">
+             <button
++              ref={firstDateField}
+               type="button"
+               onClick={() => setPickingEnd(false)}
+               className={cn(
+@@ -397,9 +418,9 @@ export function UsageCustomDateRangePopover({
+           </div>
+ 
+           <div className="flex items-center justify-end gap-1.5 border-t border-border/60 pt-2">
+-            <Button type="button" variant="ghost" size="xs" onClick={() => onOpenChange(false)}>
++            <PopoverClose render={<Button type="button" variant="ghost" size="xs" />}>
+               {isZh ? RANGE_ZH.cancel : gt`Cancel`}
+-            </Button>
++            </PopoverClose>
+             <Button
+               type="button"
+               size="xs"
+diff --git a/apps/web/src/components/usage/UsagePage.custom-range.browser.test.tsx b/apps/web/src/components/usage/UsagePage.custom-range.browser.test.tsx
+new file mode 100644
+index 0000000000..a35404aca6
+--- /dev/null
++++ b/apps/web/src/components/usage/UsagePage.custom-range.browser.test.tsx
+@@ -0,0 +1,93 @@
++import { RegistryContext } from "@effect/atom-react";
++import { EnvironmentId, USAGE_CONTRACT_VERSION } from "@t3tools/contracts";
++import { mergeUsage } from "@t3tools/shared/usageMerge";
++import { afterEach, expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import { appAtomRegistry } from "../../rpc/atomRegistry";
++import { updateUiStylePreferences } from "../../workspace/uiStyleStore";
++import { render } from "../../../test/render";
++import { UsagePage } from "./UsagePage";
++import { saveUsagePagePreferences } from "./usagePagePreferences";
++
++vi.mock(import("../../state/usage"), async (original) => {
++  const actual = await original();
++  const environments = ["Alpha", "Beta"].map((label) => ({
++    environmentId: EnvironmentId.make(label.toLowerCase()),
++    label,
++    pinned: false,
++    accessRequests: [],
++    isPending: false,
++    canReadDiagnostics: false,
++    isConnected: false,
++    error: null,
++    summary: null,
++  }));
++  return {
++    ...actual,
++    useUsage: (_input, ids) => ({
++      merged: mergeUsage([], USAGE_CONTRACT_VERSION),
++      environments,
++      selectedEnvironments:
++        ids === null || ids === undefined
++          ? environments
++          : environments.filter((e) => ids.has(e.environmentId)),
++      shown: null,
++      isPartial: false,
++      isPending: false,
++      refresh: async () => undefined,
++    }),
++  };
++});
++vi.mock(import("./UsageLimits"), () => ({ UsageLimitsSection: () => <p>Limits fixture</p> }));
++
++afterEach(() => {
++  document.documentElement.classList.remove("dark");
++  updateUiStylePreferences({ uiStyle: "flat", reducedTransparency: false });
++  localStorage.removeItem("t3code:usage-page-preferences:v1");
++});
++
++it("opens mobile dates from the real period selector and restores focus after every exit", async () => {
++  saveUsagePagePreferences({ metric: "cost", windowDays: 30 });
++  const container = document.createElement("div");
++  container.style.width = "320px";
++  await using screen = await render(
++    <RegistryContext.Provider value={appAtomRegistry}>
++      <UsagePage />
++    </RegistryContext.Provider>,
++    { container, router: "/usage" },
++  );
++  const period = screen.getByRole("combobox", { name: "Usage period" });
++  const popover = page.getByText("Custom date range", { exact: true });
++  const open = async () => {
++    period.element().focus();
++    await userEvent.keyboard("{Enter}");
++    const custom = page.getByRole("option", { name: "Custom", exact: true });
++    await expect.element(custom).toBeVisible();
++    custom.element().focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(popover).toBeVisible();
++    const date = page.getByRole("button", { name: /^Start/ });
++    await expect.element(date).toHaveFocus();
++  };
++  const close = async () => {
++    await expect.element(popover).not.toBeInTheDocument();
++    await expect.element(period).toHaveFocus();
++  };
++  await expect.element(period).toBeVisible();
++  expect(period.element().parentElement?.getAttribute("tabindex")).toBeNull();
++  await open();
++  await userEvent.keyboard("{Escape}");
++  await close();
++  await open();
++  await page.getByRole("button", { name: "Cancel", exact: true }).click();
++  await close();
++  await open();
++  await page.getByRole("button", { name: "Apply", exact: true }).click();
++  await close();
++  await expect.element(period).toHaveTextContent("Custom");
++  await open();
++  await userEvent.keyboard("{Escape}");
++  await close();
++}, 60000);
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
+index 2dff104a5c..28b1bc8139 100644
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -244,6 +244,8 @@ export function UsagePage() {
+     return shortcut ? gt`${{ label: m(option.label) }} (${{ shortcut }})` : m(option.label);
+   };
+   const [customPopoverTarget, setCustomPopoverTarget] = useState<"desktop" | "mobile" | null>(null);
++  const mobilePeriodTrigger = useRef<HTMLButtonElement>(null);
++  const openMobileDateOnClose = useRef(false);
+   const [windowSelection, setWindowSelection] = useState(() => {
+     const todayIso = formatLocalIsoDate(new Date());
+     const defaultCustomSince = makeWindow(30, undefined, "day").sinceDay;
+@@ -721,65 +723,71 @@ export function UsagePage() {
+       </div>
+       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
+         {showingLimits ? null : (
+-          <UsageCustomDateRangePopover
+-            open={customPopoverTarget === "mobile"}
+-            onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "mobile" : null)}
+-            sinceDay={customSinceDay}
+-            untilDay={customUntilDay}
+-            onApply={selectCustomWindow}
+-            trigger={
+-              <div className="inline-flex">
+-                <Select
+-                  value={activePeriodValue}
+-                  onValueChange={(value) => {
+-                    if (!value) return;
+-                    if (value === "today") {
+-                      selectTodayWindow();
+-                      return;
+-                    }
+-                    if (value === "all") {
+-                      selectAllWindow();
+-                      return;
+-                    }
+-                    if (value === "custom") {
+-                      setCustomPopoverTarget("mobile");
+-                      return;
+-                    }
+-                    selectWindow(Number(value));
+-                  }}
+-                >
+-                  <SelectTrigger
+-                    aria-label={gt`Usage period`}
+-                    size="compact"
+-                    variant="ghost"
+-                    className="w-auto min-w-0"
++          <>
++            <Select
++              value={activePeriodValue}
++              onOpenChangeComplete={(open) => {
++                if (!open && openMobileDateOnClose.current) {
++                  openMobileDateOnClose.current = false;
++                  setCustomPopoverTarget("mobile");
++                }
++              }}
++              onValueChange={(value) => {
++                if (!value) return;
++                if (value === "today") {
++                  selectTodayWindow();
++                  return;
++                }
++                if (value === "all") {
++                  selectAllWindow();
++                  return;
++                }
++                if (value === "custom") {
++                  openMobileDateOnClose.current = true;
++                  return;
++                }
++                selectWindow(Number(value));
++              }}
++            >
++              <SelectTrigger
++                ref={mobilePeriodTrigger}
++                aria-label={gt`Usage period`}
++                size="compact"
++                variant="ghost"
++                className="w-auto min-w-0"
++              >
++                <SelectValue>{windowOptionLabel}</SelectValue>
++              </SelectTrigger>
++              <SelectPopup align="end" alignItemWithTrigger={false}>
++                <SelectItem value="today" title={todayRangeLabel}>
++                  {todayRangeLabel}
++                </SelectItem>
++                {WINDOW_OPTIONS.map((option) => (
++                  <SelectItem
++                    key={option.days}
++                    value={String(option.days)}
++                    title={shortcutTitle(option)}
+                   >
+-                    <SelectValue>{windowOptionLabel}</SelectValue>
+-                  </SelectTrigger>
+-                  <SelectPopup align="end" alignItemWithTrigger={false}>
+-                    <SelectItem value="today" title={todayRangeLabel}>
+-                      {todayRangeLabel}
+-                    </SelectItem>
+-                    {WINDOW_OPTIONS.map((option) => (
+-                      <SelectItem
+-                        key={option.days}
+-                        value={String(option.days)}
+-                        title={shortcutTitle(option)}
+-                      >
+-                        {m(option.label)}
+-                      </SelectItem>
+-                    ))}
+-                    <SelectItem value="all" title={allRangeLabel}>
+-                      {allRangeLabel}
+-                    </SelectItem>
+-                    <SelectItem value="custom" title={customRangeLabel}>
+-                      {customRangeLabel}
+-                    </SelectItem>
+-                  </SelectPopup>
+-                </Select>
+-              </div>
+-            }
+-          />
++                    {m(option.label)}
++                  </SelectItem>
++                ))}
++                <SelectItem value="all" title={allRangeLabel}>
++                  {allRangeLabel}
++                </SelectItem>
++                <SelectItem value="custom" title={customRangeLabel}>
++                  {customRangeLabel}
++                </SelectItem>
++              </SelectPopup>
++            </Select>
++            <UsageCustomDateRangePopover
++              open={customPopoverTarget === "mobile"}
++              onOpenChange={(nextOpen) => setCustomPopoverTarget(nextOpen ? "mobile" : null)}
++              sinceDay={customSinceDay}
++              untilDay={customUntilDay}
++              onApply={selectCustomWindow}
++              anchor={mobilePeriodTrigger}
++            />
++          </>
+         )}
+         <Select
+           value={metric}

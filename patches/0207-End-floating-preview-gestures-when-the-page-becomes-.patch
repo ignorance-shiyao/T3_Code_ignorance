@@ -1,0 +1,81 @@
+From 0d5d7bccdef4355484fead66b3e11654159ceab7 Mon Sep 17 00:00:00 2001
+From: dot <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 01:19:35 -0500
+Subject: [PATCH 207/209] End floating preview gestures when the page becomes
+ hidden
+
+Release pointer capture and settle the last valid size when document visibility changes even if the window blur event does not fire.
+---
+ ...reviewMiniPlayer.keyboard.browser.test.tsx | 39 +++++++++++++++++++
+ .../preview/ThreadPreviewMiniPlayer.tsx       |  7 +++-
+ 2 files changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx
+index a698fcce59..eb7c07f304 100644
+--- a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx
++++ b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx
+@@ -62,3 +62,42 @@ it("resizes the floating preview with the keyboard without losing focus or aspec
+     store.close(thread);
+   }
+ },18000);
++
++it("releases a resize when the document becomes hidden without a window blur",async()=>{
++  const store=usePreviewMiniPlayerStore.getState();
++  store.open(thread,source);
++  store.resize(thread,key,286,{x:570,y:75});
++  const original=Object.getOwnPropertyDescriptor(document,"visibilityState");
++  let visibility:DocumentVisibilityState="visible";
++  Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>visibility});
++  try{
++    await using screen=await render(<Fixture/>,{router:false});
++    const knob=screen.getByRole("slider",{name:"Resize floating preview"}).element() as HTMLElement;
++    const status=screen.getByRole("status").element() as HTMLOutputElement;
++    const width=()=>Number(status.dataset.frameWidth);
++    let captured=false;
++    knob.setPointerCapture=()=>{captured=true;};
++    knob.hasPointerCapture=()=>captured;
++    knob.releasePointerCapture=()=>{captured=false;};
++    const pointer=(type:string,clientX:number)=>knob.dispatchEvent(new PointerEvent(type,{
++      bubbles:true,pointerId:17,pointerType:"mouse",button:0,buttons:1,clientX,clientY:200,
++    }));
++    const initial=width();
++    pointer("pointerdown",500);
++    document.dispatchEvent(new Event("visibilitychange"));
++    pointer("pointermove",545);
++    await expect.poll(width).toBeGreaterThan(initial);
++    const committed=width();
++    visibility="hidden";
++    document.dispatchEvent(new Event("visibilitychange"));
++    expect(captured).toBe(false);
++    visibility="visible";
++    document.dispatchEvent(new Event("visibilitychange"));
++    pointer("pointermove",590);
++    await expect.element(screen.getByRole("status")).toHaveAttribute("data-frame-width",String(committed));
++  }finally{
++    if(original)Object.defineProperty(document,"visibilityState",original);
++    else Reflect.deleteProperty(document,"visibilityState");
++    store.close(thread);
++  }
++},15000);
+diff --git a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx
+index d9c48f37ab..5605fc32d2 100644
+--- a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx
++++ b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx
+@@ -395,11 +395,16 @@ export function MiniPlayerShell({
+   const endInterruptedGesture = useEffectEvent(() => {
+     finishGesture();
+   });
+-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window blur ends a gesture whose release went to another window, and unmount ends one in progress
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window blur or a hidden document ends gestures whose release may never arrive
+   useEffect(() => {
++    const endWhenHidden = () => {
++      if (document.visibilityState === "hidden") endInterruptedGesture();
++    };
+     window.addEventListener("blur", endInterruptedGesture);
++    document.addEventListener("visibilitychange", endWhenHidden);
+     return () => {
+       window.removeEventListener("blur", endInterruptedGesture);
++      document.removeEventListener("visibilitychange", endWhenHidden);
+       useHeldSourceSize.setState((state) => (state?.key === heldSourceKey ? null : state), true);
+     };
+   }, [heldSourceKey]);

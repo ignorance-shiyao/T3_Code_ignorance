@@ -1,0 +1,329 @@
+From dd94d6e35315db43082a63b3bba77737d920c056 Mon Sep 17 00:00:00 2001
+From: dot <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 01:10:07 -0500
+Subject: [PATCH 206/209] Enable keyboard resizing for floating previews
+
+Give pointer-only preview resizing an accessible width control. Preserve aspect ratio and source identity with the existing placement and resize constraints.
+---
+ ...reviewMiniPlayer.keyboard.browser.test.tsx | 64 +++++++++++++++++
+ .../preview/ThreadPreviewMiniPlayer.tsx       | 72 +++++++++++++++----
+ apps/web/src/i18n/translations/de.json        |  1 +
+ apps/web/src/i18n/translations/en.json        |  1 +
+ apps/web/src/i18n/translations/es.json        |  1 +
+ apps/web/src/i18n/translations/fr.json        |  1 +
+ apps/web/src/i18n/translations/ja.json        |  1 +
+ apps/web/src/i18n/translations/ko.json        |  1 +
+ apps/web/src/i18n/translations/pl.json        |  1 +
+ apps/web/src/i18n/translations/pt-BR.json     |  1 +
+ apps/web/src/i18n/translations/ru.json        |  1 +
+ apps/web/src/i18n/translations/sv.json        |  1 +
+ apps/web/src/i18n/translations/zh.json        |  1 +
+ 13 files changed, 133 insertions(+), 14 deletions(-)
+ create mode 100644 apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx
+
+diff --git a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx
+new file mode 100644
+index 0000000000..a698fcce59
+--- /dev/null
++++ b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.keyboard.browser.test.tsx
+@@ -0,0 +1,64 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import { scopedThreadKey } from "@t3tools/client-runtime/environment";
++import { expect, it } from "vite-plus/test";
++import { userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { ChatCanvasContext } from "../chat/ChatCanvasContext";
++import { resolveChatCanvasLayout } from "../chat/chatCanvasLayout";
++import { render } from "../../../test/render";
++import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
++import { MiniPlayerShell } from "./ThreadPreviewMiniPlayer";
++
++const thread={environmentId:EnvironmentId.make("keyboard-preview-fixture"),threadId:ThreadId.make("floating-frame")};
++const source=browserMiniPlayerSource("keyboard-frame");
++const key="browser:keyboard-frame";
++const sourceSize={width:960,height:540};
++const container={width:960,height:530};
++
++function Fixture(){
++  const player=usePreviewMiniPlayerStore(s=>s.byThreadKey[scopedThreadKey(thread)]);
++  if(!player)return null;
++  const layout=resolveChatCanvasLayout({
++    container,
++    preview:{key,width:player.width,position:player.position,source:sourceSize},
++  });
++  return <div className="relative border border-border" style={container}>
++    <ChatCanvasContext.Provider value={{
++      container,layout,previewKey:key,lane:{padding:48,minChatWidth:640},detailsCardTopInset:0,
++      measureDetailsCard:()=>{},preferredDetailsCard:null,detailsCardPlacement:null,
++    }}>
++      <MiniPlayerShell threadRef={thread} miniPlayer={player} sourceSize={sourceSize}
++        label="Floating preview fixture" onOpenInPanel={()=>{}}>
++        {frame=><output className="absolute inset-0 bg-muted p-4" data-frame-width={frame.width}
++          data-frame-height={frame.height}>{Math.round(frame.width)} × {Math.round(frame.height)}</output>}
++      </MiniPlayerShell>
++    </ChatCanvasContext.Provider>
++  </div>;
++}
++
++it("resizes the floating preview with the keyboard without losing focus or aspect ratio",async()=>{
++  const store=usePreviewMiniPlayerStore.getState();
++  store.open(thread,source);
++  store.resize(thread,key,286,{x:570,y:75});
++  try{
++    await using screen=await render(<Fixture/>,{router:false});
++    const knob=screen.getByRole("slider",{name:"Resize floating preview"});
++    const bounds=()=>screen.getByRole("status").element() as HTMLOutputElement;
++    const start=Number(bounds().dataset.frameWidth);
++    knob.element().focus();
++    await userEvent.keyboard("{ArrowRight}");
++    await expect.poll(()=>Number(bounds().dataset.frameWidth)).toBeGreaterThan(start);
++    await expect.element(knob).toHaveFocus();
++    await userEvent.keyboard("{Home}");
++    const low=Number(bounds().dataset.frameWidth);
++    expect(low).toBeLessThan(start);
++    await userEvent.keyboard("{End}");
++    const high=Number(bounds().dataset.frameWidth);
++    expect(high).toBeGreaterThan(start);
++    expect(high).toBeLessThanOrEqual(container.width);
++    expect(high/Number(bounds().dataset.frameHeight)).toBeCloseTo(960/540,2);
++    await expect.element(knob).toHaveAttribute("aria-valuenow",String(Math.round(high)));
++  }finally{
++    store.close(thread);
++  }
++},18000);
+diff --git a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx
+index 5e3ad118c0..d9c48f37ab 100644
+--- a/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx
++++ b/apps/web/src/components/preview/ThreadPreviewMiniPlayer.tsx
+@@ -56,6 +56,7 @@ import {
+   type PreviewMiniPlayerFrame,
+   resolveDeviceMiniPlayerCornerRadius,
+   resolveDeviceMiniPlayerSourceSize,
++  resizePreviewMiniPlayer,
+ } from "./previewMiniPlayerLayout";
+ import {
+   miniPlayerDeviceViewId,
+@@ -292,7 +293,7 @@ function DeviceMiniPlayer({
+ }
+ 
+ /** Match native clipping and DOM radii to align their separately composited edges. */
+-function MiniPlayerShell({
++export function MiniPlayerShell({
+   threadRef,
+   miniPlayer,
+   sourceSize,
+@@ -339,6 +340,21 @@ function MiniPlayerShell({
+   const heldSourceKey = streamedSourceKey(threadRef, sourceKey);
+   const frame = canvas?.previewKey === sourceKey ? canvas.layout.frame : null;
+ 
++  const keyboardFrame = (delta: number) => {
++    if (!frame || !container) return null;
++    // Keep the opposite edge anchored, just as for an east or west pointer handle.
++    const growWest = frame.x > container.width - frame.x - frame.width;
++    return resizePreviewMiniPlayer({
++      start: frame,
++      direction: growWest ? "west" : "east",
++      delta: { x: growWest ? -delta : delta, y: 0 },
++      source: sourceSize,
++      container,
++    });
++  };
++  const minKeyboardWidth = keyboardFrame(-10_000)?.width;
++  const maxKeyboardWidth = keyboardFrame(10_000)?.width;
++
+   const radius = frame ? cornerRadius(frame) : PREVIEW_MINI_PLAYER_CORNER_RADIUS;
+   const pillInset = Math.max(8, Math.round(radius * 0.55));
+ 
+@@ -554,19 +570,47 @@ function MiniPlayerShell({
+           <div className="absolute inset-0 z-[47] rounded-[inherit] bg-muted shadow-2xl/35" />
+           {children(frame)}
+           <div className="pointer-events-none absolute inset-0 z-[49] rounded-[inherit] ring-1 ring-inset ring-border/80" />
+-          {RESIZE_HANDLES.map(({ direction, className }) => (
+-            <div
+-              key={direction}
+-              role="presentation"
+-              data-preview-mini-player-resize={direction}
+-              className={cn("pointer-events-auto absolute z-[49] touch-none", className)}
+-              onPointerDown={(event) => beginGesture(event, direction)}
+-              onPointerMove={handlePointerMove}
+-              onPointerUp={endGesture}
+-              onPointerCancel={endGesture}
+-              onLostPointerCapture={handleLostCapture}
+-            />
+-          ))}
++          {RESIZE_HANDLES.map(({ direction, className }) => {
++            const keyboardHandle = direction === "southeast";
++            return (
++              <div
++                key={direction}
++                role={keyboardHandle ? "slider" : "presentation"}
++                tabIndex={keyboardHandle ? 0 : undefined}
++                aria-label={keyboardHandle ? gt`Resize floating preview` : undefined}
++                aria-valuemin={keyboardHandle ? Math.round(minKeyboardWidth ?? frame.width) : undefined}
++                aria-valuemax={keyboardHandle ? Math.round(maxKeyboardWidth ?? frame.width) : undefined}
++                aria-valuenow={keyboardHandle ? Math.round(frame.width) : undefined}
++                data-preview-mini-player-resize={direction}
++                className={cn("pointer-events-auto absolute z-[49] touch-none", className,
++                  keyboardHandle && "rounded-sm focus-visible:bg-ring/30 focus-visible:outline-2 focus-visible:outline-ring",
++                )}
++                onKeyDown={keyboardHandle ? (event) => {
++                  if (event.altKey || event.ctrlKey || event.metaKey ||
++                      event.nativeEvent.isComposing || event.keyCode === 229) return;
++                  const step = event.shiftKey ? 64 : 24;
++                  const delta =
++                    event.key === "ArrowRight" || event.key === "ArrowUp" ? step :
++                    event.key === "ArrowLeft" || event.key === "ArrowDown" ? -step :
++                    event.key === "Home" ? -10_000 :
++                    event.key === "End" ? 10_000 : null;
++                  if (delta === null) return;
++                  event.preventDefault();
++                  event.stopPropagation();
++                  const next = keyboardFrame(delta);
++                  if (next && next.width !== frame.width)
++                    usePreviewMiniPlayerStore.getState().resize(threadRef, sourceKey, next.width, {
++                      x: next.x, y: next.y,
++                    });
++                } : undefined}
++                onPointerDown={(event) => beginGesture(event, direction)}
++                onPointerMove={handlePointerMove}
++                onPointerUp={endGesture}
++                onPointerCancel={endGesture}
++                onLostPointerCapture={handleLostCapture}
++              />
++            );
++          })}
+         </section>
+       ) : null}
+     </div>
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index 1ae562ea5c..224a126633 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -24203,6 +24203,7 @@
+   "f64edbc1f7a8bab3": "Schwebende Gerätevorschau",
+   "1ef799371d37970d": "Vorschau der Aufnahme",
+   "256a3b4f3e3f3ac8": "Vorschau im rechten Panel öffnen",
++  "529cb55bd3166132": "Größe der schwebenden Vorschau ändern",
+   "f2e0c3c599b75efd": "Vorschau wird neu verbunden…",
+   "7c9698b0f83b15af": "Im rechten Panel öffnen",
+   "2f293c801d4dea02": "Schwebende Vorschau schließen",
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 6045602cdf..39cee386d2 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -24195,6 +24195,7 @@
+   "f64edbc1f7a8bab3": "Floating device preview",
+   "1ef799371d37970d": "Recording preview",
+   "256a3b4f3e3f3ac8": "Open preview in right panel",
++  "529cb55bd3166132": "Resize floating preview",
+   "f2e0c3c599b75efd": "Reconnecting preview…",
+   "7c9698b0f83b15af": "Open in right panel",
+   "2f293c801d4dea02": "Close floating preview",
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 11e3bec06d..abc05004d3 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -24215,6 +24215,7 @@
+   "f64edbc1f7a8bab3": "Vista previa flotante del dispositivo",
+   "1ef799371d37970d": "Grabando la vista previa",
+   "256a3b4f3e3f3ac8": "Abrir la vista previa en el panel derecho",
++  "529cb55bd3166132": "Cambiar el tamaño de la vista previa flotante",
+   "f2e0c3c599b75efd": "Reconectando la vista previa…",
+   "7c9698b0f83b15af": "Abrir en el panel derecho",
+   "2f293c801d4dea02": "Cerrar la vista previa flotante",
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index b21146edf3..19c1842d95 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -24030,6 +24030,7 @@
+   "f64edbc1f7a8bab3": "Aperçu flottant de l’appareil",
+   "1ef799371d37970d": "Enregistrement de l’aperçu",
+   "256a3b4f3e3f3ac8": "Ouvrir l’aperçu dans le panneau de droite",
++  "529cb55bd3166132": "Redimensionner l’aperçu flottant",
+   "f2e0c3c599b75efd": "Reconnexion de l’aperçu…",
+   "7c9698b0f83b15af": "Ouvrir dans le panneau de droite",
+   "2f293c801d4dea02": "Fermer l’aperçu flottant",
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index e67fe6dc84..51000dec8d 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -21423,6 +21423,7 @@
+   "f64edbc1f7a8bab3": "フローティングのデバイスプレビュー",
+   "1ef799371d37970d": "録画のプレビュー",
+   "256a3b4f3e3f3ac8": "プレビューを右パネルで開く",
++  "529cb55bd3166132": "フローティングプレビューのサイズを変更",
+   "f2e0c3c599b75efd": "プレビューに再接続しています…",
+   "7c9698b0f83b15af": "右パネルで開く",
+   "2f293c801d4dea02": "フローティングプレビューを閉じる",
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index a2196cbd94..17a6cbe967 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -21509,6 +21509,7 @@
+   "f64edbc1f7a8bab3": "떠 있는 기기 미리 보기",
+   "1ef799371d37970d": "녹화 미리 보기",
+   "256a3b4f3e3f3ac8": "오른쪽 패널에서 미리 보기 열기",
++  "529cb55bd3166132": "플로팅 미리보기 크기 조절",
+   "f2e0c3c599b75efd": "미리 보기 다시 연결 중…",
+   "7c9698b0f83b15af": "오른쪽 패널에서 열기",
+   "2f293c801d4dea02": "떠 있는 미리 보기 닫기",
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index e9a2ceb88e..6deb919fe4 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -29551,6 +29551,7 @@
+   "f64edbc1f7a8bab3": "Pływający podgląd urządzenia",
+   "1ef799371d37970d": "Podgląd nagrania",
+   "256a3b4f3e3f3ac8": "Otwórz podgląd w prawym panelu",
++  "529cb55bd3166132": "Zmień rozmiar pływającego podglądu",
+   "f2e0c3c599b75efd": "Ponowne łączenie podglądu…",
+   "7c9698b0f83b15af": "Otwórz w prawym panelu",
+   "2f293c801d4dea02": "Zamknij pływający podgląd",
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 7788c31145..5e17b2582d 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -24173,6 +24173,7 @@
+   "f64edbc1f7a8bab3": "Pré-visualização flutuante do dispositivo",
+   "1ef799371d37970d": "Pré-visualização da gravação",
+   "256a3b4f3e3f3ac8": "Abrir a pré-visualização no painel direito",
++  "529cb55bd3166132": "Redimensionar a prévia flutuante",
+   "f2e0c3c599b75efd": "Reconectando a pré-visualização…",
+   "7c9698b0f83b15af": "Abrir no painel direito",
+   "2f293c801d4dea02": "Fechar a pré-visualização flutuante",
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 08bca18af0..672f0526c6 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -29682,6 +29682,7 @@
+   "f64edbc1f7a8bab3": "Плавающий предпросмотр устройства",
+   "1ef799371d37970d": "Предпросмотр записи",
+   "256a3b4f3e3f3ac8": "Открыть предпросмотр в правой панели",
++  "529cb55bd3166132": "Изменить размер плавающего предпросмотра",
+   "f2e0c3c599b75efd": "Переподключение предпросмотра…",
+   "7c9698b0f83b15af": "Открыть в правой панели",
+   "2f293c801d4dea02": "Закрыть плавающий предпросмотр",
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index a9947ff55e..ce7a87946c 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -24169,6 +24169,7 @@
+   "f64edbc1f7a8bab3": "Svävande enhetsförhandsvisning",
+   "1ef799371d37970d": "Spelar in förhandsvisning",
+   "256a3b4f3e3f3ac8": "Öppna förhandsvisningen i högerpanelen",
++  "529cb55bd3166132": "Ändra storlek på den flytande förhandsvisningen",
+   "f2e0c3c599b75efd": "Återansluter förhandsvisningen…",
+   "7c9698b0f83b15af": "Öppna i högerpanelen",
+   "2f293c801d4dea02": "Stäng svävande förhandsvisning",
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index dcabc4daaf..4140bdbddf 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -21642,6 +21642,7 @@
+   "f64edbc1f7a8bab3": "悬浮设备预览",
+   "1ef799371d37970d": "正在录制预览",
+   "256a3b4f3e3f3ac8": "在右侧面板中打开预览",
++  "529cb55bd3166132": "调整悬浮预览大小",
+   "f2e0c3c599b75efd": "正在重新连接预览…",
+   "7c9698b0f83b15af": "在右侧面板中打开",
+   "2f293c801d4dea02": "关闭悬浮预览",
