@@ -144,3 +144,50 @@ it("marks the default network endpoint without a thick one-sided bar", async () 
   await screen.getByRole("button", { name: "Set as default" }).click();
   expect(setDefault).toHaveBeenCalledExactlyOnceWith(endpoint);
 });
+
+it("makes a truncated network address reachable by keyboard without changing the default", async () => {
+  setup([]);
+  const endpoint: AdvertisedEndpoint = {
+    id: "long-fixture-endpoint",
+    label: "Fixture",
+    provider: {
+      id: "fixture",
+      label: "Fixture provider",
+      kind: "core",
+      isAddon: false,
+    },
+    httpBaseUrl:
+      "https://very-long-synthetic-workstation-name-for-network-settings.fixture.invalid",
+    wsBaseUrl: "wss://fixture.invalid",
+    reachability: "lan",
+    compatibility: { hostedHttpsApp: "compatible", desktopApp: "compatible" },
+    source: "server",
+    status: "available",
+  };
+  const changed = vi.fn();
+  await using screen = await render(
+    <div style={{ width: 280 }}>
+      <button type="button">Previous control</button>
+      <AdvertisedEndpointListRow
+        endpoint={endpoint}
+        isDefault
+        onSetDefault={changed}
+        onSetupTailscaleServe={() => {}}
+        onDisableTailscaleServe={() => {}}
+        isUpdatingTailscaleServe={false}
+      />
+    </div>,
+  );
+  const address = screen.getByText(endpoint.httpBaseUrl, { exact: true });
+  const node = address.element() as HTMLElement;
+  expect(node.scrollWidth).toBeGreaterThan(node.clientWidth);
+  (screen.getByRole("button", { name: "Previous control" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Tab}");
+  await expect.poll(() => document.activeElement, { timeout: 1500 }).toBe(node);
+  const popup = () => document.querySelector('[data-slot="tooltip-popup"][data-open]');
+  await expect.poll(() => popup()?.textContent, { timeout: 1500 }).toBe(endpoint.httpBaseUrl);
+  expect(popup()!.getBoundingClientRect().width).toBeGreaterThan(10);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(popup, { timeout: 1500 }).toBeNull();
+  expect(changed).not.toHaveBeenCalled();
+});

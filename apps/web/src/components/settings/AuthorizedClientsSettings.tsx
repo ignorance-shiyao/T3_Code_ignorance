@@ -958,11 +958,18 @@ export const AdvertisedEndpointListRow = memo(function AdvertisedEndpointListRow
           {shouldShowEndpointUrl ? (
             <SharedTooltipTrigger
               render={
-                <p className="min-w-0 truncate text-xs leading-5 text-muted-foreground">
+                <p
+                  tabIndex={0}
+                  className="min-w-0 truncate rounded-sm text-xs leading-5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                >
                   {endpoint.httpBaseUrl}
                 </p>
               }
-              label={endpoint.httpBaseUrl}
+              label={
+                <span className="block max-w-[min(24rem,calc(100vw-2rem))] [overflow-wrap:anywhere]">
+                  {endpoint.httpBaseUrl}
+                </span>
+              }
             />
           ) : null}
           {!isAvailable ? (
