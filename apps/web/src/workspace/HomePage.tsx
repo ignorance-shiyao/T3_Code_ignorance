@@ -781,17 +781,13 @@ export function HomePage() {
 
                       <div className="flex items-center gap-1.5">
                         {item.kind === "board_review" ? (
-                          <Link to="/agent-board">
-                            <Button type="button" size="xs" variant="outline">
-                              {gt`Review task`}
-                            </Button>
-                          </Link>
+                          <Button size="xs" variant="outline" render={<Link to="/agent-board" />}>
+                            {gt`Review task`}
+                          </Button>
                         ) : item.kind === "low_quota" ? (
-                          <Link to="/usage">
-                            <Button type="button" size="xs" variant="outline">
-                              {gt`Check usage`}
-                            </Button>
-                          </Link>
+                          <Button size="xs" variant="outline" render={<Link to="/usage" />}>
+                            {gt`Check usage`}
+                          </Button>
                         ) : item.environmentId && item.threadId ? (
                           <Button
                             type="button"
