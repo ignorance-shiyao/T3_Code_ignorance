@@ -350,6 +350,7 @@ it("navigates from the project task card to the validated board route and exact 
     (card.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
     await expect.poll(()=>router.state.location.pathname).toBe("/agent-board");
+    await expect.element(screen.getByPlaceholder("Search tasks...")).toBeVisible();
     const inspector=screen.getByRole("complementary",{name:"Task details"});
     await expect.element(inspector.getByRole("heading",{name:"Linked route fixture",exact:true})).toBeVisible();
     await expect.element(inspector).toHaveFocus();
@@ -358,4 +359,40 @@ it("navigates from the project task card to the validated board route and exact 
     expect(startTurn).not.toHaveBeenCalled();
     expect(localStorage.getItem(storageKey)).toBe(data);
   } finally { if(prior===null)localStorage.removeItem(storageKey); else localStorage.setItem(storageKey,prior); }
+});
+
+it("opens the actual Board route scoped to the current Space project", async () => {
+  const boardKey="t3.agent-board.v1", surfaceKey="t3.agent-board.surface-tab.v1";
+  const previous=localStorage.getItem(boardKey), beforeSurface=localStorage.getItem(surfaceKey);
+  const fixture=JSON.stringify([
+    {id:"project-link",environmentId,projectId,title:"Scoped project task",goal:"Review",acceptance:"No dispatch",decision:"open",attempts:[]},
+    {id:"unrelated-link",environmentId,projectId:ProjectId.make("other-project"),title:"Unrelated project task",goal:"Review",acceptance:"No dispatch",decision:"open",attempts:[]},
+  ]);
+  try {
+    localStorage.setItem(boardKey,fixture);
+    localStorage.setItem(surfaceKey,"topology");
+    startTurn.mockClear();
+    const root=createRootRoute({component:Outlet});
+    const shell=createRoute({getParentRoute:()=>root,id:"_chat",component:Outlet});
+    const spaces=createRoute({getParentRoute:()=>shell,path:"/spaces",component:SpacesPage});
+    const {validateSearch,component}=agentBoardFileRoute.options;
+    if(!validateSearch||!component) throw new Error("Missing Board route");
+    const board=createRoute({getParentRoute:()=>shell,path:"/agent-board",validateSearch,component});
+    const router=createRouter({routeTree:root.addChildren([shell.addChildren([spaces,board])]),
+      history:createMemoryHistory({initialEntries:["/spaces"]}),disableGlobalCatchBoundary:true});
+    await page.viewport(960,820);
+    await using screen=await render(<RouterProvider router={router} />,{router:false});
+    await screen.getByRole("link",{name:"Open board",exact:true}).click();
+    await expect.poll(()=>router.state.location.pathname).toBe("/agent-board");
+    await expect.element(screen.getByPlaceholder("Search tasks...")).toBeVisible();
+    await expect.element(screen.getByText("Scoped project task",{exact:true})).toBeVisible();
+    await expect.element(screen.getByText("Unrelated project task",{exact:true})).not.toBeInTheDocument();
+    expect(localStorage.getItem(surfaceKey)).toBe("topology");
+    expect(localStorage.getItem(boardKey)).toBe(fixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  }finally{
+    for(const [key,value] of [[boardKey,previous],[surfaceKey,beforeSurface]] as const){
+      if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+    }
+  }
 });

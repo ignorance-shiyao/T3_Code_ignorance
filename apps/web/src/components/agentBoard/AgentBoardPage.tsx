@@ -326,7 +326,13 @@ const PRIORITY_RANK: Record<BoardPriority, number> = {
   low: 2,
 };
 
-export function AgentBoardPage({ initialTaskId }: { readonly initialTaskId?: string | undefined } = {}) {
+export function AgentBoardPage({
+  initialTaskId,
+  initialProjectKey,
+}: {
+  readonly initialTaskId?: string | undefined;
+  readonly initialProjectKey?: string | undefined;
+} = {}) {
   const webglGlassActive = useWebGL2GlassActive();
   const gt = useGT();
   const snapshot = useSyncExternalStore(subscribeBoard, boardSnapshot, () => "[]");
@@ -339,13 +345,18 @@ export function AgentBoardPage({ initialTaskId }: { readonly initialTaskId?: str
   const threads = new Map(
     [...quiet, ...live].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
   );
-  const [filter, setFilter] = useState("");
+  const [filterOverride, setFilter] = useState<string | null>(null);
+  // Space links use the workspace key format; the Board keeps its own tuple keys.
+  const linkedProject = entryTask ? undefined : projects.find(
+    (project) => `${project.environmentId}:${project.id}` === initialProjectKey,
+  );
+  const filter = filterOverride ?? (linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "");
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [sortMode, setSortMode] = useState<BoardSortMode>("manual");
   const [surfaceTab, setSurfaceTab] = useState<"board" | "topology">(() => {
-    if (entryTask) return "board";
+    if (entryTask || initialProjectKey) return "board";
     try {
       return localStorage.getItem("t3.agent-board.surface-tab.v1") === "topology"
         ? "topology"

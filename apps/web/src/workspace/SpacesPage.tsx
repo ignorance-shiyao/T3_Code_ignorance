@@ -473,7 +473,11 @@ export function SpacesPage() {
                         {gt`Board tasks (${spaceTasks.length})`}
                       </h3>
                     </div>
-                    <Link to="/agent-board" className="text-xs text-primary hover:underline">
+                    <Link
+                      to="/agent-board"
+                      search={activeSpaceKey ? { project: activeSpaceKey } : {}}
+                      className="text-xs text-primary hover:underline"
+                    >
                       {gt`Open board`}
                     </Link>
                   </div>
