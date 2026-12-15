@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { PullRequestSearchInput } from "./PullRequestListFilters";
 
 it.each(["Search pull requests", "Search issues"])(
@@ -47,5 +47,36 @@ it.each(["Search pull requests", "Search issues"])(
     await userEvent.keyboard("{Escape}");
     await expect.element(input).toHaveValue("");
     await expect.element(input).toHaveFocus();
+  },
+);
+
+it.each(["Search pull requests","Search issues"])(
+  "keeps IME composition local before publishing the final %s query",
+  async(label)=>{
+    const change=vi.fn(),submit=vi.fn();
+    await using screen=await render(<PullRequestSearchInput value="" label={label} placeholder={label}
+      onChange={change} onSubmit={submit}/>);
+    const locator=screen.getByRole("searchbox",{name:label});
+    const field=locator.element() as HTMLInputElement;
+    field.focus();
+    const setValue=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!;
+    await act(()=>{
+      field.dispatchEvent(new CompositionEvent("compositionstart",{bubbles:true,data:""}));
+      setValue.call(field,"xing");
+      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertCompositionText",data:"xing",isComposing:true}));
+    });
+    await expect.element(locator).toHaveValue("xing");
+    expect(change).not.toHaveBeenCalled();
+    await act(()=>{
+      field.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,isComposing:true}));
+      setValue.call(field,"现场告警");
+      field.dispatchEvent(new CompositionEvent("compositionend",{bubbles:true,data:"现场告警"}));
+      field.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:"现场告警"}));
+    });
+    await expect.element(locator).toHaveValue("现场告警");
+    expect(change).toHaveBeenCalledExactlyOnceWith("现场告警");
+    expect(submit).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(submit).toHaveBeenCalledExactlyOnceWith("现场告警");
   },
 );

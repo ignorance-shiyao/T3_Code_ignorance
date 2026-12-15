@@ -120,12 +120,19 @@ export function PullRequestSearchInput({
 }) {
   const gt = useGT();
   const inputRef = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const lastPublished = useRef(value);
   const [draft, setDraft] = useState<string | null>(null);
   const query = draft ?? value;
+  const publish = (next: string) => {
+    if (next === lastPublished.current) return;
+    lastPublished.current = next;
+    onChange(next);
+  };
   const clearSearch = () => {
     inputRef.current?.focus({ preventScroll: true });
     setDraft("");
-    onChange("");
+    publish("");
   };
   return (
     <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
@@ -138,24 +145,35 @@ export function PullRequestSearchInput({
         type="text"
         role="searchbox"
         value={query}
-        onFocus={() => setDraft(value)}
+        onFocus={() => {
+          lastPublished.current = value;
+          setDraft(value);
+        }}
         onBlur={() => setDraft(null)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          const next = event.currentTarget.value;
+          setDraft(next);
+          publish(next);
+        }}
         onChange={(event) => {
-          setDraft(event.currentTarget.value);
-          onChange(event.currentTarget.value);
-          if ((event.nativeEvent as InputEvent).inputType === "insertFromPaste") {
-            onSubmit(event.currentTarget.value);
-          }
+          const next = event.currentTarget.value;
+          const native = event.nativeEvent as InputEvent;
+          setDraft(next);
+          if (composing.current || native.isComposing) return;
+          publish(next);
+          if (native.inputType === "insertFromPaste") onSubmit(next);
         }}
         onKeyDown={(event) => {
-          const composing = event.nativeEvent.isComposing || event.keyCode === 229;
-          if (event.key === "Enter" && !composing) onSubmit(event.currentTarget.value);
+          const inputIsComposing = composing.current || event.nativeEvent.isComposing || event.keyCode === 229;
+          if (event.key === "Enter" && !inputIsComposing) onSubmit(event.currentTarget.value);
           if (event.key !== "Escape" || event.defaultPrevented) return;
           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          if (!composing && !event.currentTarget.value) return;
+          if (!inputIsComposing && !event.currentTarget.value) return;
           // The pull requests page leaves on an Escape that reaches it.
           event.stopPropagation();
-          if (composing) return;
+          if (inputIsComposing) return;
           clearSearch();
         }}
         placeholder={placeholder}
