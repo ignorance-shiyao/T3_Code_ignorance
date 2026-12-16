@@ -1019,6 +1019,14 @@ export function AgentBoardPage({
               return map;
             })()}
             onOpenBoardTask={(taskId) => {
+              const task = tasks?.find((candidate) => candidate.id === taskId);
+              if (!task) return;
+              const owner = scopedKey(task.environmentId, task.projectId);
+              // A targeted navigation should not open a task beside another project's list.
+              if (filter !== "" && filter !== owner && projectByKey.has(owner)) {
+                setFilter(owner);
+              }
+              entryInspectorFocus.current = taskId;
               setSelected(taskId);
               setAndPersistSurfaceTab("board");
             }}
