@@ -64,6 +64,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { BoardConversations, BoardLinkedThreadLabel } from "./BoardConversations";
 import { BoardDatePicker, todayIsoDate } from "./BoardDatePicker";
 import { BoardModelChip, BoardModelPicker } from "./BoardModelPicker";
 import { EmbeddedRunHistory } from "./EmbeddedRunHistory";
@@ -463,6 +464,13 @@ export function AgentBoardPage({
   }
   const statuses = useAtomValue(boardRunStatusesAtom);
   const projectByKey = new Map(projects.map((project) => [projectKey(project), project]));
+  const boardConversations = [...threads.entries()].flatMap(([key, thread]) => {
+    const ownerKey = scopedKey(thread.environmentId, thread.projectId);
+    const project = projectByKey.get(ownerKey);
+    return project && thread.archivedAt == null && thread.deletedAt == null
+      ? [{ key, ownerKey, projectTitle: project.title, thread }]
+      : [];
+  });
   const active = tasks?.find((task) => task.id === selected);
   const activeProject =
     active && projectByKey.get(scopedKey(active.environmentId, active.projectId));
@@ -1191,6 +1199,12 @@ export function AgentBoardPage({
               </div>
             </div>
 
+            {boardConversations.length > 0 ? (
+              <BoardConversations
+                entries={filter === "" ? boardConversations : boardConversations.filter(({ ownerKey }) => ownerKey === filter)}
+              />
+            ) : null}
+
             {viewMode === "list" ? (
               <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
                 <table className="w-full border-collapse text-left text-xs max-sm:table-fixed">
@@ -1252,6 +1266,7 @@ export function AgentBoardPage({
                               >
                                 {task.title}
                               </button>
+                              <BoardLinkedThreadLabel thread={shell(task)} />
                               <dl className="mt-1 min-w-0 font-normal text-muted-foreground sm:hidden">
                                 <dt className="sr-only">{gt`Project`}</dt>
                                 <dd className="wrap-anywhere">{projectTitle}</dd>
@@ -1448,6 +1463,7 @@ export function AgentBoardPage({
                                         </span>
                                       )}
                                     </div>
+                                    <BoardLinkedThreadLabel thread={taskShell} />
                                     {status === "todo" && task.goal && (
                                       <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
                                         {task.goal}

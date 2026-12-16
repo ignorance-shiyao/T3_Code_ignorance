@@ -1,0 +1,266 @@
+import "~/index.css";
+
+import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { act, render } from "../../../test/render";
+import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+
+const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
+const alpha = EnvironmentId.make("alpha-fixture");
+const beta = EnvironmentId.make("beta-fixture");
+const sharedProject = ProjectId.make("shared-fixture-project");
+const sharedThread = ThreadId.make("same-fixture-thread");
+const alphaThread = ThreadId.make("alpha-only");
+const provider = ProviderInstanceId.make("fixture-provider");
+const activeTime = "2026-12-14T09:15:00Z";
+const linkedTitle = "Linked task conversation";
+const independentTitle = "Independent alpha conversation";
+const remoteTitle = "Independent beta conversation";
+const staleTitle = "Previous quiet title";
+const archivedTitle = "Archived conversation";
+const deletedTitle = "Deleted conversation";
+const orphanTitle = "Unknown project conversation";
+const taskTitle = "Fixture implementation task";
+const remoteTaskTitle = "Fixture beta task";
+
+function conversation(
+  environmentId: EnvironmentId,
+  id: ThreadId,
+  title: string,
+  updatedAt: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    environmentId, id, projectId: sharedProject, title, updatedAt, latestRun: null, runtime: null,
+    archivedAt: null, deletedAt: null, hasPendingUserInput: false, hasPendingApprovals: false,
+    hasActionableProposedPlan: false, worktreePath: "/synthetic-not-for-display",
+    pendingBackgroundTasks: [],
+    ...overrides,
+  };
+}
+
+vi.mock("../../state/entities", () => ({
+  useThreadProjection: () => undefined,
+  useProjects: () => [
+    { id: ProjectId.make("no-threads"), environmentId: alpha, title: "Empty project",
+      workspaceRoot: "/synthetic-empty", defaultModelSelection: { instanceId: provider, model: "fixture" } },
+    {
+      id: sharedProject, environmentId: alpha, title: "Alpha project",
+      workspaceRoot: "/synthetic-alpha",
+      defaultModelSelection: { instanceId: provider, model: "fixture" },
+    },
+    {
+      id: sharedProject, environmentId: beta, title: "Beta project",
+      workspaceRoot: "/synthetic-beta",
+      defaultModelSelection: { instanceId: provider, model: "fixture" },
+    },
+  ],
+}));
+vi.mock("../../state/environments", () => ({
+  useEnvironments: () => ({ environments: [] }),
+  useEnvironmentProviders: () => new Map(),
+}));
+vi.mock("../../state/threads", () => ({
+  environmentThreadShells: {
+    threadShellsAtom: Atom.make([
+      conversation(alpha, sharedThread, linkedTitle, activeTime, { hasPendingUserInput: true }),
+      conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z"),
+      conversation(alpha, ThreadId.make("archived"), archivedTitle, activeTime, { archivedAt: activeTime }),
+      conversation(alpha, ThreadId.make("deleted"), deletedTitle, activeTime, { deletedAt: activeTime }),
+      conversation(alpha, ThreadId.make("orphan"), orphanTitle, activeTime, { projectId: ProjectId.make("unlisted") }),
+    ]),
+    quietThreadShellsAtom: Atom.make([
+      conversation(alpha, sharedThread, staleTitle, "2026-12-13T09:15:00Z"),
+      conversation(alpha, alphaThread, independentTitle, "2026-12-13T09:14:00Z"),
+      ...Array.from({ length: 12 }, (_, index) =>
+        conversation(alpha, ThreadId.make(`older-${index}`), `Older synthetic thread ${index + 1}`,
+          `2026-11-${String(index + 1).padStart(2, "0")}T09:15:00Z`),
+      ),
+    ]),
+  },
+  environmentThreadStateAtom: () => Atom.make(AsyncResult.initial()),
+  threadEnvironment: { startTurn: undefined },
+}));
+vi.mock("../../state/use-orchestration-command", () => ({
+  useOrchestrationCommand: () => startTurn,
+}));
+
+const boardKey = "t3.agent-board.v1";
+const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1"];
+const boardFixture = JSON.stringify([
+  {
+    id: "linked-task", environmentId: alpha, projectId: sharedProject, title: taskTitle, decision: "returned",
+    goal: "A synthetic goal", acceptance: "A synthetic check",
+    attempts: [
+      {
+        threadId: sharedThread, commandId: "fixture-command", messageId: "fixture-message",
+        model: { instanceId: provider, model: "fixture" }, role: "implementation",
+        text: "A synthetic attempt", worktree: false, createdAt: activeTime, launch: "accepted",
+      },
+    ],
+  },
+  {
+    id: "remote-task", environmentId: beta, projectId: sharedProject, title: remoteTaskTitle, decision: "open",
+    goal: "A synthetic goal", acceptance: "A synthetic check", attempts: [],
+  },
+]);
+
+function arrangeStorage() {
+  const previous = storageKeys.map((key) => localStorage.getItem(key));
+  localStorage.setItem(boardKey, boardFixture);
+  localStorage.setItem(storageKeys[1]!, "board");
+  localStorage.setItem(storageKeys[2]!, "board");
+  startTurn.mockClear();
+  return {
+    [Symbol.dispose]() {
+      storageKeys.forEach((key, index) => {
+        const value = previous[index];
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      });
+    },
+  };
+}
+
+function makeRouter(entry = "/agent-board") {
+  const root = createRootRoute({ component: Outlet });
+  const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
+  const { validateSearch, component } = agentBoardFileRoute.options;
+  if (!validateSearch || !component) throw new Error("Missing Agent Board route");
+  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
+  const thread = createRoute({
+    getParentRoute: () => shell,
+    path: "/$environmentId/$threadId",
+    component: () => <p>Synthetic conversation destination</p>,
+  });
+  return createRouter({
+    routeTree: root.addChildren([shell.addChildren([board, thread])]),
+    history: createMemoryHistory({ initialEntries: [entry] }),
+    disableGlobalCatchBoundary: true,
+  });
+}
+
+it("shows real project threads separately from tasks and routes compound thread identities", async () => {
+  using _storage = arrangeStorage();
+  const router = makeRouter();
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const toggle = screen.getByRole("button", { name: /^Threads 15$/ });
+  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByRole("link", { name: new RegExp(independentTitle) })).not.toBeInTheDocument();
+  const task = screen.getByRole("button", { name: new RegExp(taskTitle) });
+  await expect.element(task.getByText(linkedTitle, { exact: true })).toBeVisible();
+  expect(task.element().closest("li")?.getAttribute("draggable")).toBe("true");
+  expect(task.element().querySelector("a, button")).toBeNull();
+  await screen.getByRole("button", { name: "List view", exact: true }).click();
+  const listTask = screen.getByRole("row").filter({ hasText: taskTitle });
+  await expect.element(listTask.getByText(linkedTitle, { exact: true })).toBeVisible();
+  expect(listTask.getByRole("link").query()).toBeNull();
+  await screen.getByRole("button", { name: "Board view", exact: true }).click();
+  const taskSearch = screen.getByRole("searchbox", { name: "Search tasks" });
+  const total = screen.getByText("Total", { exact: true }).element().parentElement?.parentElement;
+  expect(total?.textContent).toBe("Total2");
+  await toggle.click();
+  const threads = screen.getByRole("region", { name: "Threads", exact: true });
+  const list = threads.getByRole("list").element();
+  expect(list.firstElementChild?.textContent).toContain(linkedTitle);
+  const linked = threads.getByRole("link", { name: new RegExp(linkedTitle) });
+  await expect.element(linked).toHaveAttribute("href", "/alpha-fixture/same-fixture-thread");
+  expect(linked.element().textContent).toContain("Awaiting Input");
+  expect(linked.element().querySelector("time")?.getAttribute("datetime")).toBe(activeTime);
+  expect(threads.element().textContent).not.toMatch(/Previous quiet|Archived conversation|Deleted conversation|Unknown project conversation|synthetic-not-for-display/);
+  await expect.element(threads.getByRole("link", { name: new RegExp(independentTitle) })).toBeVisible();
+  const threadSearch = threads.getByRole("searchbox", { name: "Search threads" });
+  await threadSearch.fill("beta");
+  await expect.element(linked).not.toBeInTheDocument();
+  const betaLink = threads.getByRole("link", { name: new RegExp(remoteTitle) });
+  await expect.element(betaLink).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
+  await expect.element(taskSearch).toHaveValue("");
+  await expect.element(task).toBeVisible();
+  expect(total?.textContent).toBe("Total2");
+  await screen.getByRole("button", { name: "All projects", exact: true }).click();
+  await page.getByRole("button", { name: "Empty project", exact: true }).click();
+  await expect.element(threads.getByRole("button", { name: /^Threads 0$/ })).toHaveAttribute("aria-expanded", "true");
+  await expect.element(threads.getByText("No threads found", { exact: true })).toBeVisible();
+  await expect.element(threadSearch).toHaveValue("beta");
+  const emptyTrigger = screen.getByRole("button", { name: "Empty project", exact: true })
+    .elements().find((node) => node.getAttribute("data-slot") === "popover-trigger");
+  if (!emptyTrigger) throw new Error("Missing existing project filter trigger");
+  await page.elementLocator(emptyTrigger).click();
+  await page.getByRole("button", { name: "Beta project", exact: true }).click();
+  await expect.element(threads.getByRole("button", { name: /^Threads 1$/ })).toHaveAttribute("aria-expanded", "true");
+  await expect.element(task).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
+  (betaLink.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+  expect(router.state.location.pathname).toBe("/beta-fixture/same-fixture-thread");
+  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+  expect(startTurn).not.toHaveBeenCalled();
+});
+
+it.each([
+  { width: 320, height: 620, locale: "zh", uiStyle: "liquid-glass" },
+  { width: 1390, height: 850, locale: "en", uiStyle: "flat" },
+] as const)("keeps scoped conversations usable without changing board tasks at $width px ($locale)", async ({
+  width, height, locale, uiStyle,
+}) => {
+  using _storage = arrangeStorage();
+  const oldStyle = readUiStylePreferences();
+  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+  const scope = new URLSearchParams({ project: `${alpha}:${sharedProject}` });
+  const router = makeRouter(`/agent-board?${scope}`);
+  const labels = locale === "zh" ? { threads: "会话", search: "搜索会话" } : { threads: "Threads", search: "Search threads" };
+  try {
+    await page.viewport(width, height);
+    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }));
+    await using screen = await render(<RouterProvider router={router} />, { router: false, locale });
+    const region = screen.getByRole("region", { name: labels.threads, exact: true });
+    const toggle = region.getByRole("button", { name: new RegExp(`^${labels.threads} 14$`) });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    (toggle.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Tab}");
+    const search = region.getByRole("searchbox", { name: labels.search, exact: true });
+    await expect.element(search).toHaveFocus();
+    const list = region.getByRole("list").element() as HTMLElement;
+    const outline = region.element().getBoundingClientRect();
+    expect(outline.right).toBeLessThanOrEqual(width + 1);
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+    expect(list.clientHeight).toBeLessThanOrEqual(Math.min(208, height * 0.27) + 1);
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    if (locale === "zh") {
+      const time = region.getByRole("link", { name: new RegExp(linkedTitle) }).element().querySelector("time");
+      expect(time?.getAttribute("datetime")).toBe(activeTime);
+      expect(time?.textContent).toMatch(/2026年\s*12月\s*14日/);
+    }
+    await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
+    expect(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) }).query()).toBeNull();
+    await search.fill("beta");
+    expect(region.getByRole("link").query()).toBeNull();
+    await search.fill("Independent alpha");
+    const independent = region.getByRole("link", { name: new RegExp(independentTitle) });
+    await expect.element(independent).toHaveAttribute("href", "/alpha-fixture/alpha-only");
+    await userEvent.keyboard("{Tab}");
+    await expect.element(independent).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/alpha-fixture/alpha-only");
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    await act(() => updateUiStylePreferences(oldStyle));
+    await page.viewport(previousViewport.width, previousViewport.height);
+  }
+});

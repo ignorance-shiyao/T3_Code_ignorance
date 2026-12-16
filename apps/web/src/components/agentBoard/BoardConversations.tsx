@@ -1,0 +1,142 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { Link } from "@tanstack/react-router";
+import { useGT, useLocale, useMessages } from "gt-react";
+import { ArrowUpRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+
+import { cn } from "../../lib/utils";
+import { resolveThreadStatusPill } from "../Sidebar.logic";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+
+const threadPageSize = 12;
+
+export function BoardLinkedThreadLabel({ thread }: { readonly thread: EnvironmentThreadShell | undefined }) {
+  const gt = useGT();
+  if (!thread || thread.deletedAt != null || thread.archivedAt != null) return null;
+  return (
+    <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-2xs font-normal text-muted-foreground">
+      <MessageSquareIcon aria-hidden="true" className="size-3 shrink-0" />
+      <span className="sr-only">{gt`Thread`}: </span>
+      <span className="truncate" title={thread.title}>{thread.title || gt`Untitled thread`}</span>
+    </span>
+  );
+}
+
+export interface BoardConversation {
+  readonly key: string;
+  readonly projectTitle: string;
+  readonly thread: EnvironmentThreadShell;
+}
+
+export function BoardConversations({ entries }: { readonly entries: readonly BoardConversation[] }) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const formatActivity = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
+    [locale],
+  );
+  const panelId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(threadPageSize);
+  const query = search.trim().toLocaleLowerCase();
+  const visible = expanded
+    ? entries
+        .filter(({ thread, projectTitle }) =>
+          [thread.title, projectTitle].some((name) => name.toLocaleLowerCase().includes(query)),
+        )
+        .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt) || a.key.localeCompare(b.key))
+    : [];
+
+  return (
+    <section aria-label={gt`Threads`} className="ade-glass-surface mb-4 min-w-0 rounded-xl border border-border/65 bg-card shadow-xs">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <MessageSquareIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span>{gt`Threads`}</span>
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs tabular-nums text-muted-foreground">{entries.length}</span>
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={cn("ms-auto size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-180")}
+        />
+      </button>
+      <div id={panelId} hidden={!expanded} className="min-w-0 border-t border-border/55 px-3 py-2.5">
+        {expanded ? (
+          <>
+            <Input
+              type="search"
+              size="sm"
+              aria-label={gt`Search threads`}
+              placeholder={gt`Search threads`}
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setLimit(threadPageSize);
+              }}
+              className="mb-2 max-w-80"
+            />
+            {visible.length === 0 ? (
+              <p className="py-2 text-xs text-muted-foreground">{gt`No threads found`}</p>
+            ) : (
+              <ul className="max-h-[min(13rem,27dvh)] min-w-0 space-y-1 overflow-y-auto py-0.5">
+                {visible.slice(0, limit).map(({ key, projectTitle, thread }) => {
+                  const badge = resolveThreadStatusPill({ thread });
+                  const updatedAt = Date.parse(thread.updatedAt);
+                  const timestamp = Number.isFinite(updatedAt) ? formatActivity.format(updatedAt) : "";
+                  return (
+                    <li key={key} className="min-w-0">
+                      <Link
+                        to="/$environmentId/$threadId"
+                        params={{ environmentId: thread.environmentId, threadId: thread.id }}
+                        className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-foreground" title={thread.title}>
+                            {thread.title || gt`Untitled thread`}
+                          </div>
+                          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
+                            <span className="max-w-full truncate" title={projectTitle}>{projectTitle}</span>
+                            {badge ? (
+                              <span className={cn("inline-flex items-center gap-1", badge.colorClass)}>
+                                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)} />
+                                {m(badge.label)}
+                              </span>
+                            ) : null}
+                            {timestamp ? (
+                              <time className="tabular-nums" dateTime={thread.updatedAt}>
+                                <span className="sr-only">{gt`Updated`} </span>{timestamp}
+                              </time>
+                            ) : null}
+                          </div>
+                        </div>
+                        <ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {visible.length > limit || (limit > threadPageSize && visible.length > threadPageSize) ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                className="mt-1"
+                onClick={() => setLimit(visible.length > limit ? limit + threadPageSize : threadPageSize)}
+              >
+                {visible.length > limit ? gt`Show more` : gt`Show fewer`}
+              </Button>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}
