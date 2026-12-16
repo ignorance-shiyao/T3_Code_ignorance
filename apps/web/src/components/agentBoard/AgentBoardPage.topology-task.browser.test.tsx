@@ -15,6 +15,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { FLEET_STORAGE_KEY } from "../../workspace/fleet/fleetGraph";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
+import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 
 const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
 const environments = [
@@ -85,36 +87,22 @@ vi.mock("../../state/use-orchestration-command", () => ({
 }));
 
 const boardKey = "t3.agent-board.v1";
-const storageKeys = [
-  boardKey,
-  "t3.agent-board.surface-tab.v1",
-  "t3.agent-board.task-layout.v1",
-  FLEET_STORAGE_KEY,
-];
-const fixture = JSON.stringify(
-  environments.map((environmentId, index) => ({
-    id: `synthetic-task-${index}`,
-    environmentId,
-    projectId: sharedProject,
-    title: taskTitles[index],
-    goal: "Validate navigation without starting an attempt",
-    acceptance: "Reproduce with synthetic local data only",
-    decision: "open",
-    attempts: [
-      {
-        threadId: sharedThread,
-        commandId: "synthetic-command",
-        messageId: "synthetic-message",
-        model,
-        role: "implementation",
-        text: "Synthetic attempt",
-        worktree: false,
-        createdAt: time,
-        launch: "accepted",
-      },
-    ],
-  })),
-);
+const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1", FLEET_STORAGE_KEY];
+const fixture = JSON.stringify(environments.map((environmentId, index) => ({
+  id: `synthetic-task-${index}`,
+  environmentId,
+  projectId: sharedProject,
+  title: taskTitles[index],
+  goal: "Validate navigation without starting an attempt",
+  acceptance: "Reproduce with synthetic local data only",
+  decision: "open",
+  priority: index===0?"high":"medium",
+  attempts: [{
+    threadId: sharedThread, commandId: "synthetic-command", messageId: "synthetic-message",
+    model, role: "implementation", text: "Synthetic attempt", worktree: false,
+    createdAt: time, launch: "accepted",
+  }],
+})));
 
 function arrangeStorage() {
   const previous = storageKeys.map((key) => localStorage.getItem(key));
@@ -182,32 +170,94 @@ it.each([
   { initialScope: 0, own: true, label: "conflicting project" },
   { initialScope: 1, own: true, label: "same project" },
   { initialScope: null, own: false, label: "all projects" },
-] as const)(
-  "opens the linked topology task on the right Board for $label",
-  async ({ initialScope, own }) => {
-    using _storage = arrangeStorage();
-    const router = makeRouter(initialScope);
-    await page.viewport(1390, 820);
-    await using screen = await render(<RouterProvider router={router} />, { router: false });
-    const { board, inspector } = await openBetaFromTopology(screen);
-    const table = board.getByRole("table");
-    const displayedTasks = table.getByRole("button", { name: /^(Alpha|Beta) synthetic task$/ });
-    expect(
-      displayedTasks.elements().map((entry) => entry.textContent?.trim()),
-      "the linked task's owning project must match the visible Board",
-    ).toEqual(own ? [taskTitles[1]] : taskTitles);
-    await expect
-      .element(
-        board.getByRole("button", { name: own ? "Beta space" : "All projects", exact: true }),
-      )
-      .toBeVisible();
-    await expect.element(inspector).toHaveFocus();
-    expect(router.history.location.state.agentBoardProjectFilter).toBe(
-      initialScope === 0 ? JSON.stringify([environments[1], sharedProject]) : undefined,
-    );
-    expect(router.history.length).toBe(1);
-    expect(localStorage.getItem(boardKey)).toBe(fixture);
-    expect(startTurn).not.toHaveBeenCalled();
+] as const)("opens the linked topology task on the right Board for $label", async ({ initialScope, own }) => {
+  using _storage = arrangeStorage();
+  const router = makeRouter(initialScope);
+  await page.viewport(1390, 820);
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const { board, inspector } = await openBetaFromTopology(screen);
+  const table = board.getByRole("table");
+  const displayedTasks = table.getByRole("button", { name: /^(Alpha|Beta) synthetic task$/ });
+  expect(displayedTasks.elements().map((entry) => entry.textContent?.trim()),
+    "the linked task's owning project must match the visible Board"
+  ).toEqual(own ? [taskTitles[1]] : taskTitles);
+  await expect
+    .element(board.getByRole("button", { name: own ? "Beta space" : "All projects", exact: true }))
+    .toBeVisible();
+  await expect.element(inspector).toHaveFocus();
+  expect(router.history.location.state.agentBoardProjectFilter).toBe(
+    initialScope === 0 ? JSON.stringify([environments[1], sharedProject]) : undefined,
+  );
+  expect(router.history.length).toBe(1);
+  expect(localStorage.getItem(boardKey)).toBe(fixture);
+  expect(startTurn).not.toHaveBeenCalled();
+}, 20000);
+
+const locatingViews = [
+  {width:390,style:"liquid-glass",query:"Alpha synthetic",priority:"All priorities",blockedSearch:true,blockedPriority:false},
+  {width:1390,style:"flat",query:" synthetic task ",priority:"P0 · High",blockedSearch:false,blockedPriority:true},
+  {width:1390,style:"flat",query:" synthetic task ",priority:"P1 · Medium",blockedSearch:false,blockedPriority:false},
+] as const;
+
+it.each(locatingViews)(
+  "shows the actual targeted topology task in the current board at $width px (search: $blockedSearch; priority: $blockedPriority)",
+  async ({width,style,query,priority,blockedSearch,blockedPriority}) => {
+    using _storage=arrangeStorage();
+    const prefs=readUiStylePreferences();
+    const appearance=getThemeSnapshot().appearanceMode;
+    try {
+      await page.viewport(width,844);
+      setAppearanceMode(style==="flat"?"light":"dark");
+      updateUiStylePreferences({uiStyle:style,reducedMotion:true,reducedTransparency:false});
+      const router=makeRouter(null);
+      await using screen=await render(<div style={{height:"100dvh",width:"100%"}}><RouterProvider router={router}/></div>,{router:false});
+      const search=screen.getByRole("searchbox",{name:"Search tasks",exact:true});
+      await search.fill(query);
+      if (priority!=="All priorities") {
+        await screen.getByRole("button",{name:"All priorities",exact:true}).click();
+        await page.getByRole("button",{name:priority,exact:true}).click();
+      }
+      const beta=()=>screen.getByRole("table").getByRole("button",{name:taskTitles[1],exact:true});
+      if (blockedSearch||blockedPriority) {
+        await expect.element(beta()).not.toBeInTheDocument();
+        await expect.element(screen.getByRole("table").getByRole("button",{name:taskTitles[0],exact:true})).toBeVisible();
+      } else {
+        await expect.element(beta()).toBeVisible();
+      }
+
+      const tabs=screen.getByRole("tablist",{name:"Orchestration view"});
+      await tabs.getByRole("tab",{name:"Topology",exact:true}).click();
+      await tabs.getByRole("tab",{name:"Board",exact:true}).click();
+      await expect.element(search).toHaveValue(query);
+      await expect.element(screen.getByRole("button",{name:priority,exact:true})).toBeVisible();
+
+      const {inspector}=await openBetaFromTopology(screen);
+      expect(beta().elements().length,"The requested Beta task must actually be visible in the Board list alongside its inspector").toBe(1);
+      await expect.element(beta()).toBeVisible();
+      if (width===390) {
+        const table=screen.getByRole("table").element() as HTMLTableElement;
+        const wrapper=table.parentElement!;
+        const row=beta().element().closest("tr")!;
+        expect(wrapper.getBoundingClientRect().height,"The vertically split Board list must not collapse below one task row")
+          .toBeGreaterThanOrEqual(row.getBoundingClientRect().height);
+        const pane=table.closest(".overflow-auto")!;
+        expect((inspector.element() as HTMLElement).scrollTop).toBe(0);
+        const button=beta().element();
+        const box=button.getBoundingClientRect(), viewport=pane.getBoundingClientRect();
+        expect(box.top).toBeGreaterThanOrEqual(viewport.top-1);
+        expect(box.bottom).toBeLessThanOrEqual(viewport.bottom+1);
+        expect(button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))).toBe(true);
+      }
+      await expect.element(inspector).toHaveFocus();
+      await expect.element(search).toHaveValue(blockedSearch?"":query);
+      await expect.element(screen.getByRole("button",{name:blockedPriority?"All priorities":priority,exact:true})).toBeVisible();
+      expect(router.history.length).toBe(1);
+      expect(router.state.location.pathname).toBe("/agent-board");
+      expect(localStorage.getItem(boardKey)).toBe(fixture);
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      updateUiStylePreferences(prefs);
+      setAppearanceMode(appearance);
+    }
   },
-  20000,
 );

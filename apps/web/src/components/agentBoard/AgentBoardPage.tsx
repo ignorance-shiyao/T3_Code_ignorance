@@ -220,6 +220,20 @@ const focusButton =
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 const scopedKey = (environment: string, id: string) => JSON.stringify([environment, id]);
 
+function matchesBoardTaskQuery(task: BoardTask, normalizedQuery: string): boolean {
+  return (
+    normalizedQuery.length === 0 ||
+    [task.title, task.goal, task.acceptance, ...(task.tags ?? [])]
+      .join(" ")
+      .toLowerCase()
+      .includes(normalizedQuery)
+  );
+}
+
+function matchesBoardTaskPriority(task: BoardTask, priority: BoardPriority | ""): boolean {
+  return priority === "" || (task.priority ?? "medium") === priority;
+}
+
 const statusAppearance = {
   todo: {
     Icon: CircleDashedIcon,
@@ -446,6 +460,28 @@ export function AgentBoardPage({
   const [selected, setSelected] = useState<string | null>(() => entryTask?.id ?? null);
   const entryInspectorFocus = useRef(entryTask?.id ?? null);
   const selectedTaskButton = useRef<HTMLButtonElement | null>(null);
+  const boardPane = useRef<HTMLDivElement>(null);
+  const requestedListReveal = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal a deliberate cross-tab target inside its own pane after it mounts
+  useLayoutEffect(() => {
+    if (surfaceTab !== "board" || selected === null || requestedListReveal.current !== selected) {
+      return;
+    }
+    requestedListReveal.current = null;
+    const target = selectedTaskButton.current;
+    const pane = boardPane.current;
+    if (
+      !target || !pane ||
+      !pane.ownerDocument.defaultView?.matchMedia("(width < 64rem)").matches
+    ) return;
+    const bounds = target.getBoundingClientRect();
+    const viewport = pane.getBoundingClientRect();
+    if (bounds.bottom > viewport.bottom) {
+      pane.scrollTop += bounds.bottom - viewport.bottom;
+    } else if (bounds.top < viewport.top) {
+      pane.scrollTop += bounds.top - viewport.top;
+    }
+  }, [selected, surfaceTab]);
   const pendingInspectorReturn = useRef<{ taskButton: HTMLButtonElement | null } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus the task after the closing inspector has released its share of the scroll pane
   useLayoutEffect(() => {
@@ -537,14 +573,8 @@ export function AgentBoardPage({
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRaw = (tasks ?? []).filter((task) => {
     if (filter !== "" && scopedKey(task.environmentId, task.projectId) !== filter) return false;
-    if (priorityFilter !== "" && (task.priority ?? "medium") !== priorityFilter) return false;
-    if (normalizedQuery.length > 0) {
-      const haystack = [task.title, task.goal, task.acceptance, ...(task.tags ?? [])]
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(normalizedQuery)) return false;
-    }
-    return true;
+    return matchesBoardTaskPriority(task, priorityFilter) &&
+      matchesBoardTaskQuery(task, normalizedQuery);
   });
   const filtered =
     sortMode === "manual"
@@ -1057,6 +1087,10 @@ export function AgentBoardPage({
               if (filter !== "" && filter !== owner && projectByKey.has(owner)) {
                 setFilter(owner);
               }
+              // Reveal the requested task without discarding filters that still match it.
+              if (!matchesBoardTaskQuery(task, normalizedQuery)) setSearchQuery("");
+              if (!matchesBoardTaskPriority(task, priorityFilter)) setPriorityFilter("");
+              if (viewMode === "list") requestedListReveal.current = taskId;
               entryInspectorFocus.current = taskId;
               setSelected(taskId);
               setAndPersistSurfaceTab("board");
@@ -1064,7 +1098,7 @@ export function AgentBoardPage({
           />
         </TabsPrimitive.Panel>
         <TabsPrimitive.Panel value="board" className="flex min-h-0 flex-1 flex-col lg:flex-row">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20 p-5 sm:p-6">
+          <div ref={boardPane} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-muted/20 p-5 sm:p-6">
             {/* KPI Summary Row */}
             <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5">
               <div className="rounded-xl border border-border/65 bg-card px-4 py-3 shadow-2xs transition-colors hover:border-border">
@@ -1273,7 +1307,10 @@ export function AgentBoardPage({
             ) : null}
 
             {viewMode === "list" ? (
-              <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
+              <div className={cn(
+                "overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs",
+                active && "max-lg:shrink-0",
+              )}>
                 <table className="w-full border-collapse text-left text-xs max-sm:table-fixed">
                   <thead>
                     <tr className="border-b border-border/70 bg-muted/40 text-muted-foreground">
