@@ -143,6 +143,7 @@ html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
   --lg-settings-group-shadow: var(--lg-shadow-standard);
   --lg-blur-standard: none;
   --lg-blur-floating: none;
+  --lg-preview-action-opacity: 100%;
   --lg-ambient-bg: var(--background);
   --lg-workspace-light: none;
 }
@@ -160,6 +161,7 @@ html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
     --lg-settings-group-shadow: var(--lg-shadow-standard);
     --lg-blur-standard: none;
     --lg-blur-floating: none;
+    --lg-preview-action-opacity: 100%;
     --lg-ambient-bg: var(--background);
     --lg-workspace-light: none;
   }
@@ -390,6 +392,17 @@ html[data-ui-style="liquid-glass"] [data-preview-mini-player] {
   backdrop-filter: var(--lg-blur-floating);
   -webkit-backdrop-filter: var(--lg-blur-floating);
   box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating);
+}
+
+/* These controls sit above unpredictable preview content and need a denser tint than the frame. */
+html[data-ui-style="liquid-glass"] [data-preview-mini-player-actions] {
+  background-color: color-mix(
+    in srgb,
+    var(--popover) var(--lg-preview-action-opacity, 92%),
+    transparent
+  );
+  -webkit-backdrop-filter: var(--lg-blur-floating);
+  backdrop-filter: var(--lg-blur-floating);
 }
 
 /* ============================================================================
