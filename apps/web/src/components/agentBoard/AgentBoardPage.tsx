@@ -51,7 +51,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { cn, randomUUID } from "../../lib/utils";
 import { useProjects, useThreadProjection } from "../../state/entities";
@@ -63,6 +63,7 @@ import {
 } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { Button } from "../ui/button";
+import { Dialog, DialogClose, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { BoardConversations, BoardLinkedThreadLabel } from "./BoardConversations";
@@ -419,19 +420,22 @@ export function AgentBoardPage({
     target?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
   const [creating, setCreating] = useState(false);
+  const [createOpenedByTouch, setCreateOpenedByTouch] = useState(false);
   const [error, setError] = useState("");
   const createOpener = useRef<HTMLElement | null>(null);
-  const openCreate = (opener: HTMLElement) => {
+  const openCreate = (opener: HTMLElement, nativeEvent: MouseEvent) => {
     createOpener.current = opener;
+    setCreateOpenedByTouch("pointerType" in nativeEvent && nativeEvent.pointerType === "touch");
     setCreating(true);
     setError("");
   };
-  const dismissCreate = () => {
+  const returnToCreateOpener = () => {
     const opener = createOpener.current;
-    createOpener.current = null;
-    if (opener?.isConnected && !opener.matches(":disabled") && opener.getClientRects().length > 0) {
-      opener.focus({ preventScroll: true });
-    }
+    return opener?.isConnected && !opener.matches(":disabled") && opener.getClientRects().length > 0
+      ? opener
+      : false;
+  };
+  const dismissCreate = () => {
     setCreating(false);
     setError("");
   };
@@ -955,7 +959,7 @@ export function AgentBoardPage({
         <Button
           className="max-[360px]:px-2"
           disabled={!tasks || projects.length === 0}
-          onClick={(event) => openCreate(event.currentTarget)}
+          onClick={(event) => openCreate(event.currentTarget, event.nativeEvent)}
         >
           <PlusIcon aria-hidden="true" className="size-4" />
           {gt`New task`}
@@ -1365,7 +1369,7 @@ export function AgentBoardPage({
                             <button
                               type="button"
                               disabled={!tasks || projects.length === 0}
-                              onClick={(event) => openCreate(event.currentTarget)}
+                              onClick={(event) => openCreate(event.currentTarget, event.nativeEvent)}
                               aria-label={gt`New task`}
                               className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground group-hover/col:opacity-100 disabled:opacity-30"
                             >
@@ -1585,6 +1589,8 @@ export function AgentBoardPage({
           providers={providers}
           defaultProjectKey={filter || (projects[0] ? projectKey(projects[0]) : "")}
           priorityLabels={priorityLabels}
+          openedByTouch={createOpenedByTouch}
+          finalFocus={returnToCreateOpener}
           onClose={dismissCreate}
           onSubmit={createTaskFromModal}
         />
@@ -2562,6 +2568,8 @@ function CreateTaskModal({
   providers,
   defaultProjectKey,
   priorityLabels,
+  openedByTouch,
+  finalFocus,
   onClose,
   onSubmit,
 }: {
@@ -2569,6 +2577,8 @@ function CreateTaskModal({
   providers: ReadonlyMap<string, readonly ServerProvider[]>;
   defaultProjectKey: string;
   priorityLabels: Record<BoardPriority, string>;
+  openedByTouch: boolean;
+  finalFocus: () => HTMLElement | false;
   onClose: () => void;
   onSubmit: (payload: {
     projectKeyValue: string;
@@ -2582,6 +2592,8 @@ function CreateTaskModal({
   }) => Promise<boolean>;
 }) {
   const gt = useGT();
+  const popupRef = useRef<HTMLDivElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const [projectKeyValue, setProjectKeyValue] = useState(defaultProjectKey);
   const [title, setTitle] = useState("");
   const [goal, setGoal] = useState("");
@@ -2609,23 +2621,6 @@ function CreateTaskModal({
   );
   const envProviders = selectedProject ? providers.get(selectedProject.environmentId) : undefined;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for Escape modal dismiss
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        openPickerStepId !== null
-      )
-        return;
-      onClose();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, openPickerStepId]);
-
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
@@ -2644,34 +2639,50 @@ function CreateTaskModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={gt`New task`}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <Dialog
+      open
+      onOpenChange={(open, details) => {
+        if (open) return;
+        const event = details.event;
+        if (details.reason === "escape-key" && (
+          ("isComposing" in event && event.isComposing) ||
+          ("keyCode" in event && event.keyCode === 229) ||
+          openPickerStepId !== null
+        )) {
+          details.cancel();
+          return;
+        }
+        onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
     >
-      <div
+      <DialogPopup
         data-board-dialog=""
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl"
+        aria-modal="true"
+        ref={popupRef}
+        initialFocus={(openType) => openedByTouch || openType === "touch" ? popupRef.current : titleInput.current}
+        finalFocus={finalFocus}
+        showCloseButton={false}
+        bottomStickOnMobile={false}
+        className="max-h-[90vh] max-w-2xl overflow-hidden border-border/80 bg-background shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
-          <div className="flex items-center gap-2.5 text-base font-semibold text-foreground">
+          <DialogTitle className="flex items-center gap-2.5 text-base font-semibold text-foreground">
             <span className="flex size-6 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <PlusIcon aria-hidden="true" className="size-4" />
             </span>
             {gt`New task`}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={gt`Close`}
-            className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          </DialogTitle>
+          <DialogClose
+            render={
+              <button
+                type="button"
+                aria-label={gt`Close`}
+                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              />
+            }
           >
             <XIcon aria-hidden="true" className="size-4" />
-          </button>
+          </DialogClose>
         </div>
 
         <form
@@ -2684,6 +2695,7 @@ function CreateTaskModal({
                 {gt`Title`} <span className="text-destructive">*</span>
               </span>
               <Input
+                ref={titleInput}
                 name="title"
                 required
                 maxLength={120}
@@ -2940,16 +2952,16 @@ function CreateTaskModal({
               <span>{gt`Start orchestration immediately`}</span>
             </label>
             <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" onClick={onClose}>
+              <DialogClose render={<Button type="button" variant="outline" />}>
                 {gt`Cancel`}
-              </Button>
+              </DialogClose>
               <Button type="submit" disabled={submitting}>
                 {gt`Save task`}
               </Button>
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogPopup>
+    </Dialog>
   );
 }

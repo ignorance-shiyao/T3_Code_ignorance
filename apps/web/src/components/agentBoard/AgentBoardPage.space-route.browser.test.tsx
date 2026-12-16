@@ -133,7 +133,7 @@ it("retains the owning Space behind a task and defaults new drafts to it", async
 
   const newTask = screen.getByRole("button", { name: "New task", exact: true }).filter({ hasText: "New task" });
   await newTask.click();
-  const modal = screen.getByRole("dialog", { name: "New task" });
+  const modal = page.getByRole("dialog", { name: "New task" });
   await expect.element(modal.getByRole("button", { name: "Alpha space", exact: true })).toBeVisible();
   await expect.element(modal.getByRole("button", { name: "Remote space", exact: true })).not.toBeInTheDocument();
   await modal.getByRole("button", { name: "Cancel", exact: true }).click();

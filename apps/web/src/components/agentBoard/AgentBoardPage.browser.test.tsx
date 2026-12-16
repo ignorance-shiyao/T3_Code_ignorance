@@ -73,7 +73,7 @@ it("restores a task after remount and retries an unconfirmed launch with the sam
     {
       await using screen = await render(<AgentBoardPage />);
       await screen.getByText("New task", { exact: true }).click();
-      const form = screen.getByRole("dialog", { name: "New task" });
+      const form = page.getByRole("dialog", { name: "New task" });
       await expect.element(form.getByRole("button", { name: "Board fixture" })).toBeVisible();
       await form.getByRole("textbox", { name: /^Title/ }).fill("Verify the board");
       await form.getByRole("textbox", { name: /^Goal/ }).fill("Run a fixture");
@@ -142,7 +142,7 @@ it("keeps the task draft open during an IME Escape without starting a task", asy
   await page.viewport(390, 844);
   await using screen = await render(<AgentBoardPage />);
   await screen.getByText("New task", { exact: true }).click();
-  const form = screen.getByRole("dialog", { name: "New task" });
+  const form = page.getByRole("dialog", { name: "New task" });
   const title = form.getByRole("textbox", { name: /^Title/ });
   await title.fill("合成任务");
   await expect.element(title).toHaveFocus();
@@ -181,7 +181,7 @@ it("returns focus to the exact New task opener on Escape or Cancel", async () =>
   startTurn.mockClear();
   await page.viewport(390, 844);
   await using screen = await render(<AgentBoardPage />);
-  const dialog = screen.getByRole("dialog", { name: "New task" });
+  const dialog = page.getByRole("dialog", { name: "New task" });
   const triggers = screen.getByRole("button", { name: "New task", exact: true });
   const primary = triggers.filter({ hasText: "New task" });
   await primary.click();
@@ -212,7 +212,7 @@ it("opens a task through a keyboard-operable title in list view without dispatch
     await board.click();
     for (const title of ["Alpha sample task", "Beta sample task"]) {
       await screen.getByText("New task", { exact: true }).click();
-      const form = screen.getByRole("dialog", { name: "New task" });
+      const form = page.getByRole("dialog", { name: "New task" });
       await form.getByRole("textbox", { name: /^Title/ }).fill(title);
       await form.getByRole("textbox", { name: /^Goal/ }).fill("Check the local fixture");
       const auto = form.getByRole("checkbox", { name: "Start orchestration immediately" });
@@ -475,7 +475,7 @@ it.each([
       hasText: "New task",
     });
     await open.click();
-    const dialog = screen.getByRole("dialog", { name: "New task" });
+    const dialog = page.getByRole("dialog", { name: "New task" });
     const addStage = dialog.getByRole("button", { name: "Add stage", exact: true });
     const role = dialog.getByRole("combobox", { name: "Stage role" }).first();
     const title = dialog.getByRole("textbox", { name: /^Title/ });
@@ -590,3 +590,122 @@ it.each([
     else localStorage.setItem(tabKey, previousTab);
   }
 }, 20000);
+
+const newTaskModalCases = [
+  { width: 390, height: 620 },
+  { width: 1390, height: 850 },
+] as const;
+
+function newTaskRouteFixture() {
+  const routeRoot = createRootRoute({ component: Outlet });
+  const shell = createRoute({ getParentRoute: () => routeRoot, id: "_chat", component: Outlet });
+  const { validateSearch, component } = agentBoardFileRoute.options;
+  if (!validateSearch || !component) throw new Error("Missing Agent Board route");
+  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
+  return createRouter({
+    routeTree: routeRoot.addChildren([shell.addChildren([board])]),
+    history: createMemoryHistory({ initialEntries: [
+      `/agent-board?${new URLSearchParams({ project: `${environmentId}:${projectId}` })}`,
+    ] }),
+    disableGlobalCatchBoundary: true,
+  });
+}
+
+function keepNewTaskFixture() {
+  const tabKey = "t3.agent-board.surface-tab.v1";
+  const boardKey = "t3.agent-board.v1";
+  const layoutKey = "t3.agent-board.task-layout.v1";
+  const keys = [tabKey, boardKey, layoutKey];
+  const values = keys.map((key) => localStorage.getItem(key));
+  localStorage.setItem(tabKey, "board");
+  localStorage.setItem(boardKey, "[]");
+  localStorage.setItem(layoutKey, "board");
+  startTurn.mockClear();
+  return {
+    boardKey,
+    [Symbol.dispose]() {
+      keys.forEach((key, index) => {
+        const before = values[index];
+        if (before === null || before === undefined) localStorage.removeItem(key);
+        else localStorage.setItem(key, before);
+      });
+    },
+  };
+}
+
+function awaitNewTaskPaint() {
+  return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
+
+it.each(newTaskModalCases)("contains keyboard focus in the New task dialog at $width px", async ({ width, height }) => {
+  using storage = keepNewTaskFixture();
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  try {
+    await page.viewport(width, height);
+    const router = newTaskRouteFixture();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    const opener = screen.getByRole("button", { name: "New task", exact: true }).filter({ hasText: "New task" });
+    await expect.element(opener).toBeVisible();
+    (opener.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    const dialog = page.getByRole("dialog", { name: "New task", exact: true });
+    await expect.element(dialog).toBeVisible();
+    const popup = dialog.element();
+    await awaitNewTaskPaint();
+    expect(popup.contains(document.activeElement), "opening the task dialog must move focus out of the background").toBe(true);
+    const title = dialog.getByRole("textbox", { name: /^Title/ });
+    await expect.element(title).toHaveFocus();
+    await title.fill("Synthetic draft, not saved");
+    const close = dialog.getByRole("button", { name: "Close", exact: true });
+    const save = dialog.getByRole("button", { name: "Save task", exact: true });
+    (close.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(save).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(close).toHaveFocus();
+    for (let step = 0; step < 5; step++) {
+      await userEvent.keyboard("{Tab}");
+      expect(popup.contains(document.activeElement)).toBe(true);
+    }
+    const popupBounds = popup.getBoundingClientRect();
+    expect(popupBounds.width).toBeLessThanOrEqual(width - 20);
+    expect(popupBounds.height).toBeLessThanOrEqual(height * 0.9 + 1);
+
+    for (const picker of [
+      dialog.getByRole("button", { name: "Select date", exact: true }).element(),
+      popup.querySelector<HTMLElement>('[data-chat-provider-model-picker="true"]'),
+    ]) {
+      if (!(picker instanceof HTMLElement)) throw new Error("Missing actual nested task picker");
+      picker.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.elementLocator(picker)).toHaveAttribute("aria-expanded", "true");
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.elementLocator(picker)).toHaveAttribute("aria-expanded", "false");
+      await expect.element(dialog).toBeVisible();
+      await expect.element(title).toHaveValue("Synthetic draft, not saved");
+    }
+
+    (title.element() as HTMLElement).focus();
+    await act(() => {
+      title.element().dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Escape", isComposing: true, bubbles: true, cancelable: true,
+      }));
+    });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(opener).toHaveFocus();
+
+    const column = screen.getByRole("button", { name: "New task", exact: true }).filter({ hasNotText: "New task" }).first();
+    await column.click();
+    await expect.element(dialog.getByRole("textbox", { name: /^Title/ })).toHaveValue("");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(column).toHaveFocus();
+    expect(localStorage.getItem(storage.boardKey)).toBe("[]");
+    expect(router.state.location.pathname).toBe("/agent-board");
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    await page.viewport(previous.width, previous.height);
+  }
+});
