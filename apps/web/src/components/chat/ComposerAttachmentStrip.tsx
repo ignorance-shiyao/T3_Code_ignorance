@@ -492,6 +492,7 @@ export function ComposerAttachmentFileList({
   canOperateThread,
   onPreviewFile,
   onRemoveFile,
+  onFocusAfterLastFileRemoved,
 }: {
   readonly files: ReadonlyArray<ComposerFileAttachment>;
   readonly resolvedTheme: "light" | "dark";
@@ -502,7 +503,8 @@ export function ComposerAttachmentFileList({
   readonly attachmentDraftTarget: ScopedThreadRef | DraftId;
   readonly canOperateThread: boolean;
   readonly onPreviewFile: (fileId: string) => void;
-  readonly onRemoveFile: (fileId: string) => void;
+  readonly onRemoveFile: (fileId: string) => boolean | void;
+  readonly onFocusAfterLastFileRemoved?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -586,7 +588,32 @@ export function ComposerAttachmentFileList({
             <Button
               variant="ghost"
               size="icon-xs"
-              onClick={() => onRemoveFile(file.id)}
+              onClick={(event) => {
+                const origin = event.currentTarget;
+                const document = origin.ownerDocument;
+                const keyboard = event.detail === 0 && document.activeElement === origin;
+                const row = origin.parentElement;
+                const neighbor = keyboard
+                  ? (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>(
+                      "[data-file-upload-state]",
+                    )
+                  : null;
+                const removed = onRemoveFile(file.id);
+                if (!keyboard || removed === false) return;
+                // A handled deletion may commit immediately, but don't steal a different focus owner.
+                if (
+                  document.activeElement !== origin &&
+                  (origin.isConnected || document.activeElement !== document.body)
+                ) {
+                  return;
+                }
+                if (neighbor?.isConnected) {
+                  // The status is inert: a held Enter cannot preview or remove the next attachment.
+                  neighbor.focus({ preventScroll: true });
+                } else {
+                  onFocusAfterLastFileRemoved?.();
+                }
+              }}
               aria-label={gt`Remove ${{ name: file.name }}`}
             >
               <XIcon />

@@ -1507,7 +1507,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const removeComposerFileFromDraft = (fileId: string) => {
-    if (questionAttachmentTarget && activePendingIsResponding) return;
+    if (questionAttachmentTarget && activePendingIsResponding) return false;
     // Hydrated uploads use persisted attachment ids, not queue keys.
     const file = composerFilesRef.current.find((candidate) => candidate.id === fileId);
     if (file) {
@@ -1516,6 +1516,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       releaseAttachmentUpload(fileId);
     }
     removeComposerDraftFile(attachmentDraftTarget, fileId);
+    return true;
   };
 
   const addComposerDraftReviewComment = useComposerDraftStore((store) => store.addReviewComment);
@@ -4173,6 +4174,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         canOperateThread={canOperateThread}
         onPreviewFile={setPreviewFileId}
         onRemoveFile={removeComposerFileFromDraft}
+        onFocusAfterLastFileRemoved={() =>
+          composerSurfaceRef.current?.focus({ preventScroll: true })
+        }
       />
     ) : null;
   const composerAttachButton = showComposerAttachAction ? (
@@ -4312,10 +4316,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <T3GlassPanelLayer tint={0.82} blur={5} />
           <div
             ref={composerSurfaceRef}
+            tabIndex={-1}
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "rounded-2xl transition-[background-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
