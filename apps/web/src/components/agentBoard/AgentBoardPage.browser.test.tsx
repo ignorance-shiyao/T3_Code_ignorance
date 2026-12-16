@@ -8,7 +8,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { AgentBoardPage } from "./AgentBoardPage";
-import { boardSnapshot, parseBoard } from "./boardState";
+import { boardSnapshot, parseBoard, updateBoard } from "./boardState";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 import { SpacesPage } from "../../workspace/SpacesPage";
 
@@ -922,6 +922,76 @@ it.each(newTaskModalCases)("focuses the saved task details at $width px", async 
     await expect.element(screen.getByRole("button", { name: /Synthetic saved draft/ })).toHaveFocus();
     expect(router.state.location.pathname).toBe("/agent-board");
     expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    await page.viewport(previous.width, previous.height);
+  }
+}, 25000);
+
+it.each(newTaskModalCases)("edits the latest task fields after a board sync at $width px", async ({ width, height }) => {
+  using storage = keepNewTaskFixture();
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  const seeded = {
+    id: "edit-fixture", environmentId, projectId, title: "Synthetic editable task",
+    goal: "Original goal", acceptance: "Original check", priority: "medium",
+    scheduledAt: "2030-05-15", decision: "open", attempts: [],
+  };
+  try {
+    localStorage.setItem(storage.boardKey, JSON.stringify([seeded]));
+    await page.viewport(width, height);
+    const router = newTaskRouteFixture();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    await screen.getByRole("button", { name: /Synthetic editable task/ }).click();
+    const inspector = screen.getByLabelText("Task details");
+    await expect.element(inspector.getByText("Original goal", { exact: true })).toBeVisible();
+    const synced = {
+      goal: "Synced goal", acceptance: "Synced check", priority: "low", scheduledAt: "2030-11-25",
+    } as const;
+    await act(async () => {
+      await updateBoard((current) => ({
+        tasks: current.map((task) => task.id === seeded.id ? { ...task, ...synced } : task),
+        result: undefined,
+      }));
+    });
+    await expect.element(inspector.getByText("Synced goal", { exact: true })).toBeVisible();
+    const edit = inspector.getByRole("button", { name: "Edit", exact: true });
+    (edit.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    const title = inspector.getByRole("textbox", { name: "Title", exact: true });
+    const readDraft = () => ({
+      goal: (inspector.getByRole("textbox", { name: "Goal", exact: true }).element() as HTMLTextAreaElement).value,
+      acceptance: (inspector.getByRole("textbox", { name: "Acceptance criteria", exact: true }).element() as HTMLTextAreaElement).value,
+      priority: (inspector.getByRole("combobox", { name: "Priority", exact: true }).element() as HTMLSelectElement).value,
+      scheduledAt: (inspector.getByLabelText("Scheduled", { exact: true }).element() as HTMLInputElement).value,
+    });
+    const displayed = readDraft();
+    await title.fill("Locally renamed task");
+    await act(async () => {
+      await updateBoard((current) => ({
+        tasks: current.map((task) => task.id === seeded.id ? { ...task, tags: ["synthetic sync"] } : task),
+        result: undefined,
+      }));
+    });
+    await expect.element(title).toHaveValue("Locally renamed task");
+    const save = inspector.getByRole("button", { name: "Save", exact: true });
+    (save.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(inspector.getByRole("heading", { name: "Locally renamed task", exact: true })).toBeVisible();
+    await expect.element(edit).toBeVisible();
+    const tasks = parseBoard(boardSnapshot());
+    expect(tasks).toHaveLength(1);
+    expect(startTurn).not.toHaveBeenCalled();
+    expect({ displayed, saved: tasks[0] },
+      "renaming a task must not overwrite fields that were synced before opening Edit",
+    ).toMatchObject({
+      displayed: synced,
+      saved: { ...synced, id: seeded.id, title: "Locally renamed task", tags: ["synthetic sync"], attempts: [] },
+    });
+    await edit.click();
+    expect(readDraft()).toEqual(synced);
+    await title.fill("Discard this change");
+    await inspector.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(inspector.getByRole("heading", { name: "Locally renamed task", exact: true })).toBeVisible();
+    expect(parseBoard(boardSnapshot())).toEqual(tasks);
   } finally {
     await page.viewport(previous.width, previous.height);
   }

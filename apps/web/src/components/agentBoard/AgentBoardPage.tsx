@@ -1815,6 +1815,14 @@ function TaskDetails({
     setBusy(false);
   }
 
+  function resetEditFields() {
+    setEditTitle(task.title);
+    setEditGoal(task.goal);
+    setEditAcceptance(task.acceptance);
+    setEditPriority(task.priority ?? "medium");
+    setEditScheduledAt(task.scheduledAt ?? "");
+  }
+
   async function saveEdits(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextTitle = editTitle.trim();
@@ -2076,7 +2084,15 @@ function TaskDetails({
               </Button>
             ) : null}
             {(status === "todo" || status === "blocked") && !editing && (
-              <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  // Snapshot the current task on entry without overwriting an open draft.
+                  resetEditFields();
+                  setEditing(true);
+                }}
+              >
                 <PencilIcon aria-hidden="true" className="size-3.5" />
                 {gt`Edit`}
               </Button>
@@ -2261,11 +2277,7 @@ function TaskDetails({
               type="button"
               variant="ghost"
               onClick={() => {
-                setEditTitle(task.title);
-                setEditGoal(task.goal);
-                setEditAcceptance(task.acceptance);
-                setEditPriority(task.priority ?? "medium");
-                setEditScheduledAt(task.scheduledAt ?? "");
+                resetEditFields();
                 setEditing(false);
               }}
             >{gt`Cancel`}</Button>
