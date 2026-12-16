@@ -40,6 +40,8 @@ import {
   useReviewCenterItems,
 } from "./reviewCenterStore";
 
+const recentThreadOptionLimit = 20;
+
 // Native controls share the current document token, including the solid fallback.
 const reviewSelectSurface = {
   backgroundColor: "var(--lg-surface-standard, var(--background))",
@@ -81,6 +83,7 @@ export function ReviewCenterPage() {
   const [draftDetail, setDraftDetail] = useState("");
   const [draftProjectKey, setDraftProjectKey] = useState("");
   const [targetThreadKey, setTargetThreadKey] = useState("");
+  const [targetSearch, setTargetSearch] = useState("");
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [draftConflict, setDraftConflict] = useState<{
     readonly target: ScopedThreadRef;
@@ -102,13 +105,6 @@ export function ReviewCenterPage() {
     availableThreads[0] ??
     null;
 
-  const threadOptions = availableThreads.slice(0, 20);
-  // Keep the displayed native select value in sync with the actual feedback
-  // destination when thread activity moves the selection past the recent limit.
-  if (selectedThread && !threadOptions.includes(selectedThread)) {
-    threadOptions[19] = selectedThread;
-  }
-
   // Native option values are scoped already. Make duplicate visible labels scoped too,
   // using only display names that are needed to distinguish the current choices.
   const projectTitles = new Map(
@@ -117,9 +113,23 @@ export function ReviewCenterPage() {
   const environmentLabels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label.trim()]),
   );
-  const projectTitle = (thread: (typeof threadOptions)[number]) =>
+  type FeedbackThread = (typeof availableThreads)[number];
+  const projectTitle = (thread: FeedbackThread) =>
     projectTitles.get(`${thread.environmentId}:${thread.projectId}`) ?? "";
-  const threadOptionLabel = (thread: (typeof threadOptions)[number]) => {
+  const targetQuery = targetSearch.trim().toLocaleLowerCase();
+  const matchesTargetQuery = (thread: FeedbackThread) =>
+    [thread.title, projectTitle(thread)].some((label) =>
+      label.toLocaleLowerCase().includes(targetQuery),
+    );
+  const matchingThreads = targetQuery ? availableThreads.filter(matchesTargetQuery) : availableThreads;
+  const threadOptions = matchingThreads.slice(0, recentThreadOptionLimit);
+  // Keep the actual destination visible even when the current lookup doesn't match it.
+  // Searching only narrows the options; the native select still owns the selected destination.
+  if (selectedThread && !threadOptions.includes(selectedThread)) {
+    threadOptions[Math.min(threadOptions.length, recentThreadOptionLimit - 1)] = selectedThread;
+  }
+  const selectedMatchesSearch = selectedThread != null && matchesTargetQuery(selectedThread);
+  const threadOptionLabel = (thread: FeedbackThread) => {
     const sameTitle = threadOptions.filter((candidate) => candidate.title === thread.title);
     if (sameTitle.length < 2) return thread.title;
 
@@ -226,7 +236,7 @@ export function ReviewCenterPage() {
   };
 
   const handleSendToComposer = () => {
-    if (!selectedThread) return;
+    if (!selectedThread || !selectedMatchesSearch) return;
     const prompt = buildStructuredFeedbackPrompt(visibleItems);
     if (!prompt) return;
     const target = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
@@ -270,7 +280,18 @@ export function ReviewCenterPage() {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {availableThreads.length > recentThreadOptionLimit || targetSearch ? (
+            <Input
+              type="search"
+              size="sm"
+              className="w-40 max-w-full"
+              aria-label={gt`Search threads`}
+              placeholder={gt`Search threads`}
+              value={targetSearch}
+              onChange={(event) => setTargetSearch(event.currentTarget.value)}
+            />
+          ) : null}
           {availableThreads.length > 0 ? (
             <select
               data-review-select=""
@@ -296,7 +317,7 @@ export function ReviewCenterPage() {
           <Button
             type="button"
             size="xs"
-            disabled={actionableCount === 0 || !selectedThread}
+            disabled={actionableCount === 0 || !selectedMatchesSearch}
             onClick={handleSendToComposer}
           >
             <SendIcon className="size-3.5" />
@@ -312,6 +333,11 @@ export function ReviewCenterPage() {
             <CopyIcon className="size-3.5" />
             <span>{copiedNotice ? gt`Copied feedback prompt` : gt`Copy prompt`}</span>
           </Button>
+          {targetQuery && matchingThreads.length === 0 ? (
+            <p role="status" className="basis-full text-xs text-muted-foreground">
+              {gt`No threads found`}
+            </p>
+          ) : null}
         </div>
       </header>
 
