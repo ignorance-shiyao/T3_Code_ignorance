@@ -261,3 +261,53 @@ it.each(locatingViews)(
     }
   },
 );
+
+it.each([
+  { width: 390, style: "liquid-glass", lane: "todo" },
+  { width: 390, style: "liquid-glass", lane: "running" },
+  { width: 1390, style: "flat", lane: null },
+] as const)("opens the linked task in the visible Grid lane at $width px (previous lane: $lane)", async ({width,style,lane}) => {
+  using _storage = arrangeStorage();
+  localStorage.setItem(storageKeys[2]!, "board");
+  const prefs=readUiStylePreferences();
+  const appearance=getThemeSnapshot().appearanceMode;
+  try {
+    await page.viewport(width,844);
+    setAppearanceMode(style==="flat"?"light":"dark");
+    updateUiStylePreferences({uiStyle:style,reducedMotion:true,reducedTransparency:false});
+    const router=makeRouter(null);
+    await using screen=await render(<div style={{height:"100dvh",width:"100%"}}><RouterProvider router={router}/></div>,{router:false});
+    const status=screen.getByLabelText("Task status", {exact:true});
+    const beta=()=>screen.getByRole("button",{name:/Beta synthetic task/});
+    const tabs=screen.getByRole("tablist",{name:"Orchestration view"});
+    if (lane!==null) {
+      await status.selectOptions(lane);
+      await tabs.getByRole("tab",{name:"Topology",exact:true}).click();
+      await tabs.getByRole("tab",{name:"Board",exact:true}).click();
+      await expect.element(status).toHaveValue(lane);
+      expect(beta().elements().length).toBe(lane==="running"?1:0);
+    } else {
+      await expect.element(beta()).toBeVisible();
+    }
+    const {inspector}=await openBetaFromTopology(screen);
+    // R253_FIXED_PHOTO
+    expect(beta().elements().length,"The targeted task must be in the currently visible Grid lane").toBe(1);
+    await expect.element(beta()).toBeVisible();
+    await expect.element(beta()).toHaveAttribute("aria-pressed","true");
+    if (lane!==null) {
+      await expect.element(status).toHaveValue("running");
+      const button=beta().element();
+      const box=button.getBoundingClientRect();
+      expect(button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))).toBe(true);
+    }
+    await expect.element(inspector).toHaveFocus();
+    expect(router.history.length).toBe(1);
+    expect(router.state.location.pathname).toBe("/agent-board");
+    expect(router.history.location.state.agentBoardProjectFilter).toBeUndefined();
+    expect(localStorage.getItem(boardKey)).toBe(fixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    updateUiStylePreferences(prefs);
+    setAppearanceMode(appearance);
+  }
+},20000);

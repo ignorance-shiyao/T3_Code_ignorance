@@ -461,13 +461,13 @@ export function AgentBoardPage({
   const entryInspectorFocus = useRef(entryTask?.id ?? null);
   const selectedTaskButton = useRef<HTMLButtonElement | null>(null);
   const boardPane = useRef<HTMLDivElement>(null);
-  const requestedListReveal = useRef<string | null>(null);
+  const requestedBoardReveal = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveal a deliberate cross-tab target inside its own pane after it mounts
   useLayoutEffect(() => {
-    if (surfaceTab !== "board" || selected === null || requestedListReveal.current !== selected) {
+    if (surfaceTab !== "board" || selected === null || requestedBoardReveal.current !== selected) {
       return;
     }
-    requestedListReveal.current = null;
+    requestedBoardReveal.current = null;
     const target = selectedTaskButton.current;
     const pane = boardPane.current;
     if (
@@ -1090,7 +1090,11 @@ export function AgentBoardPage({
               // Reveal the requested task without discarding filters that still match it.
               if (!matchesBoardTaskQuery(task, normalizedQuery)) setSearchQuery("");
               if (!matchesBoardTaskPriority(task, priorityFilter)) setPriorityFilter("");
-              if (viewMode === "list") requestedListReveal.current = taskId;
+              const isNarrow = window.matchMedia("(width < 64rem)").matches;
+              if (viewMode === "board" && isNarrow) {
+                setNarrowStatus(boardStatus(task, statuses.get(task.id)));
+              }
+              requestedBoardReveal.current = taskId;
               entryInspectorFocus.current = taskId;
               setSelected(taskId);
               setAndPersistSurfaceTab("board");
