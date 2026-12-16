@@ -804,3 +804,79 @@ it("does not advertise an invalid drop on another task card", async () => {
     await page.viewport(previous.width, previous.height);
   }
 });
+
+it.each([
+  { width: 390, height: 720 },
+  { width: 1390, height: 850 },
+] as const)("reopens a scheduled task date at its selected month ($width px)", async ({ width, height }) => {
+  using storage = keepNewTaskFixture();
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  try {
+    await page.viewport(width, height);
+    const router = newTaskRouteFixture();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    await screen.getByRole("button", { name: "New task", exact: true }).filter({ hasText: "New task" }).click();
+    const dialog = page.getByRole("dialog", { name: "New task", exact: true });
+    const title = dialog.getByRole("textbox", { name: /^Title/ });
+    await title.fill("Synthetic date draft");
+    const choose = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const openDate = async (name: string) => {
+      const trigger = choose(name);
+      (trigger.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(trigger).toHaveAttribute("aria-expanded", "true");
+      await expect.element(page.getByRole("button", { name: "Next month", exact: true })).toBeVisible();
+    };
+    const date = new Date();
+    const dateName = (value: Date) =>
+      new Intl.DateTimeFormat("en", { year: "numeric", month: "short" }).format(value);
+    const isoDate = (value: Date) => [
+      value.getFullYear(),
+      String(value.getMonth() + 1).padStart(2, "0"),
+      String(value.getDate()).padStart(2, "0"),
+    ].join("-");
+    const today = isoDate(date);
+    const future = new Date(date.getFullYear(), date.getMonth() + 2, 14);
+    const month = (value: Date) => page.getByText(dateName(value), { exact: true });
+    const next = page.getByRole("button", { name: "Next month", exact: true });
+    const goFuture = async () => {
+      await next.click();
+      await next.click();
+      await expect.element(month(future)).toBeVisible();
+    };
+    const selectedCalendarDay = (day: number) => page.getByRole("button", { name: String(day), exact: true });
+    await openDate("Select date");
+    await expect.element(month(date)).toBeVisible();
+    await goFuture();
+    await selectedCalendarDay(future.getDate()).click();
+    await expect.element(choose(isoDate(future))).toHaveAttribute("aria-expanded", "false");
+    await openDate(isoDate(future));
+    await expect.element(month(future)).toBeVisible();
+    expect(selectedCalendarDay(future.getDate()).element().classList.contains("bg-primary")).toBe(true);
+
+    const todayPreset = page.getByRole("button", { name: "Today", exact: true });
+    (todayPreset.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(choose(today)).toHaveAttribute("aria-expanded", "false");
+    await openDate(today);
+    expect(page.getByRole("button", { name: "Next month", exact: true }).element().parentElement?.textContent,
+      "reopening after the Today preset must show the selected date's month").toContain(dateName(date));
+    await expect.element(month(date)).toBeVisible();
+    expect(selectedCalendarDay(date.getDate()).element().classList.contains("bg-primary")).toBe(true);
+
+    await goFuture();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(choose(today)).toHaveAttribute("aria-expanded", "false");
+    await openDate(today);
+    await expect.element(month(date)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).toBeVisible();
+    await expect.element(title).toHaveValue("Synthetic date draft");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(localStorage.getItem(storage.boardKey)).toBe("[]");
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    await page.viewport(previous.width, previous.height);
+  }
+}, 25000);

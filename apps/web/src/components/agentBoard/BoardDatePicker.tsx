@@ -27,6 +27,11 @@ function addDaysIso(days: number): string {
   return formatIsoDate(d);
 }
 
+function datePickerMonth(value: string): Date {
+  const date = value ? new Date(`${value}T00:00:00`) : new Date();
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
 export function BoardDatePicker({
   value,
   onChange,
@@ -37,14 +42,9 @@ export function BoardDatePicker({
   const gt = useGT();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const [viewYear, setViewYear] = useState(() => {
-    const parsed = value ? new Date(`${value}T00:00:00`) : new Date();
-    return Number.isNaN(parsed.getTime()) ? new Date().getFullYear() : parsed.getFullYear();
-  });
-  const [viewMonth, setViewMonth] = useState(() => {
-    const parsed = value ? new Date(`${value}T00:00:00`) : new Date();
-    return Number.isNaN(parsed.getTime()) ? new Date().getMonth() : parsed.getMonth();
-  });
+  const [viewDate, setViewDate] = useState(() => datePickerMonth(value));
+  const viewYear = viewDate.getFullYear();
+  const viewMonth = viewDate.getMonth();
   const todayStr = todayIsoDate();
   const weekdayFormatter = new Intl.DateTimeFormat(locale, { weekday: "narrow", timeZone: "UTC" });
   const weekdays = [0, 1, 2, 3, 4, 5, 6].map((dayOffset) => ({
@@ -68,9 +68,7 @@ export function BoardDatePicker({
   }
 
   function shiftMonth(delta: number) {
-    const next = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
+    setViewDate(new Date(viewYear, viewMonth + delta, 1));
   }
 
   const presets = [
@@ -82,7 +80,14 @@ export function BoardDatePicker({
 
   return (
     <div className="relative">
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          // Each new visit starts on the schedule already shown by the trigger.
+          if (next) setViewDate(datePickerMonth(value));
+          setOpen(next);
+        }}
+      >
         <PopoverTrigger
           render={
             <button
