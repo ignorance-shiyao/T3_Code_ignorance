@@ -583,6 +583,7 @@ export function AgentBoardPage({
         setFilterOverride(projectKey(project));
       }
       setNarrowStatus("todo");
+      entryInspectorFocus.current = task.id;
       setSelected(task.id);
       setError("");
       if (payload.autoStart) {
