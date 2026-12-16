@@ -1647,7 +1647,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerContextRecords,
     composerImages,
     pendingThreadImportsRef,
-    addComposerFilesToDraft,
+    // The paste transaction owns the remapped references. Importing cached bytes
+    // can finish synchronously, so it must not also replace the draft text.
+    addComposerFilesToDraft: (files) =>
+      addComposerDraftFiles(attachmentDraftTarget, files, { appendReference: false }),
     removedQueuedAttachments: activeRemovedEditingQueuedAttachments,
     onRestoreQueuedAttachment: onRestoreEditingQueuedAttachment,
   });
