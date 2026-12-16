@@ -341,15 +341,16 @@ function LinkRowImpl({
         className={cn(
           "absolute right-0 bottom-0.5 flex items-center rounded-r-md bg-background pr-1 pl-5",
           "[mask-image:linear-gradient(to_right,transparent,black_1rem)]",
-          // Hidden controls would intercept link taps on touch screens.
           "pointer-events-none opacity-0 group-hover/pr-row:pointer-events-auto group-hover/pr-row:opacity-100",
+          // Reserve a dedicated tap target rather than putting the hover overlay over the PR link.
+          "pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:shrink-0 pointer-coarse:bg-transparent pointer-coarse:p-0 pointer-coarse:opacity-100 pointer-coarse:[mask-image:none]",
           "has-[[data-popup-open]]:pointer-events-auto has-[[data-popup-open]]:opacity-100",
           "has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100",
           "group-has-[[data-pull-request-action-pending=true]]/pr-row:hidden",
           speedMode && hasQuickActions && "hidden",
         )}
       >
-        <span aria-hidden className="absolute inset-0 bg-accent/60" />
+        <span aria-hidden className="absolute inset-0 bg-accent/60 pointer-coarse:hidden" />
         <Menu
           open={menuOpen}
           onOpenChange={(open) => {
@@ -363,7 +364,7 @@ function LinkRowImpl({
                 variant="ghost"
                 size="icon-micro"
                 aria-label={gt`Actions for #${{ number: link.number }}`}
-                className="relative"
+                className="relative pointer-coarse:size-9"
               >
                 <MoreHorizontalIcon className="size-3.5" />
               </Button>
