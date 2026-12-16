@@ -175,10 +175,22 @@ function ServerTabFileNotShown(props: {
   );
 }
 
+function previewWebview(runtimeTabId: string, ownerDocument = document): HTMLElement | null {
+  return ownerDocument.querySelector<HTMLElement>(
+    `[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`,
+  );
+}
+
 function focusPreviewWebview(runtimeTabId: string) {
-  document
-    .querySelector<HTMLElement>(`[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`)
-    ?.focus();
+  previewWebview(runtimeTabId)?.focus();
+}
+
+function canRestorePreviewPickFocus(origin: HTMLElement, runtimeTabId: string): boolean {
+  const { activeElement, body } = origin.ownerDocument;
+  return activeElement === null ||
+    activeElement === body ||
+    activeElement === origin ||
+    activeElement === previewWebview(runtimeTabId, origin.ownerDocument);
 }
 
 function focusPreviewPage(runtimeTabId: string) {
@@ -807,10 +819,11 @@ export function PreviewView({
         setAnnotationVoice(null);
       }
       if (
-        (isCurrentPick || submitted) &&
+        (isCurrentPick || (submitted && pickActiveRef.current === null)) &&
         previouslyFocused &&
         previouslyFocused.isConnected &&
-        typeof previouslyFocused.focus === "function"
+        typeof previouslyFocused.focus === "function" &&
+        canRestorePreviewPickFocus(previouslyFocused, runtimeTabId)
       ) {
         try {
           previouslyFocused.focus({ preventScroll: true });
