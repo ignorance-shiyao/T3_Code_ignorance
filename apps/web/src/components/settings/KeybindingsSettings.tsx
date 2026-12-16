@@ -731,7 +731,8 @@ function WhenExpressionBuilder({
           )}
         </div>
         {parseError ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border border-destructive/30 bg-background/75 p-4 text-center text-xs text-destructive backdrop-blur-xs">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg border border-destructive/30 bg-background p-4 text-center text-xs text-foreground">
+            <CircleXIcon aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
             <T>Fix the expression above to continue editing visually.</T>
           </div>
         ) : null}
