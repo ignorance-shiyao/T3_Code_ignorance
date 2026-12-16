@@ -16,7 +16,7 @@ import {
   UserCheckIcon,
   XIcon,
 } from "lucide-react";
-import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -245,18 +245,43 @@ export function SpacesPage({
   const latestActivityTime = spaceThreads[0]?.updatedAt ?? null;
   const openTaskCount = spaceTasks.filter((task) => task.decision !== "done").length;
 
-  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
-    const open = () => navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId, threadId },
-    });
+  const leaveSpace = (open: () => Promise<void>) => {
     if (activeSpaceKey && saveEntryContext) {
-      // Update the Spaces entry before pushing the conversation; Back should not
-      // create a new entry or carry this context into a newly opened Spaces page.
+      // Save on the current entry without creating another step in Back history.
       void saveEntryContext({ projectKey: activeSpaceKey, linkedSearch }).then(open, open);
     } else {
       void open();
     }
+  };
+
+  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    leaveSpace(() =>
+      navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId },
+      }),
+    );
+  };
+
+  const openProjectBoard = (event: MouseEvent<HTMLAnchorElement>, task?: string) => {
+    if (
+      !activeSpaceKey ||
+      !saveEntryContext ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    event.preventDefault();
+    leaveSpace(() =>
+      navigate({
+        to: "/agent-board",
+        search: { project: activeSpaceKey, ...(task ? { task } : {}) },
+      }),
+    );
   };
 
   const handleAddDecision = (event: FormEvent) => {
@@ -657,6 +682,7 @@ export function SpacesPage({
                     <Link
                       to="/agent-board"
                       search={activeSpaceKey ? { project: activeSpaceKey } : {}}
+                      onClick={(event) => openProjectBoard(event)}
                       className="text-xs text-primary hover:underline"
                     >
                       {gt`Open board`}
@@ -676,6 +702,7 @@ export function SpacesPage({
                             task: task.id,
                             ...(activeSpaceKey ? { project: activeSpaceKey } : {}),
                           }}
+                          onClick={(event) => openProjectBoard(event, task.id)}
                           className="block rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -752,11 +779,9 @@ export function SpacesPage({
                         <div className="text-2xs font-medium text-muted-foreground">
                           <Link
                             to="/agent-board"
-                            search={{
-                              task: entry.id,
-                              ...(activeSpaceKey ? { project: activeSpaceKey } : {}),
-                            }}
-                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
+                            search={{ task: entry.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
+                            onClick={(event) => openProjectBoard(event, entry.id)}
+                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                           >
                             {entry.taskTitle}
                           </Link>
