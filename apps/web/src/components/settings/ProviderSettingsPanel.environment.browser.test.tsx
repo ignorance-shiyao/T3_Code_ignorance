@@ -15,6 +15,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 
 const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
@@ -476,3 +477,69 @@ describe("EnvironmentProviderSettings instance removal", () => {
       .toBe(concurrentCheckedAt);
   });
 });
+
+const modelAccessCases = [
+  { width: 320, style: "liquid-glass" },
+  { width: 390, style: "flat" },
+  { width: 1390, style: "liquid-glass" },
+] as const;
+
+function providerModelsSection() {
+  const el = page.getByRole("heading", { name: "Models", exact: true }).element().closest("section");
+  if (!el) throw new Error("Provider Models section missing");
+  return page.elementLocator(el);
+}
+
+it.each(modelAccessCases)(
+  "skips the read-only custom model action and retains editable keyboard access ($width px, $style)",
+  async ({ width, style }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const previous = readUiStylePreferences();
+    const wasDark = document.documentElement.classList.contains("dark");
+    try {
+      await setup();
+      await page.viewport(width, width > 600 ? 900 : 690);
+      document.documentElement.classList.toggle("dark", style === "liquid-glass");
+      await act(() => updateUiStylePreferences({ uiStyle: style, reducedMotion: true }));
+      // Settings preferences and provider management are distinct grants. Keep the existing
+      // preference controls enabled while exercising the production read-only provider prop.
+      state.canManageProviders = false;
+      await setProviders([provider()]);
+      await using screen = await render(panel({ readOnly: true, targetInstanceId: codexId }));
+      await expect.element(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
+      const models = providerModelsSection();
+      const bulk = models.getByRole("button", { name: "Disable all", exact: true });
+      const favorite = models.getByRole("button", { name: "Add Chosen to favorites", exact: true });
+      const add = models.getByRole("button", { name: "Add custom model", exact: true });
+      await expect.element(models.getByText("Chosen", { exact: true })).toBeVisible();
+      bulk.element().focus();
+      await userEvent.keyboard("{Tab}");
+      expect(document.activeElement, "provider-only read access should bypass an unavailable Add action").toBe(favorite.element());
+      await expect.element(add).not.toBeInTheDocument();
+      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+      expect(state.updateModelPreferences).not.toHaveBeenCalled();
+
+      // Restore provider management while retaining the same environment and known model.
+      state.canManageProviders = true;
+      await screen.rerender(panel({ readOnly: false, targetInstanceId: codexId }));
+      await expect.element(add).toBeEnabled();
+      bulk.element().focus();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(add).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      const input = models.getByPlaceholder("gpt-6.7-codex-ultra-preview");
+      await expect.element(input).toHaveFocus();
+      await userEvent.fill(input, "fixture-unsaved-model");
+      await userEvent.keyboard("{Escape}");
+      await expect.element(input).not.toBeInTheDocument();
+      await expect.element(add).toHaveFocus();
+      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+      expect(state.updateModelPreferences).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.toggle("dark", wasDark);
+      await act(() => updateUiStylePreferences(previous));
+      await page.viewport(viewport.width, viewport.height);
+    }
+  },
+  15_000,
+);
