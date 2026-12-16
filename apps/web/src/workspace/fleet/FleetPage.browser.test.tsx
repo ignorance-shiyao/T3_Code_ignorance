@@ -378,3 +378,89 @@ it("shares the dark glass material across host and project controls without repl
     html.classList.toggle("dark", dark);
   }
 });
+
+const fleetFocusPaint = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+function fleetFocusGeometry(container: HTMLElement) {
+  const canvas = container.querySelector<HTMLElement>("[data-fleet-canvas]")!;
+  const layer = container.querySelector<HTMLElement>("[data-fleet-viewport]")!;
+  const cards = Array.from(layer.querySelectorAll<HTMLElement>("[data-fleet-thread]"));
+  const prior = cards[0]?.querySelector<HTMLButtonElement>('button[aria-label="Open thread"]');
+  const target = cards[1];
+  if (!canvas || !layer || !prior || !target) throw new Error("Missing keyboard canvas fixture");
+  return { canvas, layer, prior, target };
+}
+
+async function tabToPannedFleetCard(
+  geometry: ReturnType<typeof fleetFocusGeometry>,
+) {
+  const { canvas, layer, prior, target } = geometry;
+  prior.focus({ preventScroll: true });
+  await fleetFocusPaint();
+  await expect.element(page.elementLocator(prior)).toHaveFocus();
+  const beforePan = new DOMMatrix(layer.style.transform);
+  // Real Chromium wheel input invokes the production viewport handler.
+  await page.elementLocator(canvas).wheel({ delta: { x: 700, y: 0 } });
+  await expect.poll(() => new DOMMatrix(layer.style.transform).e).toBeCloseTo(beforePan.e - 700, 1);
+  await expect.element(page.elementLocator(prior)).toHaveFocus();
+
+  const view = canvas.getBoundingClientRect();
+  const clipped = target.getBoundingClientRect();
+  expect(clipped.right).toBeLessThan(view.left - 30);
+  expect(clipped.top).toBeGreaterThanOrEqual(view.top + 3);
+  expect(clipped.bottom).toBeLessThanOrEqual(view.bottom - 3);
+  const panned = new DOMMatrix(layer.style.transform);
+  await userEvent.keyboard("{Tab}");
+  await expect.element(page.elementLocator(target)).toHaveFocus();
+  await fleetFocusPaint();
+  return { panned, clipped, view };
+}
+
+it.each(["flat", "liquid-glass"] as const)(
+  "reveals the actual next keyboard-focused Fleet card after a left pan in %s",
+  async (style) => {
+    using _restore = prepareFleet(style);
+    const previous = { width: window.innerWidth, height: window.innerHeight };
+    try {
+      await page.viewport(390, 844);
+      await using screen = await render(<div className="flex h-dvh flex-col"><FleetPage /></div>);
+      await expect.poll(columns).toBe(1);
+      await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
+      await fleetFocusPaint();
+      const geometry = fleetFocusGeometry(screen.container);
+      const { canvas, layer, target } = geometry;
+      const original = [target.style.left, target.style.top, target.style.width, target.style.height];
+      const { panned, clipped, view } = await tabToPannedFleetCard(geometry);
+      const visible = target.getBoundingClientRect();
+      const revealed = new DOMMatrix(layer.style.transform);
+      expect(visible.left, "the actual tab target must be visible inside the transformed canvas")
+        .toBeGreaterThanOrEqual(view.left + 3);
+      expect(visible.right).toBeLessThanOrEqual(view.right - 3);
+      expect(revealed.e - panned.e).toBeCloseTo(view.left + 4 - clipped.left, 1);
+      expect(revealed.f).toBeCloseTo(panned.f, 1);
+      expect(revealed.a).toBeCloseTo(panned.a, 6);
+      expect(canvas.scrollLeft).toBe(0);
+      expect([target.style.left, target.style.top, target.style.width, target.style.height]).toEqual(original);
+      expect(screen.container.querySelector("[data-fleet-thread-inspector]")).toBeNull();
+
+      // A focus stop inside the already-visible same card does not move the viewport.
+      const visibleTransform = layer.style.transform;
+      const pin = target.querySelector<HTMLButtonElement>("button")!;
+      await userEvent.keyboard("{Tab}");
+      await expect.element(page.elementLocator(pin)).toHaveFocus();
+      await fleetFocusPaint();
+      expect(layer.style.transform).toBe(visibleTransform);
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await expect.element(page.elementLocator(target)).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      const close = screen.getByRole("button", { name: "Close inspector" });
+      await expect.element(close).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.elementLocator(target)).toHaveFocus();
+      expect(screen.container.querySelector("[data-fleet-thread-inspector]")).toBeNull();
+    } finally {
+      await page.viewport(previous.width, previous.height);
+    }
+  },
+);

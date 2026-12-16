@@ -69,6 +69,17 @@ interface ViewportState {
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 1.65;
 
+function nearestCanvasFocusOffset(start: number, end: number, min: number, max: number): number {
+  if (max <= min) return 0;
+  if (end - start > max - min) {
+    // Oversized cards can cover the available viewport without being centered again.
+    if (start > min) return min - start;
+    return end < max ? max - end : 0;
+  }
+  if (start < min) return min - start;
+  return end > max ? max - end : 0;
+}
+
 const fleetHostResourcesAtom = Atom.family((environmentIdsKey: string) =>
   Atom.make((get) => {
     const ids = environmentIdsKey === "" ? [] : (environmentIdsKey.split("\n") as EnvironmentId[]);
@@ -360,6 +371,31 @@ export function FleetPage({
       const dy = offset(bounds.top, bounds.bottom, view.top + 2, view.bottom - 2);
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
         setViewport((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
+      }
+    });
+  };
+  const revealFocusedThreadCard = (event: React.FocusEvent<HTMLDivElement>) => {
+    const card = event.currentTarget;
+    const focused = event.target;
+    if (dragStateRef.current || !focused.matches(":focus-visible")) return;
+    requestAnimationFrame(() => {
+      const canvas = canvasRef.current;
+      if (
+        !canvas?.contains(card) ||
+        focused.ownerDocument.activeElement !== focused ||
+        dragStateRef.current
+      ) return;
+      const view = canvas.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      const dx = nearestCanvasFocusOffset(bounds.left, bounds.right, view.left + 4, view.right - 4);
+      const dy = nearestCanvasFocusOffset(bounds.top, bounds.bottom, view.top + 4, view.bottom - 4);
+      // Fold any native overflow-hidden focus scroll back into the transform.
+      const x = dx - canvas.scrollLeft;
+      const y = dy - canvas.scrollTop;
+      if (canvas.scrollLeft) canvas.scrollLeft = 0;
+      if (canvas.scrollTop) canvas.scrollTop = 0;
+      if (Math.abs(x) > 0.5 || Math.abs(y) > 0.5) {
+        setViewport((current) => ({ ...current, x: current.x + x, y: current.y + y }));
       }
     });
   };
@@ -1192,6 +1228,7 @@ export function FleetPage({
                   role="group"
                   aria-label={card.title || gt`Untitled thread`}
                   tabIndex={0}
+                  onFocus={revealFocusedThreadCard}
                   onKeyDown={(event) => {
                     if (
                       event.target !== event.currentTarget ||
