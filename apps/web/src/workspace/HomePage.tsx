@@ -197,9 +197,9 @@ function HomeThreadDecisionCard({
   const firstQuestion = activeUserInput?.questions[0] ?? null;
 
   return (
-    <article className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+    <article className="@container/queue-summary ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 @max-[20rem]/queue-summary:basis-full">
           <div className="flex flex-wrap items-center gap-2">
             {item.kind === "approval" ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-2xs font-medium text-warning">
@@ -216,14 +216,17 @@ function HomeThreadDecisionCard({
               <span className="truncate text-xs text-muted-foreground">{item.subtitle}</span>
             ) : null}
           </div>
-          <h3 className="mt-1.5 text-sm font-semibold text-foreground">{item.title}</h3>
+          <h3 className="mt-1.5 text-sm font-semibold text-foreground @max-[20rem]/queue-summary:[overflow-wrap:anywhere]">
+            {item.title}
+          </h3>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 @max-[20rem]/queue-summary:ms-auto @max-[20rem]/queue-summary:max-w-full @max-[20rem]/queue-summary:flex-wrap @max-[20rem]/queue-summary:justify-end">
           <Button
             type="button"
             size="xs"
             variant="outline"
+            className={NARROW_QUEUE_TOUCH_TARGET}
             onClick={() => onOpenThread(environmentId, threadId)}
           >
             <span>{gt`Open thread`}</span>
@@ -233,6 +236,7 @@ function HomeThreadDecisionCard({
             type="button"
             size="icon-xs"
             variant="ghost"
+            className={NARROW_QUEUE_TOUCH_TARGET}
             aria-label={gt`Ignore`}
             onClick={() => setShowDismissReason((prev) => !prev)}
           >
