@@ -1,6 +1,6 @@
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, StarIcon, XIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
@@ -153,6 +153,7 @@ export function ProviderModelsSection({
   };
   const [filter, setFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const customModelErrorId = useId();
   const [editingSlug, setEditingSlug] = useState<string | null>(null);
   const editAttemptRef = useRef(0);
   const editTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -499,6 +500,8 @@ export function ProviderModelsSection({
             size="sm"
             autoFocus
             readOnly={isSaving}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? customModelErrorId : undefined}
             value={input}
             onChange={(event) => {
               setInput(event.target.value);
@@ -530,8 +533,15 @@ export function ProviderModelsSection({
         </div>
       ) : null}
 
-      {driverKind !== "antigravity" && error ? (
-        <p className="mt-2 text-xs text-destructive">{error}</p>
+      {canAddCustomModel && isAdding ? (
+        <p
+          id={customModelErrorId}
+          aria-live="polite"
+          aria-atomic="true"
+          className={cn("text-xs text-destructive", error && "mt-2")}
+        >
+          {error}
+        </p>
       ) : null}
     </div>
   );

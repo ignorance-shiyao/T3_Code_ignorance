@@ -109,3 +109,38 @@ it("returns focus to Add custom model after cancelling a new draft", async () =>
   }
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it("associates a duplicate slug's existing feedback with the focused custom model input", async () => {
+  const onChange = vi.fn(async () => true);
+  const builtIn = { slug: "fixture-built-in", name: "Fixture built-in", capabilities: null };
+  await using screen = await render(
+    section({ models: [{ ...builtIn, isCustom: false }], onChange }),
+    { locale: "en" },
+  );
+
+  const trigger = screen.getByRole("button", { name: "Add custom model", exact: true });
+  await userEvent.click(trigger);
+  const input = screen.getByRole("textbox");
+  await userEvent.type(input, "fixture-built-in{Enter}");
+
+  const message = "That model is already built in.";
+  await expect.element(screen.getByText(message)).toBeVisible();
+  await expect.element(input).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
+  // The styled error must also be programmatically associated with the field.
+  await expect.element(input).toHaveAttribute("aria-invalid", "true");
+  await expect.element(input).toHaveAccessibleDescription(message);
+  const descriptionId = input.element().getAttribute("aria-describedby");
+  const live = descriptionId ? document.getElementById(descriptionId) : null;
+  expect(live?.getAttribute("aria-live")).toBe("polite");
+  expect(live?.getAttribute("aria-atomic")).toBe("true");
+  expect(live?.textContent).toBe(message);
+
+  await userEvent.fill(input, "unique-fixture");
+  await expect.element(input).not.toHaveAttribute("aria-invalid");
+  await expect.element(input).not.toHaveAccessibleDescription();
+  await expect.element(screen.getByText(message)).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(trigger).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
+});
