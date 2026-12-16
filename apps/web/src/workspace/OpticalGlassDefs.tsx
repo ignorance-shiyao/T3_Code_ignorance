@@ -3,7 +3,8 @@ import { GLASS_OVERLAYS, hasQuietBackdrop } from "./glassReadability";
 import { observeResize } from "~/lib/observeResize";
 import {
   OPTICAL_GLASS_PRESETS,
-  acquireDynamicOpticalFilter,
+  applyDynamicOpticalFilter,
+  clearDynamicOpticalFilter,
   getOpticalDisplacementMapDataUrl,
   releaseAllDynamicOpticalFilters,
   resolveOpticalGlassEngineMode,
@@ -47,27 +48,18 @@ function resolveOpticalParams(el: HTMLElement): {
 function applyDynamicOpticalToElement(el: HTMLElement): void {
   // Never stack SVG feDisplacementMap on top of a WebGL2-managed GlassLayer host.
   if (el.hasAttribute("data-glass-host")) {
-    el.style.removeProperty("--lg-optics");
+    clearDynamicOpticalFilter(el);
     return;
   }
   const rect = el.getBoundingClientRect();
-  if (rect.width < 12 || rect.height < 12) return;
+  if (rect.width < 12 || rect.height < 12) {
+    clearDynamicOpticalFilter(el);
+    return;
+  }
   const computedRadius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
   const radius = Number.isFinite(computedRadius) && computedRadius >= 0 ? computedRadius : 16;
   const { strength, blurPx, saturation } = resolveOpticalParams(el);
-  const filterId = acquireDynamicOpticalFilter({
-    width: rect.width,
-    height: rect.height,
-    radius,
-    strength,
-  });
-  if (!filterId) {
-    el.style.removeProperty("--lg-optics");
-    return;
-  }
-  // Refract crisp backdrop pixels FIRST, then apply light softening & saturation so lensing stays sharp.
-  const blurPart = blurPx > 0 ? ` blur(${blurPx}px)` : "";
-  el.style.setProperty("--lg-optics", `url(#${filterId})${blurPart} saturate(${saturation})`);
+  applyDynamicOpticalFilter(el, { width: rect.width, height: rect.height, radius, strength }, blurPx, saturation);
 }
 
 /**
@@ -88,7 +80,7 @@ export function OpticalGlassDefs() {
       releaseAllDynamicOpticalFilters();
       if (typeof document !== "undefined") {
         for (const el of document.querySelectorAll<HTMLElement>(AUTO_OPTICAL_SELECTOR)) {
-          el.style.removeProperty("--lg-optics");
+          clearDynamicOpticalFilter(el);
         }
       }
       return;
@@ -107,7 +99,7 @@ export function OpticalGlassDefs() {
           if (quiet === el.hasAttribute("data-glass-quiet")) continue;
           el.toggleAttribute("data-glass-quiet", quiet);
           if (quiet) applyDynamicOpticalToElement(el);
-          else el.style.removeProperty("--lg-optics");
+          else clearDynamicOpticalFilter(el);
         }
       });
     };
@@ -131,7 +123,7 @@ export function OpticalGlassDefs() {
       for (const [el, stop] of tracked.entries()) {
         if (!current.has(el)) {
           stop();
-          el.style.removeProperty("--lg-optics");
+          clearDynamicOpticalFilter(el);
           tracked.delete(el);
           if (overlays.delete(el)) {
             el.removeAttribute("data-glass-quiet");
@@ -172,8 +164,24 @@ export function OpticalGlassDefs() {
     document.addEventListener("transitionend", scheduleBackdrop, true);
     window.addEventListener("resize", scheduleBackdrop);
     scheduleSync();
-    const mutationObserver = new MutationObserver(scheduleSync);
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    const mutationObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === "childList") {
+          scheduleSync();
+        } else if (record.target instanceof HTMLElement && tracked.has(record.target)) {
+          const el = record.target;
+          if (!overlays.has(el) || el.hasAttribute("data-glass-quiet")) {
+            applyDynamicOpticalToElement(el);
+          }
+        }
+      }
+    });
+    mutationObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-glass-host"],
+    });
 
     return () => {
       cancelAnimationFrame(scanRaf);
@@ -186,7 +194,7 @@ export function OpticalGlassDefs() {
       for (const el of overlays) el.removeAttribute("data-glass-quiet");
       for (const [el, stop] of tracked.entries()) {
         stop();
-        el.style.removeProperty("--lg-optics");
+        clearDynamicOpticalFilter(el);
       }
       tracked.clear();
       releaseAllDynamicOpticalFilters();

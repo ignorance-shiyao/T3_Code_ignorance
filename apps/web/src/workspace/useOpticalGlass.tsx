@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
-import { acquireDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
+import { applyDynamicOpticalFilter, clearDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
 import { useReducedMotion, useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 export interface UseOpticalGlassOptions {
@@ -40,28 +40,19 @@ export function useOpticalGlass<T extends HTMLElement = HTMLElement>(
     if (!el) return;
 
     if (!enabled || mode !== "svg-optical") {
-      el.style.removeProperty("--lg-optics");
+      clearDynamicOpticalFilter(el);
       return;
     }
 
     const apply = () => {
       const rect = el.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) return;
-      const computedRadius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
-      const radius = Number.isFinite(computedRadius) && computedRadius > 0 ? computedRadius : 16;
-      const filterId = acquireDynamicOpticalFilter({
-        width: rect.width,
-        height: rect.height,
-        radius,
-        strength,
-      });
-      if (!filterId) {
-        el.style.removeProperty("--lg-optics");
+      if (rect.width < 4 || rect.height < 4) {
+        clearDynamicOpticalFilter(el);
         return;
       }
-      // Refract crisp backdrop pixels first, then apply light softening & saturation.
-      const blurPart = blurPx > 0 ? ` blur(${blurPx}px)` : "";
-      el.style.setProperty("--lg-optics", `url(#${filterId})${blurPart} saturate(${saturation})`);
+      const computedRadius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
+      const radius = Number.isFinite(computedRadius) && computedRadius > 0 ? computedRadius : 16;
+      applyDynamicOpticalFilter(el, { width: rect.width, height: rect.height, radius, strength }, blurPx, saturation);
     };
 
     const rafId = requestAnimationFrame(apply);
@@ -70,7 +61,7 @@ export function useOpticalGlass<T extends HTMLElement = HTMLElement>(
     return () => {
       cancelAnimationFrame(rafId);
       stopResize();
-      el.style.removeProperty("--lg-optics");
+      clearDynamicOpticalFilter(el);
     };
   }, [enabled, mode, strength, blurPx, saturation]);
 

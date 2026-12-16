@@ -214,7 +214,14 @@ const MAX_DYNAMIC_FILTERS = 48;
 const MAX_TEXTURE_DIM = 512;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DYNAMIC_DEFS_ID = "lg-dynamic-optical-defs";
-const dynamicFilterCache = new Map<string, string>();
+interface DynamicFilterEntry {
+  readonly key: string;
+  readonly node: SVGFilterElement;
+  users: number;
+}
+
+const dynamicFilterCache = new Map<string, DynamicFilterEntry>();
+const dynamicFilterUsers = new Map<HTMLElement, DynamicFilterEntry>();
 let dynamicFilterSerial = 0;
 
 /**
@@ -249,21 +256,25 @@ export function normalizeDynamicOpticalGeometry(options: DynamicOpticalFilterOpt
 }
 
 /**
- * Dynamically builds and caches an aspect-ratio & DPR-accurate SDF displacement <filter>
- * inside `<defs id="lg-dynamic-optical-defs">`, with LRU eviction to bound GPU/DOM usage.
+ * Uses LRU eviction for unreferenced filters only. When all entries are in use,
+ * leave the new surface on its stylesheet fallback instead of breaking existing URLs.
  */
-export function acquireDynamicOpticalFilter(options: DynamicOpticalFilterOptions): string | null {
-  if (typeof document === "undefined") return null;
+function acquireDynamicOpticalFilter(
+  geo: ReturnType<typeof normalizeDynamicOpticalGeometry>,
+): DynamicFilterEntry | null {
   const defs = document.getElementById(DYNAMIC_DEFS_ID);
   if (!defs) return null;
 
-  const geo = normalizeDynamicOpticalGeometry(options);
   const existing = dynamicFilterCache.get(geo.key);
-  if (existing && document.getElementById(existing)) {
+  if (existing?.node.parentNode === defs) {
     dynamicFilterCache.delete(geo.key);
     dynamicFilterCache.set(geo.key, existing);
     return existing;
   }
+  const eviction = dynamicFilterCache.size >= MAX_DYNAMIC_FILTERS
+    ? Array.from(dynamicFilterCache.values()).find((entry) => entry.users === 0)
+    : undefined;
+  if (!existing && dynamicFilterCache.size >= MAX_DYNAMIC_FILTERS && !eviction) return null;
 
   const maxPhysical = Math.max(geo.width, geo.height) * geo.dpr;
   const scaleToCanvas =
@@ -344,29 +355,54 @@ export function acquireDynamicOpticalFilter(options: DynamicOpticalFilterOptions
   feDisp.setAttribute("yChannelSelector", "G");
   filterEl.appendChild(feDisp);
 
-  defs.appendChild(filterEl);
-  dynamicFilterCache.set(geo.key, id);
-
-  if (dynamicFilterCache.size > MAX_DYNAMIC_FILTERS) {
-    const oldestKey = dynamicFilterCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      const oldestId = dynamicFilterCache.get(oldestKey);
-      if (oldestId) {
-        document.getElementById(oldestId)?.remove();
-      }
-      dynamicFilterCache.delete(oldestKey);
-    }
+  const replaced = existing ?? eviction;
+  if (replaced) {
+    replaced.node.remove();
+    dynamicFilterCache.delete(replaced.key);
   }
+  defs.appendChild(filterEl);
+  const entry = { key: geo.key, node: filterEl, users: 0 };
+  dynamicFilterCache.set(entry.key, entry);
+  return entry;
+}
 
-  return id;
+export function clearDynamicOpticalFilter(element: HTMLElement): void {
+  const entry = dynamicFilterUsers.get(element);
+  if (entry) {
+    entry.users -= 1;
+    dynamicFilterUsers.delete(element);
+  }
+  element.style.removeProperty("--lg-optics");
+}
+
+export function applyDynamicOpticalFilter(
+  element: HTMLElement,
+  options: DynamicOpticalFilterOptions,
+  blurPx: number,
+  saturation: number,
+): void {
+  const geometry = normalizeDynamicOpticalGeometry(options);
+  let entry = dynamicFilterUsers.get(element);
+  if (entry?.key !== geometry.key || !entry.node.isConnected) {
+    // Release the old bucket before looking for room so a surface can resize
+    // even when the bank is otherwise full. Both changes happen before paint.
+    clearDynamicOpticalFilter(element);
+    entry = acquireDynamicOpticalFilter(geometry) ?? undefined;
+    if (!entry) return;
+    entry.users += 1;
+    dynamicFilterUsers.set(element, entry);
+  }
+  // Refract before applying light softening and saturation.
+  const blurPart = blurPx > 0 ? ` blur(${blurPx}px)` : "";
+  const value = `url(#${entry.node.id})${blurPart} saturate(${saturation})`;
+  if (element.style.getPropertyValue("--lg-optics") !== value) {
+    element.style.setProperty("--lg-optics", value);
+  }
 }
 
 export function releaseAllDynamicOpticalFilters(): void {
-  if (typeof document !== "undefined") {
-    for (const id of dynamicFilterCache.values()) {
-      document.getElementById(id)?.remove();
-    }
-  }
+  for (const element of dynamicFilterUsers.keys()) clearDynamicOpticalFilter(element);
+  for (const entry of dynamicFilterCache.values()) entry.node.remove();
   dynamicFilterCache.clear();
 }
 
