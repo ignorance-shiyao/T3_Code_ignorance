@@ -107,20 +107,16 @@ it("does not open another conversation when an explicitly chosen lead is unavail
   const explicitChoice = localStorage.getItem(storageKey);
 
   await fixture.setThreads([ordinary, { ...chosen, archivedAt: "2026-12-16" }, remote]);
-  await expect.element(screen.getByRole("button", { name: /^Alpha handoff/ })).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: /^Alpha handoff/ })).toBeVisible();
   expect(localStorage.getItem(storageKey)).toBe(explicitChoice);
   expect(
     openLead.query(),
     "unavailable configured lead must not offer a different lead destination",
   ).toBeNull();
   await expect.element(select).toHaveValue("");
-  await expect
-    .element(screen.getByRole("option", { name: "Thread unavailable" }))
-    .toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: /^Alpha handoff/ }).element().textContent,
-  ).not.toContain("Lead");
-  await screen.getByRole("button", { name: /^Alpha handoff/ }).click();
+  await expect.element(screen.getByRole("option", { name: "Thread unavailable" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /^Alpha handoff/ }).element().textContent).not.toContain("Lead");
+  await screen.getByRole("link", { name: /^Alpha handoff/ }).click();
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
     to: "/$environmentId/$threadId",
     params: { environmentId: mainEnvironment, threadId: ordinary.id },

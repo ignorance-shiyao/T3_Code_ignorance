@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../test/render";
@@ -189,7 +189,7 @@ it.each(historyCases)("uses only the actual Spaces history entry at $width px ($
     const project=screen.getByRole("button",{name:/^Remote synthesis/});
     await project.click();
     const query=screen.getByRole("searchbox",{name:"Search threads",exact:true});
-    const target=screen.getByRole("button",{name:/Remote review target/});
+    const target=screen.getByRole("link",{name:/Remote review target/});
     await query.fill("review target");
     await expect.element(target).toBeVisible();
     if (mode==="clear") {
@@ -219,7 +219,7 @@ it.each(historyCases)("uses only the actual Spaces history entry at $width px ($
     if (mode==="project-removed") {
       await expect.element(project).not.toBeInTheDocument();
       await expect.element(query).toHaveValue("");
-      await expect.element(screen.getByRole("button",{name:/Local unrelated conversation/})).toBeVisible();
+      await expect.element(screen.getByRole("link",{name:/Local unrelated conversation/})).toBeVisible();
     } else {
       await expect.element(project).toHaveAttribute("aria-current","true");
       await expect.element(query).toHaveValue(mode==="clear"?"":"review target");
@@ -333,8 +333,8 @@ it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
         "The named Home card must select its own compound workspace, not the default first project").toBe(remoteTitle);
       expect(router.state.location.href).toBe("/spaces");
       expect(router.state.location.state.__TSR_index).toBe(entry+1);
-      await expect.element(screen.getByRole("button",{name:/^Local unrelated conversation/})).not.toBeInTheDocument();
-      await screen.getByRole("button",{name:/^Remote review target/}).click();
+      await expect.element(screen.getByRole("link",{name:/^Local unrelated conversation/})).not.toBeInTheDocument();
+      await screen.getByRole("link",{name:/^Remote review target/}).click();
       await expect.poll(()=>router.state.location.pathname).toBe("/"+remoteEnvironment+"/shared-fixture-thread");
       expect(router.state.location.state.__TSR_index).toBe(entry+2);
       router.history.back();
@@ -351,6 +351,86 @@ it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
       updateUiStylePreferences(previous);
       appAtomRegistry.set(atom,[]);
       release();
+    }
+  },
+);
+
+it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
+  "lets browsers handle modified opening of a scoped linked conversation at $width px", async ({width,style}) => {
+    fixtureHistory.projectVisible=true;
+    await import("../state/threads");
+    const atom=fixtureHistory.threadAtom;
+    if (!atom) throw new Error("Missing isolated synthetic thread shell");
+    const release=appAtomRegistry.mount(atom);
+    setHistoryShells(true);
+    const prefs=readUiStylePreferences();
+    const appearance=getThemeSnapshot().appearanceMode;
+    try {
+      await page.viewport(width,844);
+      setAppearanceMode(style==="flat"?"light":"dark");
+      updateUiStylePreferences({uiStyle:style,reducedTransparency:false,reducedMotion:true});
+      const router=makeRouter();
+      await using screen=await render(
+        <div style={{width:"100%",height:"100dvh"}}><RegistryContext.Provider value={appAtomRegistry}><RouterProvider router={router}/></RegistryContext.Provider></div>,
+        {router:false},
+      );
+      await screen.getByRole("button",{name:new RegExp("^"+remoteTitle)}).click();
+      const query=screen.getByRole("searchbox",{name:"Search threads",exact:true});
+      await query.fill("review target");
+      const section=screen.getByRole("heading",{name:"Linked threads (2)",exact:true}).element().closest("section")!;
+      const row=[...section.querySelectorAll<HTMLElement>("a,button")].find((node)=>node.textContent?.includes("Remote review target"));
+      expect(row).toBeDefined();
+      const target=row!;
+      target.scrollIntoView({block:"nearest"});
+      const observed: {event:string;ctrl:boolean;meta:boolean;button:number;defaultPrevented:boolean;href:string|null}[]=[];
+      const intercept=(event:MouseEvent)=>{
+        if (!(event.target instanceof Node) || !target.contains(event.target) || (!event.ctrlKey&&!event.metaKey&&event.button!==1)) return;
+        observed.push({event:event.type,ctrl:event.ctrlKey,meta:event.metaKey,button:event.button,
+          defaultPrevented:event.defaultPrevented,href:target.getAttribute("href")});
+        // Observe the application decision, then suppress native tab creation in this isolated fixture.
+        event.preventDefault();
+      };
+      const win=target.ownerDocument.defaultView!;
+      win.addEventListener("click",intercept);
+      win.addEventListener("auxclick",intercept);
+      try {
+        const rect=target.getBoundingClientRect();
+        const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+        const send=async (button:"left"|"middle",modifiers:number)=>{
+          await cdp().send("Input.dispatchMouseEvent",{type:"mousePressed",button,modifiers,x,y,clickCount:1});
+          await cdp().send("Input.dispatchMouseEvent",{type:"mouseReleased",button,modifiers,x,y,clickCount:1});
+          await new Promise<void>((resolve)=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+        };
+        await send("left",2);
+        expect(router.state.location.pathname,"Ctrl-click must not navigate the current project tab").toBe("/spaces");
+        expect(observed[0]).toMatchObject({event:"click",ctrl:true,defaultPrevented:false,href:`/${remoteEnvironment}/shared-fixture-thread`});
+        await send("left",4);
+        expect(router.state.location.pathname).toBe("/spaces");
+        expect(observed[1]).toMatchObject({event:"click",meta:true,defaultPrevented:false,href:`/${remoteEnvironment}/shared-fixture-thread`});
+        await send("middle",0);
+        expect(router.state.location.pathname).toBe("/spaces");
+        expect(observed[2]).toMatchObject({event:"auxclick",button:1,defaultPrevented:false,href:`/${remoteEnvironment}/shared-fixture-thread`});
+      } finally {
+        win.removeEventListener("click",intercept);
+        win.removeEventListener("auxclick",intercept);
+      }
+      const link=screen.getByRole("link",{name:"Remote review target",exact:true});
+      await expect.element(link).toHaveAttribute("href",`/${remoteEnvironment}/shared-fixture-thread`);
+      const originalIndex=router.state.location.state.__TSR_index;
+      (link.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(()=>router.state.location.pathname).toBe(`/${remoteEnvironment}/shared-fixture-thread`);
+      expect(router.state.location.state.__TSR_index).toBe(originalIndex+1);
+      router.history.back();
+      await expect.element(screen.getByRole("heading",{name:remoteTitle,exact:true})).toBeVisible();
+      await expect.element(screen.getByRole("searchbox",{name:"Search threads",exact:true})).toHaveValue("review target");
+      await expect.element(screen.getByRole("link",{name:"Remote review target",exact:true})).toBeVisible();
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      release();
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(prefs);
+      appAtomRegistry.set(atom,[]);
     }
   },
 );

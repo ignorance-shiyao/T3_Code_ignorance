@@ -81,13 +81,13 @@ it("reveals linked conversations beyond the first batch with the keyboard", asyn
       <SpacesPage />
     </div>,
   );
-  const last = screen.getByRole("button", { name: /Linked fixture 16/ });
+  const last = screen.getByRole("link", { name: /Linked fixture 16/ });
   await expect.element(last).not.toBeInTheDocument();
   const more = screen.getByRole("button", { name: "Show more", exact: true });
   (more.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(last).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: /Linked fixture 13/ })).toHaveFocus();
+  await expect.element(screen.getByRole("link", { name: /Linked fixture 13/ })).toHaveFocus();
   const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
   (fewer.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
@@ -114,7 +114,7 @@ it("keeps keyboard focus when collapsing after the expanded thread list shrinks"
     await using screen = await render(layout());
     const more = screen.getByRole("button", { name: "Show more", exact: true });
     const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
-    const first = screen.getByRole("button", { name: /Linked fixture 01/ });
+    const first = screen.getByRole("link", { name: /Linked fixture 01/ });
     const search = screen.getByRole("searchbox", { name: "Filter spaces..." });
     await more.click();
     fixture.count = 12;
@@ -144,7 +144,7 @@ it("finds a linked conversation beyond the default batch within its project", as
       <SpacesPage />
     </div>,
   );
-  const beyondBatch = screen.getByRole("button", { name: "Linked fixture 16", exact: true });
+  const beyondBatch = screen.getByRole("link", { name: "Linked fixture 16", exact: true });
   await expect.element(beyondBatch).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Show more", exact: true })).toBeVisible();
   const filter = screen.getByRole("searchbox", { name: "Search threads", exact: true });
@@ -152,7 +152,7 @@ it("finds a linked conversation beyond the default batch within its project", as
     "the active project needs a local way to locate a cached thread beyond its initial batch").not.toBeNull();
   await filter.fill(" fixture 16 ");
   await expect.element(beyondBatch).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: /Linked fixture 01/ })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("link", { name: /Linked fixture 01/ })).not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: /Sample operations/ })).toBeVisible();
   await expect.element(screen.getByRole("searchbox", { name: "Filter spaces..." })).toHaveValue("");
   await userEvent.keyboard("{Escape}");
@@ -182,7 +182,7 @@ it("isolates a linked search from another environment with the same project and 
       </div>,
     );
     const filter = screen.getByRole("searchbox", { name: "Search threads", exact: true });
-    const second = screen.getByRole("button", { name: "Secondary independent session Lead", exact: true });
+    const second = screen.getByRole("link", { name: "Secondary independent session Lead", exact: true });
     await filter.fill("Secondary independent");
     await expect.element(screen.getByText("No threads found", { exact: true })).toBeVisible();
     await expect.element(second).not.toBeInTheDocument();

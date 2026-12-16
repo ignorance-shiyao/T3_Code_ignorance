@@ -197,7 +197,7 @@ export function SpacesPage({
       linkedList.current.scrollTop = 0;
       // The first row survives collapsing a list that shrank while expanded.
       if (!hasMoreAfterCollapse) {
-        linkedList.current.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+        linkedList.current.querySelector<HTMLAnchorElement>("a[href]")?.focus({ preventScroll: true });
       }
     }
     if (linkedQuery && currentLinkedFilter) {
@@ -572,9 +572,10 @@ export function SpacesPage({
                       ) : null}
                       <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto empty:mt-0">
                         {matchingLinkedThreads.slice(0, linkedLimit).map((thread) => (
-                          <button
+                          <Link
                             key={thread.id}
-                            type="button"
+                            to="/$environmentId/$threadId"
+                            params={{ environmentId: thread.environmentId, threadId: thread.id }}
                             ref={(row) => {
                               const pending = pendingLinkedFocus.current;
                               if (
@@ -586,7 +587,14 @@ export function SpacesPage({
                                 row.focus();
                               }
                             }}
-                            onClick={() => openThread(thread.environmentId, thread.id)}
+                            onClick={(event) => {
+                              if (
+                                event.defaultPrevented || event.button !== 0 || event.metaKey ||
+                                event.ctrlKey || event.shiftKey || event.altKey
+                              ) return;
+                              event.preventDefault();
+                              openThread(thread.environmentId, thread.id);
+                            }}
                             className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                           >
                             <span className="truncate font-medium text-foreground">
@@ -597,7 +605,7 @@ export function SpacesPage({
                                 {gt`Lead`}
                               </span>
                             ) : null}
-                          </button>
+                          </Link>
                         ))}
                       </div>
                       {matchingLinkedThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (
