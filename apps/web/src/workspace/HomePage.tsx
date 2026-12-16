@@ -133,8 +133,8 @@ function HomeThreadDecisionCard({
   // The queue shell and live projection can update separately. Never present
   // controls for a different kind of request underneath this card's status.
   const activeApproval = item.kind === "approval" ? (pendingRequests?.approvals[0] ?? null) : null;
-  const activeUserInput =
-    item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
+  const activeUserInput = item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
+  const userInputUnavailable = activeUserInput?.responseCapability === "not_resumable";
 
   const handleApproval = async (
     requestId: RuntimeRequestId,
@@ -172,6 +172,7 @@ function HomeThreadDecisionCard({
       setErrorText(gt`Read-only permission in this environment.`);
       return;
     }
+    if (!activeUserInput || activeUserInput.requestId !== requestId || userInputUnavailable) return;
     const trimmed = answer.trim();
     if (!trimmed) return;
     setBusyId(requestId);
@@ -307,7 +308,7 @@ function HomeThreadDecisionCard({
                   disabled={
                     busyId === activeUserInput.requestId ||
                     !canOperate ||
-                    activeUserInput.responseCapability === "not_resumable"
+                    userInputUnavailable
                   }
                   onClick={() =>
                     void handleUserInputAnswer(
@@ -341,7 +342,7 @@ function HomeThreadDecisionCard({
                   }))
                 }
                 placeholder={gt`Write a quick reply...`}
-                disabled={busyId === activeUserInput.requestId || !canOperate}
+                disabled={busyId === activeUserInput.requestId || !canOperate || userInputUnavailable}
               />
               <Button
                 type="submit"
@@ -349,6 +350,7 @@ function HomeThreadDecisionCard({
                 disabled={
                   busyId === activeUserInput.requestId ||
                   !canOperate ||
+                  userInputUnavailable ||
                   !(customReplies[firstQuestion.id] ?? "").trim()
                 }
               >
