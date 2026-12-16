@@ -876,8 +876,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const nonPersistedComposerImageIds = attachmentDraft.nonPersistedImageIds;
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const openPrLink = useOpenPrLink(routeThreadRef);
-  const [previewFileId, setPreviewFileId] = useState<string | null>(null);
-  const previewFile = composerFiles.find((file) => file.id === previewFileId);
+  const [draftFilePreview, setDraftFilePreview] = useState<{
+    attachmentTargetKey: string;
+    fileId: string;
+  } | null>(null);
+  const matchingPreview =
+    draftFilePreview?.attachmentTargetKey === attachmentTargetKey ? draftFilePreview : null;
+  if (draftFilePreview !== null && matchingPreview === null) {
+    // ChatView stays mounted across routes, but this modal is local to one draft visit.
+    setDraftFilePreview(null);
+  }
+  const previewFile = composerFiles.find((file) => file.id === matchingPreview?.fileId);
+  const setPreviewFileId = useStableCallback((fileId: string | null) => {
+    setDraftFilePreview(fileId === null ? null : { attachmentTargetKey, fileId });
+  });
   const composerContextActions = {
     environmentId,
     cwd: gitCwd ?? undefined,
