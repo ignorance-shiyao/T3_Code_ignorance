@@ -44,7 +44,18 @@ interface SpaceEditorDraft {
   readonly harnessSaved?: boolean;
 }
 
-export function SpacesPage() {
+export interface SpacesEntryContext {
+  readonly projectKey: string;
+  readonly linkedSearch: string;
+}
+
+export function SpacesPage({
+  initialEntryContext,
+  saveEntryContext,
+}: {
+  readonly initialEntryContext?: SpacesEntryContext | undefined;
+  readonly saveEntryContext?: ((context: SpacesEntryContext) => Promise<void>) | undefined;
+} = {}) {
   const gt = useGT();
   const taskDecisionLabels = {
     open: gt`Open`,
@@ -65,13 +76,21 @@ export function SpacesPage() {
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const detailPane = useRef<HTMLElement>(null);
-  const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
+  const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(
+    () => initialEntryContext?.projectKey ?? null,
+  );
   const [linkedLimits, setLinkedLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [linkedFilter, setLinkedFilter] = useState<{
     scope: string;
     value: string;
     limit: number;
-  } | null>(null);
+  } | null>(() => initialEntryContext?.linkedSearch
+    ? {
+        scope: initialEntryContext.projectKey,
+        value: initialEntryContext.linkedSearch,
+        limit: linkedThreadBatchSize,
+      }
+    : null);
   const linkedSearchRef = useRef<HTMLInputElement>(null);
   const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
   const pendingLinkedMoreFocus = useRef<string | null>(null);
@@ -250,10 +269,17 @@ export function SpacesPage() {
   const openTaskCount = spaceTasks.filter((task) => task.decision !== "done").length;
 
   const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
-    void navigate({
+    const open = () => navigate({
       to: "/$environmentId/$threadId",
       params: { environmentId, threadId },
     });
+    if (activeSpaceKey && saveEntryContext) {
+      // Update the Spaces entry before pushing the conversation; Back should not
+      // create a new entry or carry this context into a newly opened Spaces page.
+      void saveEntryContext({ projectKey: activeSpaceKey, linkedSearch }).then(open, open);
+    } else {
+      void open();
+    }
   };
 
   const handleAddDecision = (event: FormEvent) => {

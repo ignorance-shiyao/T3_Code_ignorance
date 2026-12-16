@@ -1,3 +1,6 @@
+import { RegistryContext } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -14,8 +17,12 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { Route as spacesFileRoute } from "../routes/_chat.spaces";
+import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
+import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 
+const fixtureHistory=vi.hoisted(() => ({projectVisible:true, threadAtom:null as Atom.Writable<readonly FixtureThread[], readonly FixtureThread[]> | null}));
+interface FixtureThread {readonly id:string; readonly environmentId:string; readonly projectId:string; readonly title:string; readonly updatedAt:string;}
 const localEnvironment = EnvironmentId.make("fixture-space-local");
 const remoteEnvironment = EnvironmentId.make("fixture-space-remote");
 const projectId = ProjectId.make("fixture-shared-project-id");
@@ -56,8 +63,29 @@ vi.mock(import("../state/entities"), async (original) => {
       workspaceRoot: "/fixture/remote-synthesis",
     },
   ];
-  return { ...actual, useProjects: () => projects, readProjects: () => projects };
+  const available = () => fixtureHistory.projectVisible ? projects : projects.slice(0,1);
+  return { ...actual, useProjects: available, readProjects: available };
 });
+
+vi.mock("../state/threads", async (original) => {
+  const actual=await original<typeof import("../state/threads")>();
+  const atom=Atom.make<readonly FixtureThread[]>([]);
+  fixtureHistory.threadAtom=atom;
+  return {...actual,environmentThreadShells:{
+    ...actual.environmentThreadShells,
+    threadShellsAtom:atom,
+    quietThreadShellsAtom:Atom.make([]),
+  }};
+});
+
+function setHistoryShells(threadVisible:boolean) {
+  if (!fixtureHistory.threadAtom) throw new Error("Expected read-only synthetic shell fixture");
+  appAtomRegistry.set(fixtureHistory.threadAtom, [
+    {id:"shared-fixture-thread",environmentId:localEnvironment,projectId,title:"Local unrelated conversation",updatedAt:"2026-03-02"},
+    {id:"remote-control",environmentId:remoteEnvironment,projectId,title:"Remote unrelated conversation",updatedAt:"2026-03-01"},
+    ...(threadVisible?[{id:"shared-fixture-thread",environmentId:remoteEnvironment,projectId,title:"Remote review target",updatedAt:"2026-02-28"}]:[]),
+  ]);
+}
 
 function makeRouter() {
   const root = createRootRoute({ component: Outlet });
@@ -71,8 +99,9 @@ function makeRouter() {
   });
   // The native draft route has no component: the full app normally mounts ChatView in its parent.
   const draft = createRoute({ getParentRoute: () => shell, path: "/draft/$draftId" });
+  const chat = createRoute({ getParentRoute: () => shell, path: "/$environmentId/$threadId", component: () => <p>Native conversation fixture</p> });
   return createRouter({
-    routeTree: root.addChildren([shell.addChildren([spaces, draft])]),
+    routeTree: root.addChildren([shell.addChildren([spaces, draft, chat])]),
     history: createMemoryHistory({ initialEntries: ["/spaces"] }),
     disableGlobalCatchBoundary: true,
   });
@@ -129,5 +158,94 @@ it.each([390, 1390])("opens the selected Space in a native draft at %i px", asyn
     useComposerDraftStore.setState(originalDrafts, true);
     readProjectFile.mockClear();
     startTurn.mockClear();
+  }
+});
+
+const historyCases = [
+  { width:390, css:"liquid-glass", mode:"restore" },
+  { width:1390, css:"flat", mode:"clear" },
+  { width:390, css:"flat", mode:"thread-removed" },
+  { width:390, css:"flat", mode:"project-removed" },
+] as const;
+
+it.each(historyCases)("uses only the actual Spaces history entry at $width px ($mode)", async ({width,css,mode}) => {
+  fixtureHistory.projectVisible=true;
+  await import("../state/threads");
+  const releaseShells = fixtureHistory.threadAtom ? appAtomRegistry.mount(fixtureHistory.threadAtom) : () => {};
+  setHistoryShells(true);
+  const previous=readUiStylePreferences();
+  const appearance=getThemeSnapshot().appearanceMode;
+  try {
+    await page.viewport(width,844);
+    setAppearanceMode(css==="flat"?"light":"dark");
+    updateUiStylePreferences({uiStyle:css,reducedTransparency:false,reducedMotion:true});
+    const router=makeRouter();
+    await using screen=await render(
+      <div style={{width:"100%",height:"100dvh"}}><RegistryContext.Provider value={appAtomRegistry}><RouterProvider router={router} /></RegistryContext.Provider></div>,{router:false},
+    );
+    const entryIndex=router.state.location.state.__TSR_index;
+    const threadPath="/"+remoteEnvironment+"/shared-fixture-thread";
+    const project=screen.getByRole("button",{name:/^Remote synthesis/});
+    await project.click();
+    const query=screen.getByRole("searchbox",{name:"Search threads",exact:true});
+    const target=screen.getByRole("button",{name:/Remote review target/});
+    await query.fill("review target");
+    await expect.element(target).toBeVisible();
+    if (mode==="clear") {
+      await userEvent.keyboard("{Escape}");
+      await expect.element(query).toHaveValue("");
+      (target.element() as HTMLElement).focus();
+    } else {
+      await userEvent.tab();
+      await expect.element(screen.getByRole("button",{name:"Clear search",exact:true})).toHaveFocus();
+      await userEvent.tab();
+      await expect.element(target).toHaveFocus();
+    }
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => router.state.location.pathname).toBe(threadPath);
+    await expect.element(screen.getByText("Native conversation fixture",{exact:true})).toBeVisible();
+    expect(router.state.location.state.__TSR_index).toBe(entryIndex+1);
+    if (mode==="thread-removed") setHistoryShells(false);
+    if (mode==="project-removed") fixtureHistory.projectVisible=false;
+    await act(() => router.history.back());
+    await expect.poll(() => router.state.location.pathname).toBe("/spaces");
+    expect(router.state.location.state.__TSR_index).toBe(entryIndex);
+    expect(router.state.location.search).toEqual({});
+    await expect.element(screen.getByRole("heading",{name:"Spaces",exact:true})).toBeVisible();
+    const heading = screen.getByRole("main").element().querySelector("h2");
+    expect(heading?.textContent, "Back must restore the visible scoped project, never an unrelated same-ID project")
+      .toBe(mode==="project-removed"?localTitle:remoteTitle);
+    if (mode==="project-removed") {
+      await expect.element(project).not.toBeInTheDocument();
+      await expect.element(query).toHaveValue("");
+      await expect.element(screen.getByRole("button",{name:/Local unrelated conversation/})).toBeVisible();
+    } else {
+      await expect.element(project).toHaveAttribute("aria-current","true");
+      await expect.element(query).toHaveValue(mode==="clear"?"":"review target");
+      if (mode==="thread-removed") {
+        await expect.element(target).not.toBeInTheDocument();
+        await expect.element(screen.getByText("No threads found",{exact:true})).toBeVisible();
+      } else {
+        await expect.element(target).toBeVisible();
+      }
+    }
+    if (mode==="restore") {
+      await act(() => router.history.forward());
+      await expect.poll(() => router.state.location.pathname).toBe(threadPath);
+      expect(router.state.location.state.__TSR_index).toBe(entryIndex+1);
+      await act(() => router.history.back());
+      await expect.element(query).toHaveValue("review target");
+      expect(router.state.location.state.__TSR_index).toBe(entryIndex);
+      await act(() => router.navigate({to:"/spaces",state:{},replace:false}));
+      await expect.element(screen.getByRole("heading",{name:localTitle,exact:true})).toBeVisible();
+      await expect.element(query).toHaveValue("");
+    }
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    fixtureHistory.projectVisible=true;
+    if (fixtureHistory.threadAtom) appAtomRegistry.set(fixtureHistory.threadAtom, []);
+    releaseShells();
+    setAppearanceMode(appearance);
+    updateUiStylePreferences(previous);
   }
 });
