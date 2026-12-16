@@ -906,8 +906,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const messageActions = (
     <div
       className={cn(
-        "flex items-center justify-end gap-x-2 gap-y-0.5",
-        floatActions ? "flex-wrap" : "shrink-0",
+        "flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5",
+        !floatActions && "min-w-0",
       )}
     >
       {folded && senderRef && canOpenSender ? (
