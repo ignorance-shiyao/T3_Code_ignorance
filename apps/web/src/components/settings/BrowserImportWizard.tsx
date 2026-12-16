@@ -385,7 +385,7 @@ function ConfigureStep({
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-          <section className="flex-1 space-y-2">
+          <section className="min-w-0 flex-1 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               {gt({ context: "source browser profile" })`From`}
             </p>
@@ -403,7 +403,7 @@ function ConfigureStep({
             <ArrowDownIcon className="size-4 sm:hidden" />
             <ArrowRightIcon className="hidden size-4 sm:block" />
           </div>
-          <section className="flex-1 space-y-2">
+          <section className="min-w-0 flex-1 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               {gt({ context: "destination profile" })`Into`}
             </p>
@@ -471,9 +471,9 @@ function SelectableTile({
       )}
     >
       <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+        <span className="block [overflow-wrap:anywhere] text-sm font-medium text-foreground">{title}</span>
         {subtitle ? (
-          <span className="block truncate text-xs tabular-nums text-muted-foreground">
+          <span className="block [overflow-wrap:anywhere] text-xs tabular-nums text-muted-foreground">
             {subtitle}
           </span>
         ) : null}
