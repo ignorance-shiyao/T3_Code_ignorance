@@ -1834,20 +1834,31 @@ export function useComposerSend(input: ComposerSendInput) {
                 source: { environmentId, threadId: threadIdForSend },
                 records: failedRecords,
               });
-        // An image-only message has nothing to copy, but its failure still needs a notice.
+        // Without prose, offer recovery only when the generated refs can restore the actual files.
+        const canCopyFailedMessage =
+          hasText ||
+          (failedFragment !== null &&
+            standaloneReferences.length > 0 &&
+            failedRecords.every((record) => {
+              const attachment = asKnownContextRecord(record);
+              return (
+                (attachment?.kind === "image" || attachment?.kind === "file") &&
+                failedFiles.has(attachment.attachmentId)
+              );
+            }));
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
               ? m(msg("Message may not have been sent"))
               : m(msg("Message not sent")),
-            description: hasText
+            description: canCopyFailedMessage
               ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
               : m(msg("Your new draft was kept.")),
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
-            ...(hasText
+            ...(canCopyFailedMessage
               ? {
                   actionProps: {
                     children: m(msg("Copy message")),
