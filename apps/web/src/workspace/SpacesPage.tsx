@@ -23,6 +23,7 @@ import { Input } from "../components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useProjects } from "../state/entities";
+import { environmentSummaries } from "../state/presentation";
 import { environmentThreadShells } from "../state/threads";
 import { useBoardTasksSnapshot } from "./decisionQueue";
 import { resolveEffectiveHarness, updateProjectHarness, useHarnessStore } from "./harnessStore";
@@ -54,6 +55,7 @@ export function SpacesPage() {
   const openNewThread = useNewThreadHandler();
   const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
+  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom);
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const boardTasks = useBoardTasksSnapshot();
@@ -84,6 +86,33 @@ export function SpacesPage() {
   }
   const uniqueThreads = [...uniqueThreadMap.values()].filter((thread) => thread.archivedAt == null);
 
+  // Labels distinguish only same-named spaces across connections. Never use a raw
+  // identity, URL or filesystem path as substitute display text.
+  const environmentLabels = new Map(
+    environmentIdentities.flatMap(({ environmentId, label }) => {
+      const name = label.trim();
+      const opaque = !name || name.toLowerCase() === environmentId.toLowerCase() ||
+        name.includes("://") || /^(?:[~/\\]|[a-z]:[\\/])/i.test(name);
+      return opaque ? [] : [[environmentId, name] as const];
+    }),
+  );
+  const scopesByTitle = new Map<string, Set<EnvironmentId>>();
+  for (const project of projects) {
+    const name = project.title.trim().toLowerCase();
+    const scopes = scopesByTitle.get(name) ?? new Set<EnvironmentId>();
+    scopes.add(project.environmentId);
+    scopesByTitle.set(name, scopes);
+  }
+  const projectEnvironmentLabel = (project: (typeof projects)[number]) => {
+    const scopes = scopesByTitle.get(project.title.trim().toLowerCase());
+    const label = environmentLabels.get(project.environmentId);
+    if (!scopes || scopes.size < 2 || !label) return "";
+    return [...scopes].some(
+      (scope) => scope !== project.environmentId &&
+        environmentLabels.get(scope)?.toLowerCase() === label.toLowerCase(),
+    ) ? "" : label;
+  };
+
   const normalizedSearch = search.trim().toLowerCase();
   const filteredProjects = normalizedSearch
     ? projects.filter((project) => project.title.toLowerCase().includes(normalizedSearch))
@@ -109,6 +138,7 @@ export function SpacesPage() {
     setSearch("");
     searchRef.current?.focus();
   };
+  const activeEnvironmentLabel = activeProject ? projectEnvironmentLabel(activeProject) : "";
   const draft = activeSpaceKey ? draftsBySpace.get(activeSpaceKey) : undefined;
   const decisionInput = draft?.decision ?? "";
   const updateDraft = (patch: Partial<SpaceEditorDraft>) => {
@@ -319,6 +349,7 @@ export function SpacesPage() {
                 {filteredProjects.map((project) => {
                   const key = `${project.environmentId}:${project.id}`;
                   const isSelected = key === activeSpaceKey;
+                  const environmentLabel = projectEnvironmentLabel(project);
                   const threadCount = uniqueThreads.filter(
                     (t) => t.environmentId === project.environmentId && t.projectId === project.id,
                   ).length;
@@ -341,6 +372,11 @@ export function SpacesPage() {
                       }`}
                     >
                       <span className="truncate text-xs font-medium">{project.title}</span>
+                      {environmentLabel ? (
+                        <span className="mt-0.5 w-full truncate text-2xs text-muted-foreground" title={environmentLabel}>
+                          {environmentLabel}
+                        </span>
+                      ) : null}
                       <span className="mt-0.5 flex items-center gap-2 text-2xs text-muted-foreground tabular-nums">
                         <span>{gt`${threadCount} threads`}</span>
                         <span>·</span>
@@ -370,6 +406,9 @@ export function SpacesPage() {
                     <h2 className="text-base font-semibold text-foreground @max-[20rem]/space-summary:[overflow-wrap:anywhere]">
                       {activeProject.title}
                     </h2>
+                    {activeEnvironmentLabel ? (
+                      <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{activeEnvironmentLabel}</p>
+                    ) : null}
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {gt`${spaceThreads.length} threads · ${spaceTasks.length} tasks`}
                     </p>

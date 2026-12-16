@@ -4,11 +4,17 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
+import { environmentSummaries } from "../state/presentation";
 import { SpacesPage } from "./SpacesPage";
+
+vi.mock("../state/presentation", async (original) => {
+  const actual = await original<typeof import("../state/presentation")>();
+  return {...actual, environmentSummaries: {...actual.environmentSummaries, identitiesAtom: Atom.make([])}};
+});
 import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
 
 const navigate = vi.hoisted(() => vi.fn(async () => {}));
-const fixture = vi.hoisted(() => ({ count: 16, second: false, projectTitle: undefined as string | undefined }));
+const fixture = vi.hoisted(() => ({ count: 16, second: false, repeated: false, projectTitle: undefined as string | undefined }));
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => navigate) as never,
@@ -16,9 +22,12 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
 vi.mock(import("../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => [
-    { environmentId: "spaces-visual-fixture", id: "project-a", title: fixture.projectTitle ?? "Sample operations" },
-    ...(fixture.second ? [
-      { environmentId: "spaces-visual-other", id: "project-a", title: "Second project space" },
+    { environmentId: "spaces-visual-fixture", id: "project-a", title: fixture.repeated ? "Shared operations" : (fixture.projectTitle ?? "Sample operations") },
+    ...(fixture.second || fixture.repeated ? [
+      { environmentId: "spaces-visual-other", id: "project-a", title: fixture.repeated ? "Shared operations" : "Second project space" },
+    ] : []),
+    ...(fixture.repeated ? [
+      { environmentId: "fixture-raw", id: "unique-project", title: "Unrelated unique project" },
     ] : []),
   ]) as never,
 }));
@@ -34,14 +43,20 @@ vi.mock(import("@effect/atom-react"), async (original) => {
   return {
     ...actual,
     useAtomValue: ((atom: Parameters<typeof actual.useAtomValue>[0]) =>
-      atom === environmentThreadShells.threadShellsAtom
-        ? [...Array.from({ length: fixture.count }, (_, i) => ({
+      atom === environmentSummaries.identitiesAtom && fixture.repeated
+        ? [
+          { environmentId: "spaces-visual-fixture", label: "Desk workstation" },
+          { environmentId: "spaces-visual-other", label: "Lab workstation" },
+          { environmentId: "fixture-raw", label: "/synthetic/HiddenIdentity" },
+        ]
+        : atom === environmentThreadShells.threadShellsAtom
+        ? [...Array.from({ length: fixture.repeated ? 1 : fixture.count }, (_, i) => ({
             environmentId: "spaces-visual-fixture",
             projectId: "project-a",
-            id: `session-${i + 1}`,
+            id: fixture.repeated ? "session-16" : `session-${i + 1}`,
             title: `Linked fixture ${String(i + 1).padStart(2, "0")}`,
             updatedAt: `2026-01-${String(28 - i).padStart(2, "0")}`,
-          })), ...(fixture.second ? [{
+          })), ...(fixture.second || fixture.repeated ? [{
             environmentId: "spaces-visual-other",
             projectId: "project-a",
             id: "session-16",
@@ -251,5 +266,52 @@ it.each(headerViews)("gives the selected Space title and its real actions room a
     fixture.projectTitle = undefined;
     setAppearanceMode(appearance);
     updateUiStylePreferences(preferences);
+  }
+});
+
+it("distinguishes identical local project titles without changing local selection semantics", async () => {
+  fixture.repeated = true;
+  navigate.mockClear();
+  await page.viewport(390, 844);
+  try {
+    await using screen = await render(
+      <div style={{ width: "100%", height: "100dvh" }}><SpacesPage /></div>,
+    );
+    const nav = screen.getByRole("complementary").element();
+    const rows = [...nav.querySelectorAll("button")].filter((row) => row.textContent?.includes("Shared operations"));
+    expect(rows).toHaveLength(2);
+    const spaceFilter = screen.getByRole("searchbox", { name: "Filter spaces..." });
+    await expect.element(screen.getByRole("main").getByRole("heading", { name: "Shared operations", exact: true })).toBeVisible();
+    expect(new Set(rows.map((row) => row.textContent)).size,
+      "two projects with identical name and counts need a visible distinguishing label").toBe(2);
+    const alpha = screen.getByRole("button", {name: /Shared operations.*Desk workstation/});
+    const beta = screen.getByRole("button", {name: /Shared operations.*Lab workstation/});
+    await expect.element(alpha).toHaveAttribute("aria-current", "true");
+    await expect.element(screen.getByRole("main").getByText("Desk workstation", {exact: true})).toBeVisible();
+    await screen.getByRole("button", {name: "Open lead thread", exact: true}).click();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({
+      to: "/$environmentId/$threadId",
+      params: {environmentId: "spaces-visual-fixture", threadId: "session-16"},
+    });
+    navigate.mockClear();
+    await beta.click();
+    await expect.element(beta).toHaveAttribute("aria-current", "true");
+    await expect.element(screen.getByRole("main").getByText("Lab workstation", {exact: true})).toBeVisible();
+    await spaceFilter.fill("Unrelated");
+    await expect.element(screen.getByRole("main").getByRole("heading", {name: "Unrelated unique project"})).toBeVisible();
+    expect(screen.getByRole("button",{name: /Unrelated unique project/}).element().textContent).not.toMatch(/fixture-raw|HiddenIdentity|\/synthetic/);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(spaceFilter).toHaveValue("");
+    await expect.element(beta).toHaveAttribute("aria-current", "true");
+    await expect.element(screen.getByRole("main").getByText("Lab workstation", {exact: true})).toBeVisible();
+    (screen.getByRole("button", {name: "Open lead thread", exact: true}).element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({
+      to: "/$environmentId/$threadId",
+      params: {environmentId: "spaces-visual-other", threadId: "session-16"},
+    });
+  } finally {
+    fixture.repeated = false;
+    navigate.mockClear();
   }
 });
