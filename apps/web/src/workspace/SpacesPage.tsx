@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
   BookmarkCheckIcon,
@@ -57,6 +57,7 @@ export function SpacesPage({
   readonly saveEntryContext?: ((context: SpacesEntryContext) => Promise<void>) | undefined;
 } = {}) {
   const gt = useGT();
+  const m = useMessages();
   const taskDecisionLabels = {
     open: gt`Open`,
     done: gt`Done`,
@@ -516,10 +517,17 @@ export function SpacesPage({
                         key={thread.id}
                         type="button"
                         onClick={() => openThread(thread.environmentId, thread.id)}
-                        className="flex w-full items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
+                        className="flex w-full items-center justify-between gap-2 rounded-lg bg-background/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
-                        <span className="truncate font-medium text-foreground">{thread.title}</span>
-                        <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="grid min-w-0 gap-0.5">
+                          <span className="truncate font-medium text-foreground">{thread.title}</span>
+                          <span className="text-3xs text-muted-foreground">
+                            {thread.hasPendingApprovals
+                              ? m(msg("Pending Approval"))
+                              : m(msg("Awaiting Input"))}
+                          </span>
+                        </span>
+                        <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                       </button>
                     ))}
                   </div>

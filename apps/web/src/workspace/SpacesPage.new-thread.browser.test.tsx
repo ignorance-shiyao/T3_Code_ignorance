@@ -22,7 +22,7 @@ import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore
 import { resolveThreadRouteTarget } from "../threadRoutes";
 
 const fixtureHistory=vi.hoisted(() => ({projectVisible:true, threadAtom:null as Atom.Writable<readonly FixtureThread[], readonly FixtureThread[]> | null}));
-interface FixtureThread {readonly id:string; readonly environmentId:string; readonly projectId:string; readonly title:string; readonly updatedAt:string;}
+interface FixtureThread {readonly id:string; readonly environmentId:string; readonly projectId:string; readonly title:string; readonly updatedAt:string; readonly hasPendingApprovals?:boolean; readonly hasPendingUserInput?:boolean;}
 const localEnvironment = EnvironmentId.make("fixture-space-local");
 const remoteEnvironment = EnvironmentId.make("fixture-space-remote");
 const projectId = ProjectId.make("fixture-shared-project-id");
@@ -249,3 +249,53 @@ it.each(historyCases)("uses only the actual Spaces history entry at $width px ($
     updateUiStylePreferences(previous);
   }
 });
+
+it.each([{width:390,css:"liquid-glass"},{width:1390,css:"flat"}] as const)(
+  "explains why the scoped conversation needs attention at $width px", async ({width,css}) => {
+    fixtureHistory.projectVisible=true;
+    await import("../state/threads");
+    const atom=fixtureHistory.threadAtom;
+    if (!atom) throw new Error("Expected synthetic shell atom");
+    const release=appAtomRegistry.mount(atom);
+    const before=readUiStylePreferences();
+    const appearance=getThemeSnapshot().appearanceMode;
+    const rows=[
+      {id:"shared-thread",environmentId:localEnvironment,projectId,title:"Other scope",updatedAt:"2026-03-03",hasPendingUserInput:true},
+      {id:"shared-thread",environmentId:remoteEnvironment,projectId,title:"Verify notes",updatedAt:"2026-03-02",hasPendingApprovals:true,hasPendingUserInput:true},
+      {id:"remote-question",environmentId:remoteEnvironment,projectId,title:"Check rollout",updatedAt:"2026-03-01",hasPendingUserInput:true},
+    ];
+    appAtomRegistry.set(atom,rows);
+    try {
+      await page.viewport(width,844);
+      setAppearanceMode(css==="flat"?"light":"dark");
+      updateUiStylePreferences({uiStyle:css,reducedTransparency:false,reducedMotion:true});
+      const router=makeRouter();
+      await using screen=await render(
+        <div style={{width:"100%",height:"100dvh"}}><RegistryContext.Provider value={appAtomRegistry}><RouterProvider router={router}/></RegistryContext.Provider></div>,
+        {router:false},
+      );
+      await screen.getByRole("button",{name:new RegExp("^"+remoteTitle)}).click();
+      const heading=screen.getByText("Needs You in this space (2)",{exact:true});
+      await expect.element(heading).toBeVisible();
+      const panel=heading.element().closest("section")!;
+      const forTitle=(title:string)=>[...panel.querySelectorAll("button")].find((button)=>button.textContent?.includes(title));
+      expect(forTitle("Other scope")).toBeUndefined();
+      expect(forTitle("Verify notes")?.textContent).toContain("Pending Approval");
+      expect(forTitle("Verify notes")?.textContent).not.toContain("Awaiting Input");
+      expect(forTitle("Check rollout")?.textContent).toContain("Awaiting Input");
+      await act(()=>appAtomRegistry.set(atom,rows.map((row)=>row.id==="remote-question"?{...row,hasPendingUserInput:false}:row)));
+      await expect.element(screen.getByText("Needs You in this space (1)",{exact:true})).toBeVisible();
+      expect(forTitle("Check rollout")).toBeUndefined();
+      const approval=forTitle("Verify notes")!;
+      approval.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(()=>router.state.location.pathname).toBe("/"+remoteEnvironment+"/shared-thread");
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(before);
+      appAtomRegistry.set(atom,[]);
+      release();
+    }
+  },
+);
