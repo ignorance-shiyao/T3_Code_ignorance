@@ -28,6 +28,11 @@ import {
 } from "../../composer-list-continuation";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
+/** Legacy IME keydowns may clear isComposing while still reporting keyCode 229. */
+export function isComposerImeKeyEvent(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /**
  * The composer's key handling inside the editor: send shortcuts, the slash/mention menu,
  * prompt history on ArrowUp/ArrowDown, plan-mode toggle, accepting prompt suggestions, and list continuation.
@@ -255,7 +260,7 @@ export function composerCommandKeyHandler(input: {
         : null;
     const menuIsActive = trigger !== null;
     if (key === "Escape") {
-      if (event.isComposing || event.keyCode === 229) return false;
+      if (isComposerImeKeyEvent(event)) return false;
       if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {
         dismissPromptSuggestion();
         return true;

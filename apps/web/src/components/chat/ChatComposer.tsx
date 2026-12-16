@@ -348,7 +348,7 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
-import { composerCommandKeyHandler } from "./composerCommandKey";
+import { composerCommandKeyHandler, isComposerImeKeyEvent } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
@@ -2787,7 +2787,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) => {
-    if (key === "Escape" && composerSendHeld && !event.isComposing) {
+    if (key === "Escape" && composerSendHeld && !isComposerImeKeyEvent(event)) {
       cancelHeldSend();
       return true;
     }
@@ -4203,7 +4203,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           event.key === "Escape" &&
           composerSendHeld &&
           !event.defaultPrevented &&
-          !event.nativeEvent.isComposing
+          !isComposerImeKeyEvent(event.nativeEvent)
         ) {
           event.preventDefault();
           cancelHeldSend();
