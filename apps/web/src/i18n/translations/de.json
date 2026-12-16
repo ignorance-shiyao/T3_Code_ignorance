@@ -31442,6 +31442,12 @@
     ],
     " anzeigen, aber ihre Einstellungen nicht ändern."
   ],
+  "6aae2559273bd803": [
+    "Drag to reorder ",
+    [
+      "name"
+    ]
+  ],
   "9445febcf106dd58": "Diese Anbieterinstanz ist auf diesem Gerät nicht mehr verfügbar.",
   "414fa5c5df73621c": "Keine Anbieter konfiguriert.",
   "caba0d2991f8a230": "Erweitert",
@@ -31460,9 +31466,8 @@
     ],
     " auf Standard zurücksetzen"
   ],
-  "f4e8bfad93352379": "Hide from provider list",
+  "f8527408fca331bd": "Delete provider",
   "5f4280344b1853ea": "Anbieterstatus aktualisieren",
-  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     [
       "name"

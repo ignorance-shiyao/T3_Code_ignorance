@@ -31243,6 +31243,12 @@
     ],
     " mais pas modifier leurs paramètres."
   ],
+  "6aae2559273bd803": [
+    "Drag to reorder ",
+    [
+      "name"
+    ]
+  ],
   "9445febcf106dd58": "Cette instance de fournisseur n’est plus disponible sur cet appareil.",
   "414fa5c5df73621c": "Aucun fournisseur configuré.",
   "caba0d2991f8a230": "Avancé",
@@ -31261,9 +31267,8 @@
     ],
     " à la valeur par défaut"
   ],
-  "f4e8bfad93352379": "Hide from provider list",
+  "f8527408fca331bd": "Delete provider",
   "5f4280344b1853ea": "Actualiser le statut du fournisseur",
-  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     "Configuration de ",
     [

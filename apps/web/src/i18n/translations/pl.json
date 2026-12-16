@@ -37696,6 +37696,12 @@
     ],
     ", ale nie może zmieniać ich ustawień."
   ],
+  "6aae2559273bd803": [
+    "Drag to reorder ",
+    [
+      "name"
+    ]
+  ],
   "9445febcf106dd58": "Ta instancja dostawcy nie jest już dostępna na tym urządzeniu.",
   "414fa5c5df73621c": "Brak skonfigurowanych dostawców.",
   "caba0d2991f8a230": "Zaawansowane",
@@ -37713,9 +37719,8 @@
       "provider"
     ]
   ],
-  "f4e8bfad93352379": "Hide from provider list",
+  "f8527408fca331bd": "Delete provider",
   "5f4280344b1853ea": "Odśwież status dostawcy",
-  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     "Konfiguracja ",
     [

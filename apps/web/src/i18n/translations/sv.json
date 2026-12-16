@@ -31402,6 +31402,12 @@
     ],
     " men inte ändra deras inställningar."
   ],
+  "6aae2559273bd803": [
+    "Drag to reorder ",
+    [
+      "name"
+    ]
+  ],
   "9445febcf106dd58": "Leverantörsinstansen är inte längre tillgänglig på den här enheten.",
   "414fa5c5df73621c": "Inga leverantörer konfigurerade.",
   "caba0d2991f8a230": "Avancerat",
@@ -31420,9 +31426,8 @@
     ],
     " till standard"
   ],
-  "f4e8bfad93352379": "Hide from provider list",
+  "f8527408fca331bd": "Delete provider",
   "5f4280344b1853ea": "Uppdatera leverantörsstatus",
-  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     "Konfiguration av ",
     [

@@ -734,28 +734,81 @@ describe("provider list actions", () => {
     }
   });
 
-  it("uses the existing confirmation for a custom provider and restores a hidden built-in without a server write", async () => {
+  it("truly removes a confirmed custom provider and does not offer an artificial deletion of the built-in slot", async () => {
     await seedList();
     await page.viewport(390,844);
     try {
-      await using _ui = await render(panel());
+      await using ui = await render(panel());
       await actionsFor("Alpha fixture").click();
-      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Delete provider", exact: true }).click();
       expect(state.confirm).toHaveBeenCalledOnce();
       expect(state.mutateProviderInstance).not.toHaveBeenCalled();
       state.confirm.mockResolvedValue(true);
       await actionsFor("Alpha fixture").click();
-      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Delete provider", exact: true }).click();
       await vi.waitFor(() => expect(state.mutateProviderInstance).toHaveBeenCalledExactlyOnceWith({ operation: "remove", instanceId: alpha }));
 
       await actionsFor("Codex").click();
-      await expect.element(page.getByRole("menuitem", { name: "Remove", exact: true })).not.toBeInTheDocument();
-      await page.getByRole("menuitem", { name: "Hide from provider list", exact: true }).click();
-      await expect.element(page.getByRole("button", { name: "Select Codex", exact: true })).not.toBeInTheDocument();
-      await page.getByRole("button", { name: "Restore hidden providers", exact: true }).click();
+      await expect.element(page.getByRole("menuitem", { name: "Delete provider", exact: true })).not.toBeInTheDocument();
+      await expect.element(page.getByRole("menuitem", { name: "Hide from provider list", exact: true })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
       await expect.element(page.getByRole("button", { name: "Select Codex", exact: true })).toBeVisible();
+      expect(new Set(state.mutationEnvironmentIds)).toEqual(new Set(["remote-device"]));
+      // Simulate the updated settings snapshot from the native removal, not a client hide.
+      const { [alpha]: _removed, ...providerInstances } = state.settings.providerInstances;
+      state.settings = { ...state.settings, providerInstances };
+      await ui[Symbol.asyncDispose]();
+      await using _reopened = await render(panel());
+      await expect.element(page.getByRole("button", { name: "Select Alpha fixture", exact: true })).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: "Select Beta fixture", exact: true })).toBeVisible();
       expect(state.mutateProviderInstance).toHaveBeenCalledTimes(1);
       expect(state.updateSettings).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem(storageKey);
+    }
+  });
+});
+
+describe("provider drag and removal", () => {
+  const storageKey = "t3.providers.settings-order.v1:remote-device";
+  const alpha = ProviderInstanceId.make("drag-alpha");
+  const beta = ProviderInstanceId.make("drag-beta");
+  const rows = () => page.getByRole("button", { name: /Select (Alpha drag|Beta drag)/ }).elements().map(x=>x.getAttribute("aria-label"));
+  async function arrangeProviders() {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [alpha]: { driver: ProviderDriverKind.make("codex"), displayName: "Alpha drag" },
+        [beta]: { driver: ProviderDriverKind.make("codex"), displayName: "Beta drag" },
+      },
+    };
+    localStorage.setItem(storageKey, JSON.stringify({ order: [], hidden: [alpha] }));
+  }
+
+  it("drags an explicit provider handle and retains the selected provider without a server write", async () => {
+    await arrangeProviders();
+    try {
+      await using ui = await render(panel({ targetInstanceId: beta }));
+      await expect.element(page.getByRole("button", { name: "Select Alpha drag", exact: true })).toBeVisible();
+      const alphaHandle = page.getByRole("button", { name: "Drag to reorder Alpha drag", exact: true }).element();
+      const betaHandle = page.getByRole("button", { name: "Drag to reorder Beta drag", exact: true }).element();
+      const a = alphaHandle.getBoundingClientRect(), b = betaHandle.getBoundingClientRect();
+      await userEvent.pointer([
+        { target: betaHandle, coords: { x: b.width / 2, y: b.height / 2 }, keys: "[MouseLeft>]" },
+        { coords: { x: b.x + b.width / 2, y: b.y + b.height / 2 - 9 } },
+      ]);
+      await expect.element(page.getByRole("button", { name: "Drag to reorder Beta drag" })).toHaveAttribute("aria-pressed", "true");
+      await userEvent.pointer([{ coords: { x: a.x + a.width / 2, y: a.y + a.height / 2 } }]);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      await userEvent.pointer([{ coords: { x: a.x + a.width / 2, y: a.y + a.height / 2 }, keys: "[/MouseLeft]" }]);
+      await expect.poll(rows).toEqual(["Select Beta drag","Select Alpha drag"]);
+      await expect.element(page.getByRole("button", { name: "Select Beta drag" })).toHaveAttribute("aria-pressed","true");
+      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+      expect(state.updateSettings).not.toHaveBeenCalled();
+      await ui[Symbol.asyncDispose]();
+      await using _restored = await render(panel());
+      expect(rows()).toEqual(["Select Beta drag","Select Alpha drag"]);
     } finally {
       localStorage.removeItem(storageKey);
     }

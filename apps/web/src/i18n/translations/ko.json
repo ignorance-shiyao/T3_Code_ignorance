@@ -28223,6 +28223,12 @@
     ],
     "의 제공자를 볼 수 있지만 설정을 변경할 수는 없습니다."
   ],
+  "6aae2559273bd803": [
+    "Drag to reorder ",
+    [
+      "name"
+    ]
+  ],
   "9445febcf106dd58": "이 제공자 인스턴스는 이 기기에서 더 이상 사용할 수 없습니다.",
   "414fa5c5df73621c": "구성된 제공자가 없습니다.",
   "caba0d2991f8a230": "고급",
@@ -28240,9 +28246,8 @@
     ],
     " 제공자 설정 기본값으로 재설정"
   ],
-  "f4e8bfad93352379": "Hide from provider list",
+  "f8527408fca331bd": "Delete provider",
   "5f4280344b1853ea": "제공자 상태 새로 고침",
-  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     [
       "name"

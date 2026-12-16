@@ -1,3 +1,7 @@
+import { DndContext, PointerSensor, KeyboardSensor, closestCenter, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
@@ -41,7 +45,7 @@ import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { MoreVertical, PlusIcon } from "lucide-react";
+import { GripVerticalIcon, MoreVertical, PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
@@ -563,9 +567,47 @@ function AccessGatedProviderSettings({
 
 const ProviderListPreferences = Schema.Struct({
   order: Schema.Array(ProviderInstanceId),
-  hidden: Schema.Array(ProviderInstanceId),
 });
-const DEFAULT_PROVIDER_LIST_PREFERENCES: typeof ProviderListPreferences.Type = { order: [], hidden: [] };
+const DEFAULT_PROVIDER_LIST_PREFERENCES: typeof ProviderListPreferences.Type = { order: [] };
+const PROVIDER_POINTER = { activationConstraint: { distance: 5 } };
+const PROVIDER_KEYBOARD = { coordinateGetter: sortableKeyboardCoordinates };
+const PROVIDER_DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
+
+function SortableProviderRow({
+  instanceId, label, disabled, children,
+}: {
+  readonly instanceId: ProviderInstanceId;
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly children: (handle: ReactNode) => ReactNode;
+}) {
+  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } =
+    useSortable({ id: instanceId, disabled });
+  if (disabled) return children(null);
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(isDragging && "relative z-10 rounded-md bg-card shadow-md")}
+    >
+      {children(
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost-muted"
+          className="cursor-grab touch-none active:cursor-grabbing"
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          aria-label={label}
+          title={label}
+        >
+          <GripVerticalIcon aria-hidden="true" />
+        </Button>,
+      )}
+    </div>
+  );
+}
 
 const NO_PROJECT_IDS: readonly ProjectId[] = [];
 const NO_FAVORITES: UnifiedSettings["favorites"] = [];
@@ -599,6 +641,10 @@ export function EnvironmentProviderSettings({
     `t3.providers.settings-order.v1:${environmentId}`,
     DEFAULT_PROVIDER_LIST_PREFERENCES,
     ProviderListPreferences,
+  );
+  const providerDragSensors = useSensors(
+    useSensor(PointerSensor, PROVIDER_POINTER),
+    useSensor(KeyboardSensor, PROVIDER_KEYBOARD),
   );
   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
@@ -839,27 +885,20 @@ export function EnvironmentProviderSettings({
     (left, right) =>
       (orderIndex.get(left.instanceId) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right.instanceId) ?? Number.MAX_SAFE_INTEGER),
   );
-  const hidden = new Set(listPreferences.hidden);
-  const visibleRows = rows.filter((row) => !hidden.has(row.instanceId));
-  const hasHiddenProviders = visibleRows.length < rows.length;
-  const moveInstance = (instanceId: ProviderInstanceId, offset: -1 | 1) => {
-    const index = visibleRows.findIndex((row) => row.instanceId === instanceId);
-    const other = visibleRows[index + offset];
-    if (index < 0 || !other) return;
-    const order = rows.map((row) =>
-      row.instanceId === instanceId ? other.instanceId : row.instanceId === other.instanceId ? instanceId : row.instanceId,
-    );
-    setListPreferences((current) => ({ ...current, order }));
+  const moveInstance = (instanceId: ProviderInstanceId, offset: number) => {
+    const ids = rows.map((row) => row.instanceId);
+    const index = ids.indexOf(instanceId);
+    const target = index + offset;
+    if (index < 0 || target < 0 || target >= ids.length || index === target) return;
+    setListPreferences({ order: arrayMove(ids, index, target) });
   };
   const targetInstanceMissing =
     targetInstanceId !== undefined &&
     selectedInstanceId === targetInstanceId &&
     !rows.some((row) => row.instanceId === targetInstanceId);
   const selectedRow =
-    rows.find((row) =>
-      row.instanceId === selectedInstanceId &&
-      (!hidden.has(row.instanceId) || row.instanceId === targetInstanceId),
-    ) ?? (targetInstanceMissing ? null : (visibleRows[0] ?? null));
+    rows.find((row) => row.instanceId === selectedInstanceId) ??
+    (targetInstanceMissing ? null : (rows[0] ?? null));
 
   const selectListInstance = (
     instanceId: ProviderInstanceId,
@@ -1074,36 +1113,32 @@ export function EnvironmentProviderSettings({
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
 
   const representativeProjectId = projectIds[0];
-  const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
-    const index = visibleRows.indexOf(row);
+  const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor", handle?: ReactNode) => {
+    const index = rows.indexOf(row);
     const instance = row.explicitInstance ?? { driver: row.driver };
     const name = providerInstanceName(instance);
     const listAction = mode === "list" && !readOnly ? (
-      <Menu>
-        <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More actions for ${{ name }}`} />}>
-          <MoreVertical />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
-            <T>Move up</T>
-          </MenuItem>
-          <MenuItem disabled={index >= visibleRows.length - 1} onClick={() => moveInstance(row.instanceId, 1)}>
-            <T>Move down</T>
-          </MenuItem>
-          {row.isDefault ? (
-            <MenuItem onClick={() => {
-              setListPreferences((current) => ({ ...current, hidden: [...new Set([...current.hidden, row.instanceId])] }));
-              if (selectedInstanceId === row.instanceId) setSelectedInstanceId(null);
-            }}>
-              <T>Hide from provider list</T>
+      <>
+        {handle}
+        <Menu>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More actions for ${{ name }}`} />}>
+            <MoreVertical />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
+              <T>Move up</T>
             </MenuItem>
-          ) : canManageProviderInstances && representativeProjectId === undefined ? (
-            <MenuItem variant="destructive" onClick={() => void deleteInstance(row.instanceId, instance)}>
-              <T>Remove</T>
+            <MenuItem disabled={index >= rows.length - 1} onClick={() => moveInstance(row.instanceId, 1)}>
+              <T>Move down</T>
             </MenuItem>
-          ) : null}
-        </MenuPopup>
-      </Menu>
+            {!row.isDefault && canManageProviderInstances && representativeProjectId === undefined ? (
+              <MenuItem variant="destructive" onClick={() => void deleteInstance(row.instanceId, instance)}>
+                <T>Delete provider</T>
+              </MenuItem>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      </>
     ) : undefined;
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
@@ -1234,16 +1269,32 @@ export function EnvironmentProviderSettings({
               className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
             >
               <div className="divide-y divide-border/50">
-                {visibleRows.map((row) => renderProviderInstance(row, "list"))}
-                {hasHiddenProviders ? (
-                  <button
-                    type="button"
-                    className="w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/25 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
-                    onClick={() => setListPreferences((current) => ({ ...current, hidden: [] }))}
-                  >
-                    <T>Restore hidden providers</T>
-                  </button>
-                ) : null}
+                <DndContext
+                  sensors={providerDragSensors}
+                  modifiers={PROVIDER_DRAG_MODIFIERS}
+                  collisionDetection={(args) =>
+                    args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)}
+                  onDragEnd={({ active, over }) => {
+                    if (!over || active.id === over.id) return;
+                    const origin = rows.findIndex((row) => row.instanceId === active.id);
+                    const target = rows.findIndex((row) => row.instanceId === over.id);
+                    const row = rows[origin];
+                    if (row && target >= 0) moveInstance(row.instanceId, target - origin);
+                  }}
+                >
+                  <SortableContext items={rows.map((row) => row.instanceId)} strategy={verticalListSortingStrategy}>
+                    {rows.map((row) => (
+                      <SortableProviderRow
+                        key={row.instanceId}
+                        instanceId={row.instanceId}
+                        label={gt`Drag to reorder ${{ name: providerInstanceName(row.explicitInstance ?? { driver: row.driver }) }}`}
+                        disabled={readOnly || rows.length < 2}
+                      >
+                        {(handle) => renderProviderInstance(row, "list", handle)}
+                      </SortableProviderRow>
+                    ))}
+                  </SortableContext>
+                </DndContext>
                 {canAddProvider ? (
                   <button
                     type="button"
