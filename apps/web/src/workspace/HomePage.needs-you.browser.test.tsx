@@ -5,11 +5,13 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { HomePage } from "./HomePage";
-import type { DecisionQueueItem } from "./decisionQueue";
+import type { ActivityQuotaAlertInput } from "../components/activity/activityCenter.logic";
+import { DISMISSED_STORAGE_KEY, type DecisionQueueItem } from "./decisionQueue";
 import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
 
 const fixture = vi.hoisted(() => ({
   items: [] as DecisionQueueItem[],
+  triageQuotas: null as readonly ActivityQuotaAlertInput[] | null,
   projects: [] as { environmentId: EnvironmentId; id: ProjectId; title: string }[],
 }));
 vi.mock(import("../state/entities"), async (original) => ({
@@ -17,21 +19,27 @@ vi.mock(import("../state/entities"), async (original) => ({
   useProjects: (() => fixture.projects) as never,
   useThreadProjection: () => null,
 }));
-vi.mock(import("./decisionQueue"), async (original) => ({
-  ...(await original()),
-  buildDecisionQueue: () => ({
-    items: fixture.items,
-    counts: {
-      approval: 0,
-      question: 0,
-      board_review: 0,
-      failed: fixture.items.filter((item) => item.kind === "failed").length,
-      low_quota: fixture.items.filter((item) => item.kind === "low_quota").length,
-    },
-    dismissedCount: 0,
-    snoozedCount: 0,
-  }),
-}));
+vi.mock(import("./decisionQueue"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    buildDecisionQueue: (input: Parameters<typeof actual.buildDecisionQueue>[0]) =>
+      fixture.triageQuotas
+        ? actual.buildDecisionQueue({ ...input, quotaAlerts: fixture.triageQuotas })
+        : {
+            items: fixture.items,
+            counts: {
+              approval: 0,
+              question: 0,
+              board_review: 0,
+              failed: fixture.items.filter((item) => item.kind === "failed").length,
+              low_quota: fixture.items.filter((item) => item.kind === "low_quota").length,
+            },
+            dismissedCount: 0,
+            snoozedCount: 0,
+          },
+  };
+});
 
 it("falls back to All when the selected Needs You category disappears", async () => {
   const failed: DecisionQueueItem = {
@@ -385,4 +393,115 @@ it("uses one tab stop for each Needs You navigation action", async () => {
   } finally {
     fixture.items = previous;
   }
+});
+
+const alphaQuota = { driverId: "r193-alpha", label: "Alpha synthetic quota", remainingPercent: 10 };
+const betaQuota = { driverId: "r193-beta", label: "Beta synthetic quota", remainingPercent: 11 };
+const snoozedStorage = "t3code:decision-queue:snoozed:v1";
+
+function quotaCard(screen: Awaited<ReturnType<typeof render>>, label: string) {
+  const article = screen.getByText(label, { exact: true }).element().closest("article");
+  if (!article) throw new Error("Synthetic quota card is missing");
+  return page.elementLocator(article);
+}
+
+function isolateTriage(options: readonly ActivityQuotaAlertInput[]) {
+  const prior = fixture.triageQuotas;
+  const entries = [DISMISSED_STORAGE_KEY, snoozedStorage].map((key) => [key, localStorage.getItem(key)] as const);
+  for (const [key] of entries) localStorage.removeItem(key);
+  fixture.triageQuotas = options;
+  return {
+    [Symbol.dispose]() {
+      fixture.triageQuotas = prior;
+      for (const [key, value] of entries) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      }
+    },
+  };
+}
+
+const triageViews = [
+  { width: 320, style: "liquid-glass", action: "Snooze for 1 hour" },
+  { width: 390, style: "flat", action: "Ignore" },
+  { width: 1390, style: "liquid-glass", action: "Snooze for 1 hour" },
+] as const;
+
+it.each(triageViews)("keeps keyboard context after $action removes a Needs You card ($width)", async ({ width, style, action }) => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const appearance = getThemeSnapshot().appearanceMode;
+  const preferences = readUiStylePreferences();
+  using triage = isolateTriage([alphaQuota, betaQuota]);
+  try {
+    await page.viewport(width, width > 600 ? 850 : 690);
+    await act(() => {
+      setAppearanceMode(style === "liquid-glass" ? "dark" : "light");
+      updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false });
+    });
+    await using screen = await render(<HomePage />);
+    const beta = quotaCard(screen, betaQuota.label);
+    const button = quotaCard(screen, alphaQuota.label).getByRole("button", { name: action, exact: true });
+    button.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
+    const alphaKey = "quota:r193-alpha:low_quota:10";
+    const betaKey = "quota:r193-beta:low_quota:11";
+    if (action === "Ignore") {
+      expect(JSON.parse(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "[]")).toEqual([alphaKey]);
+    } else {
+      const snoozed = JSON.parse(localStorage.getItem(snoozedStorage) ?? "{}") as Record<string, number>;
+      expect(Object.keys(snoozed)).toEqual([alphaKey]);
+      expect(snoozed[alphaKey]).toBeGreaterThan(Date.now() + 59 * 60 * 1000);
+      expect(snoozed[alphaKey]).toBeLessThanOrEqual(Date.now() + 60 * 60 * 1000);
+    }
+    await expect.poll(() => document.activeElement === beta.element()).toBe(true);
+    await expect.poll(() => {
+      const css = getComputedStyle(beta.element());
+      return { style: css.outlineStyle, width: css.outlineWidth, hasColor: css.outlineColor !== "rgba(0, 0, 0, 0)" };
+    }).toEqual({ style: "solid", width: "2px", hasColor: true });
+
+    // Pressing Enter again while reading the new non-action target must not triage it.
+    await userEvent.keyboard("{Enter}{Enter}");
+    await expect.element(screen.getByText(betaQuota.label, { exact: true })).toBeVisible();
+    expect(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "").not.toContain(betaKey);
+    expect(localStorage.getItem(snoozedStorage) ?? "").not.toContain(betaKey);
+
+    await userEvent.keyboard("{Tab}");
+    await expect.element(beta.getByRole("link", { name: "Check usage", exact: true })).toHaveFocus();
+    const ignore = beta.getByRole("button", { name: "Ignore", exact: true });
+    ignore.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("No pending decisions", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Needs You", exact: true })).toHaveFocus();
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(preferences);
+    });
+    await page.viewport(viewport.width, viewport.height);
+  }
+});
+
+it("does not reclaim focus when it already moved during a Needs You keyboard removal", async () => {
+  using triage = isolateTriage([alphaQuota, betaQuota]);
+  await using screen = await render(<HomePage />);
+  const running = screen.getByRole("button", { name: "Running", exact: true });
+  const button = quotaCard(screen, alphaQuota.label).getByRole("button", { name: "Ignore", exact: true });
+  const node = button.element();
+  node.addEventListener("click", () => queueMicrotask(() => running.element().focus()), { once: true });
+  node.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
+  await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  await expect.element(running).toHaveFocus();
+});
+
+it("leaves pointer triage on its existing native path", async () => {
+  using triage = isolateTriage([alphaQuota, betaQuota]);
+  await using screen = await render(<HomePage />);
+  const beta = quotaCard(screen, betaQuota.label);
+  await quotaCard(screen, alphaQuota.label).getByRole("button", { name: "Ignore", exact: true }).click();
+  await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
+  await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  expect(document.activeElement).not.toBe(beta.element());
 });

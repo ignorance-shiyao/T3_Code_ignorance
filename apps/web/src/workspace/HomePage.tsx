@@ -39,7 +39,7 @@ import {
   ShieldCheckIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 
 import { providerClients } from "../components/settings/providerDriverMeta";
 import { Button } from "../components/ui/button";
@@ -512,6 +512,23 @@ export function HomePage() {
     )
     .toSorted((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
 
+  const triageSummary = (event: ReactMouseEvent<HTMLButtonElement>, update: () => void) => {
+    const source = event.currentTarget;
+    const document = source.ownerDocument;
+    if (event.detail === 0 && document.activeElement === source) {
+      const next = source.closest("[data-home-queue-summary]")?.nextElementSibling;
+      const nextSummary =
+        next instanceof HTMLElement && next.hasAttribute("data-home-queue-summary") ? next : null;
+      document.defaultView?.requestAnimationFrame(() => {
+        if (source.isConnected || document.activeElement !== document.body) return;
+        // Leave focus on the card's title/context, not an action repeat-Enter could invoke.
+        const target = nextSummary?.isConnected ? nextSummary : needsYouHeading.current;
+        target?.focus();
+      });
+    }
+    update();
+  };
+
   const activeProjects = projects.slice(0, 6);
 
   const pushReceipt = (message: string) => {
@@ -757,7 +774,10 @@ export function HomePage() {
                   return (
                     <article
                       key={item.dismissKey}
-                      className="ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-xs"
+                      data-home-queue-summary=""
+                      aria-label={item.title}
+                      tabIndex={-1}
+                      className="ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-2.5">
                         {item.kind === "board_review" ? (
@@ -803,7 +823,9 @@ export function HomePage() {
                           size="icon-xs"
                           variant="ghost"
                           aria-label={gt`Snooze for 1 hour`}
-                          onClick={() => snoozeDecisionKey(item.dismissKey, 60 * 60 * 1000)}
+                          onClick={(event) =>
+                            triageSummary(event, () => snoozeDecisionKey(item.dismissKey, 60 * 60 * 1000))
+                          }
                         >
                           <ClockIcon className="size-3.5" />
                         </Button>
@@ -812,7 +834,9 @@ export function HomePage() {
                           size="icon-xs"
                           variant="ghost"
                           aria-label={gt`Ignore`}
-                          onClick={() => dismissDecisionKey(item.dismissKey)}
+                          onClick={(event) =>
+                            triageSummary(event, () => dismissDecisionKey(item.dismissKey))
+                          }
                         >
                           <XIcon className="size-3.5" />
                         </Button>
