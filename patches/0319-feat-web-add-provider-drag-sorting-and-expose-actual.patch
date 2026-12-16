@@ -1,0 +1,645 @@
+From 6309eb212322d9078c3e85ddfbbd387df4e099c0 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:45:12 +0800
+Subject: [PATCH 319/320] feat(web): add provider drag sorting and expose
+ actual deletion
+
+---
+ ...SettingsPanel.environment.browser.test.tsx |  69 +++++++-
+ .../settings/ProviderSettingsPanel.tsx        | 157 ++++++++++++------
+ apps/web/src/i18n/translations/de.json        |   9 +-
+ apps/web/src/i18n/translations/en.json        |   9 +-
+ apps/web/src/i18n/translations/es.json        |   9 +-
+ apps/web/src/i18n/translations/fr.json        |   9 +-
+ apps/web/src/i18n/translations/ja.json        |   9 +-
+ apps/web/src/i18n/translations/ko.json        |   9 +-
+ apps/web/src/i18n/translations/pl.json        |   9 +-
+ apps/web/src/i18n/translations/pt-BR.json     |   9 +-
+ apps/web/src/i18n/translations/ru.json        |   9 +-
+ apps/web/src/i18n/translations/sv.json        |   9 +-
+ apps/web/src/i18n/translations/zh.json        |   9 +-
+ 13 files changed, 242 insertions(+), 83 deletions(-)
+
+diff --git a/apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx b/apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx
+index 92f097b622..72d50e5bfd 100644
+--- a/apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx
++++ b/apps/web/src/components/settings/ProviderSettingsPanel.environment.browser.test.tsx
+@@ -734,26 +734,33 @@ describe("provider list actions", () => {
+     }
+   });
+ 
+-  it("uses the existing confirmation for a custom provider and restores a hidden built-in without a server write", async () => {
++  it("truly removes a confirmed custom provider and does not offer an artificial deletion of the built-in slot", async () => {
+     await seedList();
+     await page.viewport(390,844);
+     try {
+-      await using _ui = await render(panel());
++      await using ui = await render(panel());
+       await actionsFor("Alpha fixture").click();
+-      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
++      await page.getByRole("menuitem", { name: "Delete provider", exact: true }).click();
+       expect(state.confirm).toHaveBeenCalledOnce();
+       expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+       state.confirm.mockResolvedValue(true);
+       await actionsFor("Alpha fixture").click();
+-      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
++      await page.getByRole("menuitem", { name: "Delete provider", exact: true }).click();
+       await vi.waitFor(() => expect(state.mutateProviderInstance).toHaveBeenCalledExactlyOnceWith({ operation: "remove", instanceId: alpha }));
+ 
+       await actionsFor("Codex").click();
+-      await expect.element(page.getByRole("menuitem", { name: "Remove", exact: true })).not.toBeInTheDocument();
+-      await page.getByRole("menuitem", { name: "Hide from provider list", exact: true }).click();
+-      await expect.element(page.getByRole("button", { name: "Select Codex", exact: true })).not.toBeInTheDocument();
+-      await page.getByRole("button", { name: "Restore hidden providers", exact: true }).click();
++      await expect.element(page.getByRole("menuitem", { name: "Delete provider", exact: true })).not.toBeInTheDocument();
++      await expect.element(page.getByRole("menuitem", { name: "Hide from provider list", exact: true })).not.toBeInTheDocument();
++      await userEvent.keyboard("{Escape}");
+       await expect.element(page.getByRole("button", { name: "Select Codex", exact: true })).toBeVisible();
++      expect(new Set(state.mutationEnvironmentIds)).toEqual(new Set(["remote-device"]));
++      // Simulate the updated settings snapshot from the native removal, not a client hide.
++      const { [alpha]: _removed, ...providerInstances } = state.settings.providerInstances;
++      state.settings = { ...state.settings, providerInstances };
++      await ui[Symbol.asyncDispose]();
++      await using _reopened = await render(panel());
++      await expect.element(page.getByRole("button", { name: "Select Alpha fixture", exact: true })).not.toBeInTheDocument();
++      await expect.element(page.getByRole("button", { name: "Select Beta fixture", exact: true })).toBeVisible();
+       expect(state.mutateProviderInstance).toHaveBeenCalledTimes(1);
+       expect(state.updateSettings).not.toHaveBeenCalled();
+     } finally {
+@@ -761,3 +768,49 @@ describe("provider list actions", () => {
+     }
+   });
+ });
++
++describe("provider drag and removal", () => {
++  const storageKey = "t3.providers.settings-order.v1:remote-device";
++  const alpha = ProviderInstanceId.make("drag-alpha");
++  const beta = ProviderInstanceId.make("drag-beta");
++  const rows = () => page.getByRole("button", { name: /Select (Alpha drag|Beta drag)/ }).elements().map(x=>x.getAttribute("aria-label"));
++  async function arrangeProviders() {
++    await setup();
++    state.settings = {
++      ...DEFAULT_UNIFIED_SETTINGS,
++      providerInstances: {
++        [alpha]: { driver: ProviderDriverKind.make("codex"), displayName: "Alpha drag" },
++        [beta]: { driver: ProviderDriverKind.make("codex"), displayName: "Beta drag" },
++      },
++    };
++    localStorage.setItem(storageKey, JSON.stringify({ order: [], hidden: [alpha] }));
++  }
++
++  it("drags an explicit provider handle and retains the selected provider without a server write", async () => {
++    await arrangeProviders();
++    try {
++      await using ui = await render(panel({ targetInstanceId: beta }));
++      await expect.element(page.getByRole("button", { name: "Select Alpha drag", exact: true })).toBeVisible();
++      const alphaHandle = page.getByRole("button", { name: "Drag to reorder Alpha drag", exact: true }).element();
++      const betaHandle = page.getByRole("button", { name: "Drag to reorder Beta drag", exact: true }).element();
++      const a = alphaHandle.getBoundingClientRect(), b = betaHandle.getBoundingClientRect();
++      await userEvent.pointer([
++        { target: betaHandle, coords: { x: b.width / 2, y: b.height / 2 }, keys: "[MouseLeft>]" },
++        { coords: { x: b.x + b.width / 2, y: b.y + b.height / 2 - 9 } },
++      ]);
++      await expect.element(page.getByRole("button", { name: "Drag to reorder Beta drag" })).toHaveAttribute("aria-pressed", "true");
++      await userEvent.pointer([{ coords: { x: a.x + a.width / 2, y: a.y + a.height / 2 } }]);
++      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
++      await userEvent.pointer([{ coords: { x: a.x + a.width / 2, y: a.y + a.height / 2 }, keys: "[/MouseLeft]" }]);
++      await expect.poll(rows).toEqual(["Select Beta drag","Select Alpha drag"]);
++      await expect.element(page.getByRole("button", { name: "Select Beta drag" })).toHaveAttribute("aria-pressed","true");
++      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
++      expect(state.updateSettings).not.toHaveBeenCalled();
++      await ui[Symbol.asyncDispose]();
++      await using _restored = await render(panel());
++      expect(rows()).toEqual(["Select Beta drag","Select Alpha drag"]);
++    } finally {
++      localStorage.removeItem(storageKey);
++    }
++  });
++});
+diff --git a/apps/web/src/components/settings/ProviderSettingsPanel.tsx b/apps/web/src/components/settings/ProviderSettingsPanel.tsx
+index b262a23bcc..efaab8d05a 100644
+--- a/apps/web/src/components/settings/ProviderSettingsPanel.tsx
++++ b/apps/web/src/components/settings/ProviderSettingsPanel.tsx
+@@ -1,3 +1,7 @@
++import { DndContext, PointerSensor, KeyboardSensor, closestCenter, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
++import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
++import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
++import { CSS } from "@dnd-kit/utilities";
+ import { SettingsGroup } from "./SettingsGroup";
+ import { RefreshIcon } from "~/components/ui/refresh-icon";
+ import {
+@@ -41,7 +45,7 @@ import * as Arr from "effect/Array";
+ import * as Duration from "effect/Duration";
+ import * as Result from "effect/Result";
+ import * as Schema from "effect/Schema";
+-import { MoreVertical, PlusIcon } from "lucide-react";
++import { GripVerticalIcon, MoreVertical, PlusIcon } from "lucide-react";
+ import { useContext, useRef, useState, type MouseEvent, type ReactNode } from "react";
+ import { msg, T, useGT, useMessages, Var } from "gt-react";
+ import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
+@@ -563,9 +567,47 @@ function AccessGatedProviderSettings({
+ 
+ const ProviderListPreferences = Schema.Struct({
+   order: Schema.Array(ProviderInstanceId),
+-  hidden: Schema.Array(ProviderInstanceId),
+ });
+-const DEFAULT_PROVIDER_LIST_PREFERENCES: typeof ProviderListPreferences.Type = { order: [], hidden: [] };
++const DEFAULT_PROVIDER_LIST_PREFERENCES: typeof ProviderListPreferences.Type = { order: [] };
++const PROVIDER_POINTER = { activationConstraint: { distance: 5 } };
++const PROVIDER_KEYBOARD = { coordinateGetter: sortableKeyboardCoordinates };
++const PROVIDER_DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
++
++function SortableProviderRow({
++  instanceId, label, disabled, children,
++}: {
++  readonly instanceId: ProviderInstanceId;
++  readonly label: string;
++  readonly disabled: boolean;
++  readonly children: (handle: ReactNode) => ReactNode;
++}) {
++  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } =
++    useSortable({ id: instanceId, disabled });
++  if (disabled) return children(null);
++  return (
++    <div
++      ref={setNodeRef}
++      style={{ transform: CSS.Translate.toString(transform), transition }}
++      className={cn(isDragging && "relative z-10 rounded-md bg-card shadow-md")}
++    >
++      {children(
++        <Button
++          type="button"
++          size="icon-xs"
++          variant="ghost-muted"
++          className="cursor-grab touch-none active:cursor-grabbing"
++          ref={setActivatorNodeRef}
++          {...attributes}
++          {...listeners}
++          aria-label={label}
++          title={label}
++        >
++          <GripVerticalIcon aria-hidden="true" />
++        </Button>,
++      )}
++    </div>
++  );
++}
+ 
+ const NO_PROJECT_IDS: readonly ProjectId[] = [];
+ const NO_FAVORITES: UnifiedSettings["favorites"] = [];
+@@ -600,6 +642,10 @@ export function EnvironmentProviderSettings({
+     DEFAULT_PROVIDER_LIST_PREFERENCES,
+     ProviderListPreferences,
+   );
++  const providerDragSensors = useSensors(
++    useSensor(PointerSensor, PROVIDER_POINTER),
++    useSensor(KeyboardSensor, PROVIDER_KEYBOARD),
++  );
+   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+   const updateModelPreferences = useUpdateEnvironmentModelPreferences(environmentId);
+@@ -839,27 +885,20 @@ export function EnvironmentProviderSettings({
+     (left, right) =>
+       (orderIndex.get(left.instanceId) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right.instanceId) ?? Number.MAX_SAFE_INTEGER),
+   );
+-  const hidden = new Set(listPreferences.hidden);
+-  const visibleRows = rows.filter((row) => !hidden.has(row.instanceId));
+-  const hasHiddenProviders = visibleRows.length < rows.length;
+-  const moveInstance = (instanceId: ProviderInstanceId, offset: -1 | 1) => {
+-    const index = visibleRows.findIndex((row) => row.instanceId === instanceId);
+-    const other = visibleRows[index + offset];
+-    if (index < 0 || !other) return;
+-    const order = rows.map((row) =>
+-      row.instanceId === instanceId ? other.instanceId : row.instanceId === other.instanceId ? instanceId : row.instanceId,
+-    );
+-    setListPreferences((current) => ({ ...current, order }));
++  const moveInstance = (instanceId: ProviderInstanceId, offset: number) => {
++    const ids = rows.map((row) => row.instanceId);
++    const index = ids.indexOf(instanceId);
++    const target = index + offset;
++    if (index < 0 || target < 0 || target >= ids.length || index === target) return;
++    setListPreferences({ order: arrayMove(ids, index, target) });
+   };
+   const targetInstanceMissing =
+     targetInstanceId !== undefined &&
+     selectedInstanceId === targetInstanceId &&
+     !rows.some((row) => row.instanceId === targetInstanceId);
+   const selectedRow =
+-    rows.find((row) =>
+-      row.instanceId === selectedInstanceId &&
+-      (!hidden.has(row.instanceId) || row.instanceId === targetInstanceId),
+-    ) ?? (targetInstanceMissing ? null : (visibleRows[0] ?? null));
++    rows.find((row) => row.instanceId === selectedInstanceId) ??
++    (targetInstanceMissing ? null : (rows[0] ?? null));
+ 
+   const selectListInstance = (
+     instanceId: ProviderInstanceId,
+@@ -1074,36 +1113,32 @@ export function EnvironmentProviderSettings({
+   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
+ 
+   const representativeProjectId = projectIds[0];
+-  const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
+-    const index = visibleRows.indexOf(row);
++  const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor", handle?: ReactNode) => {
++    const index = rows.indexOf(row);
+     const instance = row.explicitInstance ?? { driver: row.driver };
+     const name = providerInstanceName(instance);
+     const listAction = mode === "list" && !readOnly ? (
+-      <Menu>
+-        <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More actions for ${{ name }}`} />}>
+-          <MoreVertical />
+-        </MenuTrigger>
+-        <MenuPopup align="end">
+-          <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
+-            <T>Move up</T>
+-          </MenuItem>
+-          <MenuItem disabled={index >= visibleRows.length - 1} onClick={() => moveInstance(row.instanceId, 1)}>
+-            <T>Move down</T>
+-          </MenuItem>
+-          {row.isDefault ? (
+-            <MenuItem onClick={() => {
+-              setListPreferences((current) => ({ ...current, hidden: [...new Set([...current.hidden, row.instanceId])] }));
+-              if (selectedInstanceId === row.instanceId) setSelectedInstanceId(null);
+-            }}>
+-              <T>Hide from provider list</T>
++      <>
++        {handle}
++        <Menu>
++          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More actions for ${{ name }}`} />}>
++            <MoreVertical />
++          </MenuTrigger>
++          <MenuPopup align="end">
++            <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
++              <T>Move up</T>
+             </MenuItem>
+-          ) : canManageProviderInstances && representativeProjectId === undefined ? (
+-            <MenuItem variant="destructive" onClick={() => void deleteInstance(row.instanceId, instance)}>
+-              <T>Remove</T>
++            <MenuItem disabled={index >= rows.length - 1} onClick={() => moveInstance(row.instanceId, 1)}>
++              <T>Move down</T>
+             </MenuItem>
+-          ) : null}
+-        </MenuPopup>
+-      </Menu>
++            {!row.isDefault && canManageProviderInstances && representativeProjectId === undefined ? (
++              <MenuItem variant="destructive" onClick={() => void deleteInstance(row.instanceId, instance)}>
++                <T>Delete provider</T>
++              </MenuItem>
++            ) : null}
++          </MenuPopup>
++        </Menu>
++      </>
+     ) : undefined;
+     const showProjectOverride =
+       representativeProjectId !== undefined && supportsProjectProviderOverrides;
+@@ -1234,16 +1269,32 @@ export function EnvironmentProviderSettings({
+               className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
+             >
+               <div className="divide-y divide-border/50">
+-                {visibleRows.map((row) => renderProviderInstance(row, "list"))}
+-                {hasHiddenProviders ? (
+-                  <button
+-                    type="button"
+-                    className="w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/25 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+-                    onClick={() => setListPreferences((current) => ({ ...current, hidden: [] }))}
+-                  >
+-                    <T>Restore hidden providers</T>
+-                  </button>
+-                ) : null}
++                <DndContext
++                  sensors={providerDragSensors}
++                  modifiers={PROVIDER_DRAG_MODIFIERS}
++                  collisionDetection={(args) =>
++                    args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)}
++                  onDragEnd={({ active, over }) => {
++                    if (!over || active.id === over.id) return;
++                    const origin = rows.findIndex((row) => row.instanceId === active.id);
++                    const target = rows.findIndex((row) => row.instanceId === over.id);
++                    const row = rows[origin];
++                    if (row && target >= 0) moveInstance(row.instanceId, target - origin);
++                  }}
++                >
++                  <SortableContext items={rows.map((row) => row.instanceId)} strategy={verticalListSortingStrategy}>
++                    {rows.map((row) => (
++                      <SortableProviderRow
++                        key={row.instanceId}
++                        instanceId={row.instanceId}
++                        label={gt`Drag to reorder ${{ name: providerInstanceName(row.explicitInstance ?? { driver: row.driver }) }}`}
++                        disabled={readOnly || rows.length < 2}
++                      >
++                        {(handle) => renderProviderInstance(row, "list", handle)}
++                      </SortableProviderRow>
++                    ))}
++                  </SortableContext>
++                </DndContext>
+                 {canAddProvider ? (
+                   <button
+                     type="button"
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index c479d8927f..a9ccf888b8 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -31442,6 +31442,12 @@
+     ],
+     " anzeigen, aber ihre Einstellungen nicht ändern."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Diese Anbieterinstanz ist auf diesem Gerät nicht mehr verfügbar.",
+   "414fa5c5df73621c": "Keine Anbieter konfiguriert.",
+   "caba0d2991f8a230": "Erweitert",
+@@ -31460,9 +31466,8 @@
+     ],
+     " auf Standard zurücksetzen"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Anbieterstatus aktualisieren",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     [
+       "name"
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 4a27ab64ca..d913aba1ac 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -31431,6 +31431,12 @@
+     ],
+     "'s providers but can't change their settings."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "This provider instance is no longer available on this device.",
+   "414fa5c5df73621c": "No providers configured.",
+   "caba0d2991f8a230": "Advanced",
+@@ -31449,9 +31455,8 @@
+     ],
+     " provider settings to default"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Refresh provider status",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     [
+       "name"
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index a0562ec396..34e207742a 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -31454,6 +31454,12 @@
+     ],
+     ", pero no cambiar sus ajustes."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Esta instancia del proveedor ya no está disponible en este dispositivo.",
+   "414fa5c5df73621c": "No hay proveedores configurados.",
+   "caba0d2991f8a230": "Avanzado",
+@@ -31472,9 +31478,8 @@
+     ],
+     " al valor predeterminado"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Actualizar estado del proveedor",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     "Configuración de ",
+     [
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index cf6fb77251..26dbd31261 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -31243,6 +31243,12 @@
+     ],
+     " mais pas modifier leurs paramètres."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Cette instance de fournisseur n’est plus disponible sur cet appareil.",
+   "414fa5c5df73621c": "Aucun fournisseur configuré.",
+   "caba0d2991f8a230": "Avancé",
+@@ -31261,9 +31267,8 @@
+     ],
+     " à la valeur par défaut"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Actualiser le statut du fournisseur",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     "Configuration de ",
+     [
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index c6b2227a2a..87b70cd848 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -28158,6 +28158,12 @@
+     ],
+     " のプロバイダーを表示できますが、設定は変更できません。"
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "このプロバイダーのインスタンスは、このデバイスでは利用できなくなりました。",
+   "414fa5c5df73621c": "プロバイダーが設定されていません。",
+   "caba0d2991f8a230": "詳細設定",
+@@ -28175,9 +28181,8 @@
+     ],
+     " プロバイダーの設定をデフォルトにリセット"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "プロバイダーのステータスを更新",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     [
+       "name"
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 5ac52fdbd5..bed8bcd19d 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -28223,6 +28223,12 @@
+     ],
+     "의 제공자를 볼 수 있지만 설정을 변경할 수는 없습니다."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "이 제공자 인스턴스는 이 기기에서 더 이상 사용할 수 없습니다.",
+   "414fa5c5df73621c": "구성된 제공자가 없습니다.",
+   "caba0d2991f8a230": "고급",
+@@ -28240,9 +28246,8 @@
+     ],
+     " 제공자 설정 기본값으로 재설정"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "제공자 상태 새로 고침",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     [
+       "name"
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index 0fc4f06443..dc00cb05e2 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -37696,6 +37696,12 @@
+     ],
+     ", ale nie może zmieniać ich ustawień."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Ta instancja dostawcy nie jest już dostępna na tym urządzeniu.",
+   "414fa5c5df73621c": "Brak skonfigurowanych dostawców.",
+   "caba0d2991f8a230": "Zaawansowane",
+@@ -37713,9 +37719,8 @@
+       "provider"
+     ]
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Odśwież status dostawcy",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     "Konfiguracja ",
+     [
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 52ecc19c4f..84986c3668 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -31398,6 +31398,12 @@
+     ],
+     ", mas não pode alterar as configurações deles."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Esta instância do provedor não está mais disponível neste dispositivo.",
+   "414fa5c5df73621c": "Nenhum provedor configurado.",
+   "caba0d2991f8a230": "Avançado",
+@@ -31416,9 +31422,8 @@
+     ],
+     " para o padrão"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Atualizar status do provedor",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     "Configuração do ",
+     [
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index f28375e556..8c344ff175 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -37897,6 +37897,12 @@
+     ],
+     ", но не менять их настройки."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Этот экземпляр провайдера больше недоступен на этом устройстве.",
+   "414fa5c5df73621c": "Провайдеры не настроены.",
+   "caba0d2991f8a230": "Дополнительно",
+@@ -37915,9 +37921,8 @@
+     ],
+     " к значениям по умолчанию"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Обновить статус провайдера",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     "Настройка ",
+     [
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 21d3f4b4cd..71f9697e73 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -31402,6 +31402,12 @@
+     ],
+     " men inte ändra deras inställningar."
+   ],
++  "6aae2559273bd803": [
++    "Drag to reorder ",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "Leverantörsinstansen är inte längre tillgänglig på den här enheten.",
+   "414fa5c5df73621c": "Inga leverantörer konfigurerade.",
+   "caba0d2991f8a230": "Avancerat",
+@@ -31420,9 +31426,8 @@
+     ],
+     " till standard"
+   ],
+-  "f4e8bfad93352379": "Hide from provider list",
++  "f8527408fca331bd": "Delete provider",
+   "5f4280344b1853ea": "Uppdatera leverantörsstatus",
+-  "cd8b9b561d16a140": "Restore hidden providers",
+   "2aa206bd0360e04e": [
+     "Konfiguration av ",
+     [
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 1ca38bb7c7..a2536046a1 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -28410,6 +28410,12 @@
+     ],
+     " 的提供方，但无法更改其设置。"
+   ],
++  "6aae2559273bd803": [
++    "拖拽排序：",
++    [
++      "name"
++    ]
++  ],
+   "9445febcf106dd58": "此提供方实例在该设备上已不可用。",
+   "414fa5c5df73621c": "尚未配置提供方。",
+   "caba0d2991f8a230": "高级",
+@@ -28428,9 +28434,8 @@
+     ],
+     " 提供方设置为默认值"
+   ],
+-  "f4e8bfad93352379": "从提供方列表隐藏",
++  "f8527408fca331bd": "删除提供方",
+   "5f4280344b1853ea": "刷新提供方状态",
+-  "cd8b9b561d16a140": "恢复隐藏的提供方",
+   "2aa206bd0360e04e": [
+     [
+       "name"
