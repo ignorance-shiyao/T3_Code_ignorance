@@ -562,3 +562,69 @@ it.each(inspectorThreadCases)("does not open a $inactive thread from a real task
     await page.viewport(previousViewport.width, previousViewport.height);
   }
 });
+
+const scopedDeviceSearchCases = [
+  { width: 390, height: 844, uiStyle: "liquid-glass" },
+  { width: 1390, height: 850, uiStyle: "flat" },
+] as const;
+
+async function selectProjectWhileSearchingDevice({
+  width,
+  height,
+  uiStyle,
+}: (typeof scopedDeviceSearchCases)[number], capture?: (region: Element) => Promise<void>) {
+  using _storage = arrangeStorage();
+  const previousStyle = readUiStylePreferences();
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  try {
+    await page.viewport(width, height);
+    await act(() =>
+      updateUiStylePreferences({ uiStyle, reducedMotion: true, reducedTransparency: false }),
+    );
+    const router = makeRouter();
+    await using screen = await renderIsolatedBoard(router, "en");
+    const region = screen.getByRole("region", { name: "Threads", exact: true });
+    await region.getByRole("button", { name: /^Threads 15$/ }).click();
+    const query = region.getByRole("searchbox", { name: "Search threads" });
+    const match = region.getByRole("link", { name: new RegExp(remoteTitle) });
+    await query.fill("Build lab");
+    await expect.element(match).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
+    expect(region.getByRole("link").elements()).toHaveLength(1);
+
+    await screen.getByRole("button", { name: "All projects", exact: true }).click();
+    await page.getByRole("button", { name: "Beta project", exact: true }).click();
+    await expect
+      .element(region.getByRole("button", { name: /^Threads 1$/ }))
+      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(query).toHaveValue("Build lab");
+
+    if (capture) {
+      await capture(region.element());
+      return;
+    }
+
+    expect(
+      match.query()?.getAttribute("href") ?? null,
+      "device-name match survives narrowing to that device's project",
+    ).toBe("/beta-fixture/same-fixture-thread");
+    expect(region.getByRole("link").elements()).toHaveLength(1);
+    // A single-device view needs no badge, but it can still search by device.
+    expect(match.element().textContent).not.toContain("Build lab");
+    (query.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(match).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/beta-fixture/same-fixture-thread");
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    await act(() => updateUiStylePreferences(previousStyle));
+    await page.viewport(viewport.width, viewport.height);
+  }
+}
+
+it.each(scopedDeviceSearchCases)(
+  "keeps a device-name conversation match when choosing its project at $width px",
+  (options) => selectProjectWhileSearchingDevice(options),
+);

@@ -62,7 +62,7 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
     environments.map(({ environmentId, label }) => [environmentId, label.trim()] as const),
   );
   const environmentLabel = (thread: EnvironmentThreadShell) =>
-    showEnvironment ? labelsByEnvironment.get(thread.environmentId) ?? "" : "";
+    labelsByEnvironment.get(thread.environmentId) ?? "";
   const visible = expanded
     ? entries
         .filter(({ thread, projectTitle }) =>
@@ -113,7 +113,7 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
               >
                 {visible.slice(0, limit).map(({ key, projectTitle, thread }) => {
                   const badge = resolveThreadStatusPill({ thread });
-                  const environment = environmentLabel(thread);
+                  const environment = showEnvironment ? environmentLabel(thread) : "";
                   const updatedAt = Date.parse(thread.updatedAt);
                   const timestamp = Number.isFinite(updatedAt) ? formatActivity.format(updatedAt) : "";
                   return (
