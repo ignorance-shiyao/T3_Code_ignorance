@@ -130,10 +130,10 @@ function HomeThreadDecisionCard({
 
   const canOperate = readEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const pendingRequests = serverProjection ? derivePendingThreadRequests(serverProjection) : null;
-  const approvals = pendingRequests?.approvals ?? [];
-  const userInputs = pendingRequests?.userInputs ?? [];
-  const activeApproval = approvals[0] ?? null;
-  const activeUserInput = userInputs[0] ?? null;
+  // The queue shell and live projection can update separately. Never present
+  // controls for a different kind of request underneath this card's status.
+  const activeApproval = item.kind === "approval" ? (pendingRequests?.approvals[0] ?? null) : null;
+  const activeUserInput = item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
 
   const handleApproval = async (
     requestId: RuntimeRequestId,
