@@ -1342,7 +1342,12 @@ export function AgentBoardPage({
                           key={status}
                           aria-label={labels[status]}
                           onDragOver={(event) => {
-                            if (!draggingId || !canDropHere) return;
+                            if (!draggingId) return;
+                            if (dragOverTaskId !== null) setDragOverTaskId(null);
+                            if (!canDropHere) {
+                              if (dragOverStatus !== null) setDragOverStatus(null);
+                              return;
+                            }
                             event.preventDefault();
                             if (dragOverStatus !== status) setDragOverStatus(status);
                           }}
@@ -1413,13 +1418,14 @@ export function AgentBoardPage({
                                     setDragOverTaskId(null);
                                   }}
                                   onDragOver={(event) => {
-                                    if (!draggingId || draggingId === task.id) return;
+                                    if (!draggingId || !canDropHere || draggingId === task.id) return;
                                     event.preventDefault();
                                     event.stopPropagation();
                                     if (dragOverStatus !== status) setDragOverStatus(status);
                                     if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
                                   }}
                                   onDrop={(event) => {
+                                    if (!canDropHere) return;
                                     event.preventDefault();
                                     event.stopPropagation();
                                     void handleDrop(status, task.id);
