@@ -22,7 +22,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { Fragment, type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
@@ -616,6 +616,7 @@ export function UsagePage() {
         : shownWindow.sinceDay === shownWindow.untilDay
           ? formatDayShort(shownWindow.sinceDay, locale)
           : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
+  const customPeriodRangeId = useId();
   const todayRangeLabel = gt`Today`;
   const allRangeLabel = gt`All`;
   const customRangeLabel = gt`Custom`;
@@ -671,7 +672,15 @@ export function UsagePage() {
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {!showingLimits ? (
-        <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
+        <span
+          id={windowMode === "custom" ? customPeriodRangeId : undefined}
+          className={cn(
+            "min-w-0 text-xs text-muted-foreground",
+            windowMode === "custom"
+              ? "order-last col-span-full max-w-full justify-self-end text-end [overflow-wrap:anywhere] @4xl/usage-header:hidden @7xl/usage-header:order-none @7xl/usage-header:block @7xl/usage-header:truncate"
+              : "hidden truncate @7xl/usage-header:block",
+          )}
+        >
           {windowLabel}
         </span>
       ) : null}
@@ -792,6 +801,7 @@ export function UsagePage() {
               <SelectTrigger
                 ref={mobilePeriodTrigger}
                 aria-label={gt`Usage period`}
+                aria-describedby={windowMode === "custom" ? customPeriodRangeId : undefined}
                 size="compact"
                 variant="ghost"
                 className="w-auto min-w-0"
