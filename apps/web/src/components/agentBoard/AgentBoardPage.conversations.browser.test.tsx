@@ -957,3 +957,66 @@ it.each([
 ])("reveals the first refined conversation result at $width px", ({ width, height }) =>
   refineConversationList(width, height),
 );
+
+it.each([{width:390,height:620,uiStyle:"liquid-glass"},{width:1024,height:720,uiStyle:"flat"}] as const)(
+  "can collapse a partially revealed board conversation list at $width px",
+  async ({width,height,uiStyle}) => {
+    using _storage=arrangeStorage();
+    const prefs=readUiStylePreferences();
+    extraOlderCount.current=14;
+    try {
+      await page.viewport(width,height);
+      await act(()=>updateUiStylePreferences({uiStyle,reducedMotion:true,reducedTransparency:false}));
+      const router=makeRouter();
+      await using screen=await renderIsolatedBoard(router,"en");
+      const region=screen.getByRole("region",{name:"Threads",exact:true});
+      await region.getByRole("button",{name:/^Threads 29$/}).click();
+      const rows=region.getByRole("listitem");
+      const list=region.getByRole("list").element() as HTMLUListElement;
+      const more=region.getByRole("button",{name:"Show more",exact:true});
+      const fewer=region.getByRole("button",{name:"Show fewer",exact:true});
+      await expect.element(rows).toHaveLength(12);
+      await expect.element(fewer).not.toBeInTheDocument();
+      (more.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(rows).toHaveLength(24);
+      await expect.element(more).toBeVisible();
+      expect(fewer.elements().length,"Show fewer must be available before all 29 threads have been exposed").toBe(1);
+      for (const control of [more,fewer]) {
+        const bounds=control.element().getBoundingClientRect();
+        expect(bounds.left).toBeGreaterThanOrEqual(0);
+        expect(bounds.right).toBeLessThanOrEqual(width);
+      }
+      await userEvent.keyboard("{Tab}");
+      await expect.element(fewer).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(rows).toHaveLength(12);
+      await expect.element(more).toHaveFocus();
+      await expect.element(fewer).not.toBeInTheDocument();
+      expect(list.scrollTop).toBe(0);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(rows).toHaveLength(24);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(rows).toHaveLength(29);
+      await expect.element(fewer).toHaveFocus();
+      await expect.element(more).not.toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(rows).toHaveLength(12);
+      await expect.element(more).toHaveFocus();
+      const search=region.getByRole("searchbox",{name:"Search threads"});
+      await search.fill("Older synthetic");
+      await expect.element(rows).toHaveLength(12);
+      await more.click();
+      await expect.element(rows).toHaveLength(24);
+      await fewer.click();
+      await expect.element(rows).toHaveLength(12);
+      await expect.element(search).toHaveValue("Older synthetic");
+      expect(router.state.location.pathname).toBe("/agent-board");
+      expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      extraOlderCount.current=0;
+      await act(()=>updateUiStylePreferences(prefs));
+    }
+  },
+);

@@ -53,6 +53,8 @@ export function BoardConversations({
   const listId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const paginationReveal = useRef<number | null>(null);
+  const paginationButton = useRef<HTMLButtonElement>(null);
+  const removedCollapseButton = useRef<HTMLButtonElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(threadPageSize);
@@ -64,9 +66,18 @@ export function BoardConversations({
     const index = paginationReveal.current;
     paginationReveal.current = null;
     const list = listRef.current;
+    const collapseButton = removedCollapseButton.current;
+    removedCollapseButton.current = null;
+    if (
+      collapseButton &&
+      !collapseButton.isConnected &&
+      collapseButton.ownerDocument.activeElement === collapseButton.ownerDocument.body
+    ) {
+      paginationButton.current?.focus({ preventScroll: true });
+    }
     if (!list) return;
     // A refined query starts at its first match, even when the page limit does not change.
-    if (queryChanged) {
+    if (queryChanged || index === 0) {
       list.scrollTop = 0;
       return;
     }
@@ -208,22 +219,41 @@ export function BoardConversations({
                 })}
               </ul>
             )}
-            {visible.length > limit ||
-            (limit > threadPageSize && visible.length > threadPageSize) ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                className="mt-1"
-                aria-controls={listId}
-                onClick={() => {
-                  const showingMore = visible.length > limit;
-                  paginationReveal.current = showingMore ? limit : 0;
-                  setLimit(showingMore ? limit + threadPageSize : threadPageSize);
-                }}
-              >
-                {visible.length > limit ? gt`Show more` : gt`Show fewer`}
-              </Button>
+            {visible.length > limit || (limit > threadPageSize && visible.length > threadPageSize) ? (
+              <div className="mt-1 flex flex-wrap gap-x-1">
+                <Button
+                  ref={paginationButton}
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  aria-controls={listId}
+                  onClick={() => {
+                    const showingMore = visible.length > limit;
+                    paginationReveal.current = showingMore ? limit : 0;
+                    setLimit(showingMore ? limit + threadPageSize : threadPageSize);
+                  }}
+                >
+                  {visible.length > limit ? gt`Show more` : gt`Show fewer`}
+                </Button>
+                {visible.length > limit && limit > threadPageSize ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    aria-controls={listId}
+                    onClick={(event) => {
+                      const button = event.currentTarget;
+                      if (button.ownerDocument.activeElement === button) {
+                        removedCollapseButton.current = button;
+                      }
+                      paginationReveal.current = 0;
+                      setLimit(threadPageSize);
+                    }}
+                  >
+                    {gt`Show fewer`}
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </>
         ) : null}
