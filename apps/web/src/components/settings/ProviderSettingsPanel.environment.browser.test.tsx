@@ -172,6 +172,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
+import { SettingsPageContainer } from "./settingsLayout";
 
 const environmentId = EnvironmentId.make("remote-device");
 const codexId = ProviderInstanceId.make("codex");
@@ -542,4 +543,129 @@ it.each(modelAccessCases)(
     }
   },
   15_000,
+);
+
+const ACTIVATED_PROVIDER = "Fixture provider 02";
+
+async function seedTallProviderList() {
+  await setup();
+  const providerInstances = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [
+    `fixture-list-${index + 1}`,
+    {
+      driver: ProviderDriverKind.make("codex"),
+      displayName: `Fixture provider ${String(index + 1).padStart(2, "0")}`,
+      config: { enabled: true },
+    },
+  ]));
+  state.settings = { ...DEFAULT_UNIFIED_SETTINGS, providerInstances };
+  await setProviders([provider()]);
+}
+
+function scrollingProviderPanel() {
+  return (
+    <div data-fixture-provider-page className="flex h-dvh flex-col">
+      <SettingsPageContainer>{panel()}</SettingsPageContainer>
+    </div>
+  );
+}
+
+const providerDetailsPaint = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+function providerDetailsGeometry(container: HTMLElement) {
+  const scroll = container.querySelector<HTMLElement>("[data-settings-page-scroll]");
+  const detail = container.querySelector<HTMLElement>("[data-provider-detail]");
+  if (!scroll || !detail?.parentElement) throw new Error("Missing actual settings scroll container");
+  return { scroll, detail, stacked: getComputedStyle(detail.parentElement).display !== "grid" };
+}
+
+const providerActivationCases = [
+  { width: 390, style: "flat", input: "keyboard" },
+  { width: 390, style: "liquid-glass", input: "keyboard" },
+  { width: 390, style: "flat", input: "pointer" },
+  { width: 1390, style: "flat", input: "keyboard" },
+] as const;
+
+it.each(providerActivationCases)(
+  "reveals a new provider detail only when stacked ($width px, $style, $input)",
+  async ({ width, style, input }) => {
+    const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+    const previousStyle = readUiStylePreferences();
+    const originalDark = document.documentElement.classList.contains("dark");
+    try {
+      await seedTallProviderList();
+      await page.viewport(width, 720);
+      document.documentElement.classList.toggle("dark", style === "liquid-glass");
+      await act(() => updateUiStylePreferences({
+        uiStyle: style,
+        reducedMotion: true,
+        reducedTransparency: false,
+      }));
+      await using screen = await render(scrollingProviderPanel(), { locale: "en" });
+      const { scroll, detail, stacked } = providerDetailsGeometry(screen.container);
+      expect(stacked).toBe(width === 390);
+      const button = screen.getByRole("button", { name: `Select ${ACTIVATED_PROVIDER}`, exact: true });
+      await expect.element(button).toHaveAttribute("aria-pressed", "false");
+      const view = scroll.getBoundingClientRect();
+      if (stacked) {
+        expect(detail.getBoundingClientRect().top, "the detail is genuinely below the actual settings viewport")
+          .toBeGreaterThan(view.bottom + 4);
+      }
+      const initialScroll = scroll.scrollTop;
+      const documentY = window.scrollY;
+
+      if (input === "keyboard") {
+        (button.element() as HTMLButtonElement).focus({ preventScroll: true });
+        await expect.element(button).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+      } else {
+        const hit = button.element().getBoundingClientRect();
+        expect(hit.top).toBeGreaterThanOrEqual(view.top);
+        expect(hit.bottom).toBeLessThanOrEqual(view.bottom);
+        await button.click();
+      }
+      await expect.element(button).toHaveAttribute("aria-pressed", "true");
+      const heading = screen.getByRole("heading", { name: ACTIVATED_PROVIDER, exact: true });
+      await expect.element(heading).toBeVisible();
+      await providerDetailsPaint();
+      const bounds = heading.element().getBoundingClientRect();
+      if (stacked) {
+        expect(bounds.bottom, "an explicitly activated provider detail must enter the settings viewport")
+          .toBeLessThanOrEqual(view.bottom - 7);
+        expect(bounds.top).toBeGreaterThanOrEqual(view.top);
+        expect(scroll.scrollTop).toBeGreaterThan(initialScroll);
+        if (input === "keyboard") {
+          await expect.element(screen.getByRole("region", { name: ACTIVATED_PROVIDER, exact: true }))
+            .toHaveFocus();
+        } else {
+          await expect.element(button).toHaveFocus();
+        }
+
+        // Return to the list as a user might and reselect the same provider.
+        await page.elementLocator(scroll).wheel({ delta: { x: 0, y: -2_000 } });
+        await expect.poll(() => scroll.scrollTop).toBe(0);
+        (button.element() as HTMLButtonElement).focus({ preventScroll: true });
+        await userEvent.keyboard("{Enter}");
+        await providerDetailsPaint();
+        expect(scroll.scrollTop).toBe(0);
+        await expect.element(button).toHaveFocus();
+      } else {
+        expect(scroll.scrollTop).toBe(initialScroll);
+        await expect.element(button).toHaveFocus();
+      }
+      const idleTop = scroll.scrollTop;
+      await setProviders([{ ...provider(), checkedAt: "2026-07-25T12:00:00.000Z" }]);
+      await providerDetailsPaint();
+      expect(scroll.scrollTop).toBe(idleTop);
+      expect(window.scrollY).toBe(documentY);
+      await expect.element(heading).toBeVisible();
+      expect(state.updateSettings).not.toHaveBeenCalled();
+      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+      expect(state.acceptUrlAuth).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.toggle("dark", originalDark);
+      await act(() => updateUiStylePreferences(previousStyle));
+      await page.viewport(previousViewport.width, previousViewport.height);
+    }
+  },
 );

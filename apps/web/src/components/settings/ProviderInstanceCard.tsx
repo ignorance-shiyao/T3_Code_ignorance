@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
-import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, useState, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   isProviderDriverKind,
@@ -753,7 +753,7 @@ interface ProviderInstanceCardProps {
   readonly liveProvider: ServerProvider | undefined;
   readonly mode: "list" | "editor";
   readonly selected?: boolean | undefined;
-  readonly onSelect?: (() => void) | undefined;
+  readonly onSelect?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
   readonly readOnly?: boolean | undefined;
   readonly canWriteSettings?: boolean;
   readonly onUpdate: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
@@ -1416,7 +1416,15 @@ export function ProviderInstanceCard({
 
   return (
     <>
-      <SettingsSection title={displayName} icon={titleIconNode} headerAction={editorHeaderAction}>
+      <SettingsSection
+        title={displayName}
+        icon={titleIconNode}
+        headerAction={editorHeaderAction}
+        data-provider-detail-entry={instanceId}
+        aria-label={displayName}
+        tabIndex={-1}
+        className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
         <SettingsRow title={gt`Status`} status={statusContent} />
         <SettingsRow
           title={gt`Display name`}

@@ -41,7 +41,7 @@ import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { useContext, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
@@ -617,6 +617,8 @@ export function EnvironmentProviderSettings({
   const [updatingProviderInstanceIds, setUpdatingProviderInstanceIds] = useState<
     ReadonlySet<ProviderInstanceId>
   >(() => new Set());
+  const detailRef = useRef<HTMLDivElement>(null);
+  const detailActivationRef = useRef(0);
   const refreshingRef = useRef(false);
   const updatingInstanceIdsRef = useRef<Set<ProviderInstanceId>>(new Set());
 
@@ -825,6 +827,44 @@ export function EnvironmentProviderSettings({
     rows.find((row) => row.instanceId === selectedInstanceId) ??
     (targetInstanceMissing ? null : (rows[0] ?? null));
 
+  const selectListInstance = (instanceId: ProviderInstanceId, event: MouseEvent<HTMLButtonElement>) => {
+    setSelectedInstanceId(instanceId);
+    const request = ++detailActivationRef.current;
+    const detail = detailRef.current;
+    const layout = detail?.parentElement;
+    const scroll = detail?.closest<HTMLElement>("[data-settings-page-scroll]");
+    if (
+      selectedRow?.instanceId === instanceId ||
+      !detail ||
+      !layout ||
+      !scroll ||
+      getComputedStyle(layout).display === "grid"
+    ) return;
+
+    const origin = event.currentTarget;
+    const keyboard = event.detail === 0 && origin.ownerDocument.activeElement === origin;
+    requestAnimationFrame(() => {
+      if (
+        detailActivationRef.current !== request ||
+        detailRef.current !== detail ||
+        !detail.isConnected ||
+        getComputedStyle(layout).display === "grid" ||
+        (keyboard && origin.ownerDocument.activeElement !== origin)
+      ) return;
+      const entry = detail.querySelector<HTMLElement>("[data-provider-detail-entry]");
+      if (entry?.dataset.providerDetailEntry !== instanceId) return;
+
+      const view = scroll.getBoundingClientRect();
+      const bounds = entry.getBoundingClientRect();
+      const title = entry.querySelector("h2")?.getBoundingClientRect();
+      // Reveal the start of the stacked editor inside Settings, never scroll the page.
+      if (bounds.top < view.top || (title?.bottom ?? bounds.top + 28) > view.bottom - 8) {
+        scroll.scrollTop += bounds.top - view.top - 8;
+      }
+      if (keyboard) entry.focus({ preventScroll: true });
+    });
+  };
+
   const persistInstance = async (
     instanceId: ProviderInstanceId,
     next: ProviderInstanceConfig,
@@ -989,7 +1029,7 @@ export function EnvironmentProviderSettings({
     writeProjectOverride,
     updateModelPreferences: stableUpdateModelPreferences,
     toggleModelFavorite: stableToggleModelFavorite,
-    selectInstance: setSelectedInstanceId,
+    selectInstance: selectListInstance,
   };
   // resolveModelPreferences falls back to a fresh `[]`; keep it stable for the rows.
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
@@ -1139,7 +1179,7 @@ export function EnvironmentProviderSettings({
             </ScrollArea>
           </div>
 
-          <div data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
+          <div ref={detailRef} data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
             {selectedRow ? (
               <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
@@ -1290,7 +1330,7 @@ interface ProviderInstanceRowActions {
   ) => void;
   readonly updateModelPreferences: ReturnType<typeof useUpdateEnvironmentModelPreferences>;
   readonly toggleModelFavorite: ReturnType<typeof useToggleEnvironmentModelFavorite>;
-  readonly selectInstance: (instanceId: ProviderInstanceId) => void;
+  readonly selectInstance: (instanceId: ProviderInstanceId, event: MouseEvent<HTMLButtonElement>) => void;
 }
 
 const NO_MODELS: ReadonlyArray<string> = [];
@@ -1394,7 +1434,7 @@ function ProviderInstanceRow({
       liveProvider={liveProvider}
       mode={mode}
       selected={selected}
-      onSelect={mode === "list" ? () => actions.selectInstance(instanceId) : undefined}
+      onSelect={mode === "list" ? (event) => actions.selectInstance(instanceId, event) : undefined}
       readOnly={readOnly}
       runtime={
         mode === "editor" && codexSetupMode === "managed" ? (
