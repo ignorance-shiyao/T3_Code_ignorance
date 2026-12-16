@@ -131,6 +131,7 @@ export function UsagePriceOverrides({
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState<SaveAttempt | null>(null);
   const focusRowRef = useRef<string | null>(null);
+  const addPriceButtonRef = useRef<HTMLButtonElement>(null);
   const nextRowId = useRef(0);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const customModels = [
@@ -384,6 +385,7 @@ export function UsagePriceOverrides({
               </span>
               {selected.length > 0 ? (
                 <Button
+                  ref={addPriceButtonRef}
                   size="sm-touch"
                   variant="outline"
                   disabled={locked}
@@ -554,12 +556,20 @@ export function UsagePriceOverrides({
                                         ? gt`Remove new model`
                                         : gt`Reset price for ${{ model: row.model }} to automatic`
                                   }
-                                  onClick={() => {
-                                    if (row.isNew)
+                                  onClick={(event) => {
+                                    if (row.isNew) {
+                                      const button = event.currentTarget;
+                                      if (
+                                        event.detail === 0 &&
+                                        button.ownerDocument.activeElement === button
+                                      ) {
+                                        // Return keyboard users to Add before this row unmounts.
+                                        addPriceButtonRef.current?.focus();
+                                      }
                                       setDrafts((previous) =>
                                         previous.filter((entry) => entry.id !== row.id),
                                       );
-                                    else if (row.removed)
+                                    } else if (row.removed)
                                       updateOrDropDraft({ ...row, removed: false });
                                     else updateDraft({ ...row, removed: true });
                                   }}
