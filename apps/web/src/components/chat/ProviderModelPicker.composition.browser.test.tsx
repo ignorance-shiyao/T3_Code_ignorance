@@ -31,10 +31,12 @@ function Picker({
   keybindings = [],
   docked = false,
   effortColumn,
+  extraModels = 0,
 }: {
   keybindings?: ResolvedKeybindingsConfig;
   docked?: boolean;
   effortColumn?: ReactNode;
+  extraModels?: number;
 }) {
   const [model, setModel] = useState("original");
   const [activeInstanceId, setInstanceId] = useState(instanceId);
@@ -72,6 +74,9 @@ function Picker({
                 { slug: "original", name: "Original model" },
                 { slug: "target", name: "Target model" },
                 { slug: "older", name: "Older model", isLegacy: true },
+                ...Array.from({ length: extraModels }, (_, index) => ({
+                  slug: `fixture-${index}`, name: `Fixture model ${index + 1}`,
+                })),
               ],
             ],
             [claudeId, [{ slug: "sonnet", name: "Claude Sonnet" }]],
@@ -398,3 +403,107 @@ it("uses the narrow card space for the full model name instead of repeating it",
   await page.getByRole("button", { name: "List view" }).click();
   await expect.element(page.getByRole("option", { name: /Original model/ })).toBeVisible();
 });
+
+function ShortPickerEffort() {
+  const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+  return (
+    <ComposerEffortColumn
+      traits={{
+        provider: ProviderDriverKind.make("acpRegistry"),
+        instanceId,
+        model: "original",
+        models: [
+          {
+            slug: "original",
+            name: "Original model",
+            isCustom: false,
+            capabilities: createModelCapabilities({
+              optionDescriptors: [
+                {
+                  id: "effort",
+                  label: "Thinking",
+                  role: "reasoning",
+                  type: "select",
+                  currentValue: "medium",
+                  options: [
+                    { id: "low", label: "Low" },
+                    { id: "medium", label: "Medium" },
+                    { id: "high", label: "High" },
+                  ],
+                },
+              ],
+            }),
+          },
+        ],
+        modelOptions: options,
+        onModelOptionsChange: (next) => setOptions(next ?? []),
+      }}
+    />
+  );
+}
+
+it.each([
+  { width: 390, height: 250, uiStyle: "liquid-glass" },
+  { width: 390, height: 250, uiStyle: "flat" },
+  { width: 320, height: 250, uiStyle: "liquid-glass" },
+  { width: 390, height: 800, uiStyle: "liquid-glass" },
+  { width: 1280, height: 800, uiStyle: "flat" },
+] as const)("keeps composer effort reachable immediately at $width x $height ($uiStyle)", async ({
+  width, height, uiStyle,
+}) => {
+  const previousStyle = readUiStylePreferences();
+  const previousView = getLocalStorageItem(MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema);
+  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+  try {
+    await page.viewport(width, height);
+    setLocalStorageItem(MODEL_PICKER_VIEW_KEY, "list", ModelPickerViewSchema);
+    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }));
+    await using screen = await render(<Picker docked extraModels={24} effortColumn={<ShortPickerEffort />} />);
+    const trigger = screen.getByRole("button", { name: "Choose model" });
+    await trigger.click();
+    const search = page.getByPlaceholder("Search models...");
+    await expect.element(search).toHaveFocus();
+    const slider = page.getByRole("slider", { name: "Thinking" });
+    await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
+    await document.fonts.ready;
+    const node = slider.element();
+    const popup = node.closest("[data-model-picker-optical]")!;
+    await Promise.allSettled([...(popup.parentElement?.getAnimations() ?? []), ...popup.getAnimations()].map((animation) => animation.finished));
+    const viewport = popup.querySelector<HTMLElement>('[data-slot="popover-viewport"]')!;
+    const listPanel = popup.querySelector<HTMLElement>('[data-model-picker-content]')!;
+    const { top, bottom, left, width: sliderWidth, height: sliderHeight } = node.getBoundingClientRect();
+    const popupBounds = viewport.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(popupBounds.top - 1);
+    expect(bottom, "effort slider must be inside the initially visible popup").toBeLessThanOrEqual(Math.min(height, popupBounds.bottom) + 1);
+    const hit = document.elementFromPoint(left + sliderWidth / 2, top + sliderHeight / 2);
+    expect(hit, "the visible effort track must directly receive the pointer").toBe(node);
+    expect(viewport.scrollTop).toBe(0);
+    if (width === 390 && height === 800) {
+      expect(listPanel.offsetHeight).toBe(240);
+    }
+    await slider.click();
+    await expect.element(slider).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    await expect.element(slider).toHaveAttribute("aria-valuetext", "High");
+    await expect.element(screen.getByRole("status", { name: "Selected model" })).toHaveTextContent("original");
+
+    if (height === 800) {
+      const modelScroll = listPanel.querySelector<HTMLElement>(".scrollbar-gutter-stable")!;
+      expect(modelScroll.scrollHeight).toBeGreaterThan(modelScroll.clientHeight);
+      await page.elementLocator(modelScroll).wheel({ delta: { y: 320, x: 0 } });
+      await expect.poll(() => modelScroll.scrollTop).toBeGreaterThan(0);
+      await search.fill("Target");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(screen.getByRole("status", { name: "Selected model" })).toHaveTextContent("target");
+    }
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(search).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+  } finally {
+    if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
+    else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);
+    await act(() => updateUiStylePreferences(previousStyle));
+    await page.viewport(previousViewport.width, previousViewport.height);
+  }
+}, 20000);
