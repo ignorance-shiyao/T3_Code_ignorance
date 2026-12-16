@@ -176,6 +176,16 @@ const browserTestProject = {
         pointerUp: async ({ page }) => {
           await page.mouse.up();
         },
+        // Dispatch a trusted Chromium repeat after the first keydown can update the view.
+        repeatEnterAcrossFrames: async ({ page }) => {
+          await page.keyboard.down("Enter");
+          try {
+            await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+            await page.keyboard.down("Enter");
+          } finally {
+            await page.keyboard.up("Enter");
+          }
+        },
       },
     },
   },

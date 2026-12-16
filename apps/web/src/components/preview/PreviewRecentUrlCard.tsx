@@ -27,6 +27,10 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
       <button
         type="button"
         onClick={onOpen}
+        onKeyDown={(event) => {
+          // Holding Enter to remove a history entry must not activate the new focus target.
+          if (event.key === "Enter" && event.repeat) event.preventDefault();
+        }}
         data-preview-history-open=""
         className="flex w-full items-center gap-3 px-3 py-3 pr-12 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
