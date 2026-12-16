@@ -65,6 +65,12 @@ export function SpacesPage() {
   const detailPane = useRef<HTMLElement>(null);
   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
   const [linkedLimits, setLinkedLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [linkedFilter, setLinkedFilter] = useState<{
+    scope: string;
+    value: string;
+    limit: number;
+  } | null>(null);
+  const linkedSearchRef = useRef<HTMLInputElement>(null);
   const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
   const pendingLinkedMoreFocus = useRef<string | null>(null);
   const linkedList = useRef<HTMLDivElement>(null);
@@ -125,35 +131,58 @@ export function SpacesPage() {
         .toSorted((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
     : [];
 
-  const linkedLimit = (activeSpaceKey && linkedLimits.get(activeSpaceKey)) || linkedThreadBatchSize;
+  const currentLinkedFilter = activeSpaceKey === linkedFilter?.scope ? linkedFilter : null;
+  const linkedSearch = currentLinkedFilter?.value ?? "";
+  const linkedQuery = linkedSearch.trim().toLowerCase();
+  const matchingLinkedThreads = linkedQuery
+    ? spaceThreads.filter((thread) => thread.title.toLowerCase().includes(linkedQuery))
+    : spaceThreads;
+  const linkedLimit = linkedQuery
+    ? currentLinkedFilter?.limit ?? linkedThreadBatchSize
+    : (activeSpaceKey && linkedLimits.get(activeSpaceKey)) || linkedThreadBatchSize;
+
+  const updateLinkedSearch = (value: string) => {
+    if (!activeSpaceKey) return;
+    pendingLinkedFocus.current = null;
+    pendingLinkedMoreFocus.current = null;
+    if (linkedList.current) linkedList.current.scrollTop = 0;
+    setLinkedFilter(value ? { scope: activeSpaceKey, value, limit: linkedThreadBatchSize } : null);
+  };
+
   const revealLinkedThreads = () => {
-    const next = spaceThreads[linkedLimit];
+    const next = matchingLinkedThreads[linkedLimit];
     if (!activeSpaceKey || !next) return;
     pendingLinkedFocus.current = { spaceKey: activeSpaceKey, threadId: next.id };
-    setLinkedLimits((previous) =>
-      new Map(previous).set(activeSpaceKey, linkedLimit + linkedThreadBatchSize),
-    );
+    if (linkedQuery && currentLinkedFilter) {
+      setLinkedFilter({ ...currentLinkedFilter, limit: linkedLimit + linkedThreadBatchSize });
+    } else {
+      setLinkedLimits((previous) =>
+        new Map(previous).set(activeSpaceKey, linkedLimit + linkedThreadBatchSize),
+      );
+    }
   };
 
   const restoreLinkedBatch = () => {
     if (!activeSpaceKey) return;
     pendingLinkedFocus.current = null;
-    const hasMoreAfterCollapse = spaceThreads.length > linkedThreadBatchSize;
+    const hasMoreAfterCollapse = matchingLinkedThreads.length > linkedThreadBatchSize;
     pendingLinkedMoreFocus.current = hasMoreAfterCollapse ? activeSpaceKey : null;
     if (linkedList.current) {
       linkedList.current.scrollTop = 0;
       // The first row survives collapsing a list that shrank while expanded.
       if (!hasMoreAfterCollapse) {
-        linkedList.current
-          .querySelector<HTMLButtonElement>("button")
-          ?.focus({ preventScroll: true });
+        linkedList.current.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
       }
     }
-    setLinkedLimits((previous) => {
-      const next = new Map(previous);
-      next.delete(activeSpaceKey);
-      return next;
-    });
+    if (linkedQuery && currentLinkedFilter) {
+      setLinkedFilter({ ...currentLinkedFilter, limit: linkedThreadBatchSize });
+    } else {
+      setLinkedLimits((previous) => {
+        const next = new Map(previous);
+        next.delete(activeSpaceKey);
+        return next;
+      });
+    }
   };
 
   const spaceTasks = activeProject
@@ -448,8 +477,52 @@ export function SpacesPage() {
                     </p>
                   ) : (
                     <>
-                      <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto">
-                        {spaceThreads.slice(0, linkedLimit).map((thread) => (
+                      <InputGroup className="mt-3 min-w-0">
+                        <InputGroupInput
+                          ref={linkedSearchRef}
+                          type="search"
+                          size="sm"
+                          value={linkedSearch}
+                          onChange={(event) => updateLinkedSearch(event.currentTarget.value)}
+                          onKeyDown={(event) => {
+                            if (
+                              !linkedSearch ||
+                              event.key !== "Escape" ||
+                              event.altKey ||
+                              event.ctrlKey ||
+                              event.metaKey ||
+                              event.shiftKey ||
+                              event.nativeEvent.isComposing ||
+                              event.keyCode === 229
+                            ) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            updateLinkedSearch("");
+                          }}
+                          aria-label={gt`Search threads`}
+                          placeholder={gt`Search threads`}
+                        />
+                        {linkedSearch ? (
+                          <InputGroupAddon align="inline-end">
+                            <Button
+                              size="icon-sm"
+                              variant="ghost-muted"
+                              aria-label={gt`Clear search`}
+                              onClick={() => {
+                                updateLinkedSearch("");
+                                linkedSearchRef.current?.focus();
+                              }}
+                            >
+                              <XIcon aria-hidden />
+                            </Button>
+                          </InputGroupAddon>
+                        ) : null}
+                      </InputGroup>
+                      {matchingLinkedThreads.length === 0 ? (
+                        <p className="mt-3 text-xs text-muted-foreground">{gt`No threads found`}</p>
+                      ) : null}
+                      <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto empty:mt-0">
+                        {matchingLinkedThreads.slice(0, linkedLimit).map((thread) => (
                           <button
                             key={thread.id}
                             type="button"
@@ -478,9 +551,9 @@ export function SpacesPage() {
                           </button>
                         ))}
                       </div>
-                      {spaceThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (
+                      {matchingLinkedThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {spaceThreads.length > linkedLimit ? (
+                          {matchingLinkedThreads.length > linkedLimit ? (
                             <Button
                               type="button"
                               size="xs"
