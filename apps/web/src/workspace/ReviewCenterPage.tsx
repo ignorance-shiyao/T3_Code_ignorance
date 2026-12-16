@@ -346,7 +346,7 @@ export function ReviewCenterPage() {
                 aria-label={gt`Project`}
                 value={draftProjectKey}
                 onChange={(event) => setDraftProjectKey(event.currentTarget.value)}
-                className="h-8 rounded-md border border-border px-2.5 text-xs text-foreground"
+                className="h-8 min-w-0 rounded-md border border-border px-2.5 text-xs text-foreground"
               >
                 <option value="">{gt`Any project`}</option>
                 {projects.map((project) => {
