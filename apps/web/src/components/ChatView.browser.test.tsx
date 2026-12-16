@@ -894,18 +894,18 @@ it("keeps chat and navigation aligned across layout and material changes", async
   expect(context.getImageData(0, 0, 1, 1).data[3]).toBe(255);
   expect(getComputedStyle(popup).backdropFilter).toBe("none");
   await userEvent.keyboard("{Escape}");
-  act(() =>
+  await act(() =>
     useRightPanelStore
       .getState()
       .setThreadPanelOpen(scopeThreadRef(ENVIRONMENT_ID, thread.id), "inline", false),
   );
   await vi.waitFor(() => checkColumn(false));
-  act(() => updateUiStylePreferences({ uiStyle: "flat" }));
+  await act(() => updateUiStylePreferences({ uiStyle: "flat" }));
   await page.viewport(820, 900);
   await vi.waitFor(() => checkColumn(false));
 
   await page.viewport(1500, 900);
-  act(() => updateUiStylePreferences({ uiStyle: "liquid-glass", reducedMotion: true }));
+  await act(() => updateUiStylePreferences({ uiStyle: "liquid-glass", reducedMotion: true }));
   const rail = document.querySelector("[data-workspace-nav-rail]")!;
   const shell = rail.closest<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
   const control = shell.querySelector("[data-sidebar-control]")!;
@@ -954,12 +954,12 @@ it("keeps chat and navigation aligned across layout and material changes", async
     if (rail.hasAttribute("data-glass-host")) {
       await vi.waitFor(() => expect(rail.getAttribute("data-glass-tone")).toBe("dark"));
     }
-    act(() => updateUiStylePreferences({ reducedTransparency: true }));
+    await act(() => updateUiStylePreferences({ reducedTransparency: true }));
     await vi.waitFor(() =>
       expect(document.querySelector("[data-glass-host], #lg-dynamic-optical-defs")).toBeNull(),
     );
     checkRail();
-    act(() => updateUiStylePreferences({ uiStyle: "flat" }));
+    await act(() => updateUiStylePreferences({ uiStyle: "flat" }));
     await vi.waitFor(() => expect(rail.querySelector("[data-rail-active-pill]")).toBeNull());
   } finally {
     root.classList.toggle("dark", wasDark);
@@ -978,7 +978,7 @@ function collapsedFocusFixture(uiStyle: "flat" | "liquid-glass", width: number) 
 }
 
 function addComposerKeyboardStart(after: boolean) {
-  const form = document.querySelector<HTMLFormElement>('form[data-chat-composer-form]');
+  const form = document.querySelector<HTMLFormElement>("form[data-chat-composer-form]");
   if (!form) throw new Error("Missing real chat composer");
   const start = document.createElement("button");
   // The fixture anchor represents the neighboring keyboard stop, not the actual action.
@@ -999,93 +999,110 @@ function addComposerKeyboardStart(after: boolean) {
 it.each([
   { width: 320, uiStyle: "flat", action: "expand" },
   { width: 390, uiStyle: "liquid-glass", action: "send" },
-] as const)("keeps the collapsed composer stable while tabbing before $action at $width px ($uiStyle)", async ({
-  width, uiStyle, action,
-}) => {
-  await import("~/index.css");
-  const beforeStyle = readUiStylePreferences();
-  const beforeViewport = { width: window.innerWidth, height: window.innerHeight };
-  const { thread, target, router } = collapsedFocusFixture(uiStyle, width);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  try {
-    await page.viewport(width, 844);
-    await act(() => {
-      updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true });
-      useComposerDraftStore.getState().setPrompt(target, COLLAPSED_FOCUS_DRAFT);
+] as const)(
+  "keeps the collapsed composer stable while tabbing before $action at $width px ($uiStyle)",
+  async ({ width, uiStyle, action }) => {
+    await import("~/index.css");
+    const beforeStyle = readUiStylePreferences();
+    const beforeViewport = { width: window.innerWidth, height: window.innerHeight };
+    const { thread, target, router } = collapsedFocusFixture(uiStyle, width);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
-    await router.load();
-    await using _app = await render(<AppRoot router={router} />, { router: false });
-    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-    using launch = addComposerKeyboardStart(action === "send");
-    launch.start.focus();
-    const expand = page.getByRole("button", { name: "Expand composer", exact: true });
-    const send = page.getByRole("button", { name: "Send message", exact: true });
-    await expect.element(expand).toHaveTextContent(COLLAPSED_FOCUS_DRAFT);
-    await expect.element(send).toBeEnabled();
-    const expandNode = expand.element();
-    const sendNode = send.element();
-    if (action === "send") sendNode.after(launch.start);
-    else expandNode.before(launch.start);
-    launch.start.focus();
-    const focused: Element[] = [];
-    const captureFocus = (event: FocusEvent) => {
-      if (event.target instanceof Element) focused.push(event.target);
-    };
-    document.addEventListener("focusin", captureFocus, true);
     try {
-      await userEvent.keyboard(action === "send" ? "{Shift>}{Tab}{/Shift}" : "{Tab}");
-    } finally {
-      document.removeEventListener("focusin", captureFocus, true);
-    }
-    const expected = action === "send" ? sendNode : expandNode;
-    expect(focused.includes(expected), "browser Tab must first focus the real target").toBe(true);
-    launch.start.remove();
-    if (action === "send") {
+      await page.viewport(width, 844);
+      await act(() => {
+        updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true });
+        useComposerDraftStore.getState().setPrompt(target, COLLAPSED_FOCUS_DRAFT);
+      });
+      await router.load();
+      await using _app = await render(<AppRoot router={router} />, { router: false });
+      await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+      using launch = addComposerKeyboardStart(action === "send");
+      launch.start.focus();
+      const expand = page.getByRole("button", { name: "Expand composer", exact: true });
+      const send = page.getByRole("button", { name: "Send message", exact: true });
+      await expect.element(expand).toHaveTextContent(COLLAPSED_FOCUS_DRAFT);
+      await expect.element(send).toBeEnabled();
+      const expandNode = expand.element();
+      const sendNode = send.element();
+      if (action === "send") sendNode.after(launch.start);
+      else expandNode.before(launch.start);
+      launch.start.focus();
+      const focused: Element[] = [];
+      const captureFocus = (event: FocusEvent) => {
+        if (event.target instanceof Element) focused.push(event.target);
+      };
+      document.addEventListener("focusin", captureFocus, true);
+      try {
+        await userEvent.keyboard(action === "send" ? "{Shift>}{Tab}{/Shift}" : "{Tab}");
+      } finally {
+        document.removeEventListener("focusin", captureFocus, true);
+      }
+      const expected = action === "send" ? sendNode : expandNode;
+      expect(focused.includes(expected), "browser Tab must first focus the real target").toBe(true);
+      launch.start.remove();
+      if (action === "send") {
+        expect(
+          sendNode.isConnected && document.activeElement === sendNode,
+          `Shift+Tab must leave Send mounted and focused; actual focus=${document.activeElement?.tagName}`,
+        ).toBe(true);
+        expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
+        expect(
+          dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+        ).toHaveLength(0);
+        await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      }
       expect(
-        sendNode.isConnected && document.activeElement === sendNode,
-        `Shift+Tab must leave Send mounted and focused; actual focus=${document.activeElement?.tagName}`,
+        expandNode.isConnected && document.activeElement === expandNode,
+        `Tab must leave Expand mounted and focused; actual focus=${document.activeElement?.tagName}`,
       ).toBe(true);
+      const focus = getComputedStyle(expandNode);
+      expect(expandNode.matches(":focus-visible")).toBe(true);
+      expect(focus.outlineStyle).toBe("solid");
+      expect(Number.parseFloat(focus.outlineWidth)).toBeGreaterThanOrEqual(2);
+      expect(focus.outlineColor).not.toBe("rgba(0, 0, 0, 0)");
       expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
-      expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(
+        dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+      ).toHaveLength(0);
+      if (action === "expand") {
+        await userEvent.keyboard("{Enter}");
+        const editor = page.getByTestId("composer-editor");
+        await expect.element(editor).toHaveFocus();
+        await expect.element(editor).toHaveTextContent(COLLAPSED_FOCUS_DRAFT);
+        await expect.element(expand).not.toBeInTheDocument();
+        expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
+        expect(
+          dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+        ).toHaveLength(0);
+      } else {
+        await userEvent.keyboard("{Tab}");
+        expect(sendNode.isConnected && document.activeElement === sendNode).toBe(true);
+        expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
+        expect(
+          dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+        ).toHaveLength(0);
+        await userEvent.keyboard("{Enter}");
+        await expect
+          .poll(() => dispatchedCommands().filter((command) => command.type === "message.dispatch"))
+          .toEqual([
+            expect.objectContaining({
+              type: "message.dispatch",
+              threadId: thread.id,
+              text: COLLAPSED_FOCUS_DRAFT,
+            }),
+          ]);
+      }
+    } finally {
+      await act(() => {
+        useComposerDraftStore.getState().clearComposerContent(target);
+        updateUiStylePreferences(beforeStyle);
+      });
+      await page.viewport(beforeViewport.width, beforeViewport.height);
     }
-    expect(
-      expandNode.isConnected && document.activeElement === expandNode,
-      `Tab must leave Expand mounted and focused; actual focus=${document.activeElement?.tagName}`,
-    ).toBe(true);
-    const focus = getComputedStyle(expandNode);
-    expect(expandNode.matches(":focus-visible")).toBe(true);
-    expect(focus.outlineStyle).toBe("solid");
-    expect(Number.parseFloat(focus.outlineWidth)).toBeGreaterThanOrEqual(2);
-    expect(focus.outlineColor).not.toBe("rgba(0, 0, 0, 0)");
-    expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
-    expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
-    if (action === "expand") {
-      await userEvent.keyboard("{Enter}");
-      const editor = page.getByTestId("composer-editor");
-      await expect.element(editor).toHaveFocus();
-      await expect.element(editor).toHaveTextContent(COLLAPSED_FOCUS_DRAFT);
-      await expect.element(expand).not.toBeInTheDocument();
-      expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
-      expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
-    } else {
-      await userEvent.keyboard("{Tab}");
-      expect(sendNode.isConnected && document.activeElement === sendNode).toBe(true);
-      expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
-      expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
-      await userEvent.keyboard("{Enter}");
-      await expect.poll(() => dispatchedCommands().filter((command) => command.type === "message.dispatch"))
-        .toEqual([expect.objectContaining({ type: "message.dispatch", threadId: thread.id, text: COLLAPSED_FOCUS_DRAFT })]);
-    }
-  } finally {
-    await act(() => {
-      useComposerDraftStore.getState().clearComposerContent(target);
-      updateUiStylePreferences(beforeStyle);
-    });
-    await page.viewport(beforeViewport.width, beforeViewport.height);
-  }
-}, 25000);
+  },
+  25000,
+);

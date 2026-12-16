@@ -370,9 +370,12 @@ export function AgentBoardPage({
   const hasProjectOverride =
     filterOverride === "" ||
     projects.some((project) => scopedKey(project.environmentId, project.id) === filterOverride);
-  const filter = hasProjectOverride && filterOverride !== null
-    ? filterOverride
-    : linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "";
+  const filter =
+    hasProjectOverride && filterOverride !== null
+      ? filterOverride
+      : linkedProject
+        ? scopedKey(linkedProject.environmentId, linkedProject.id)
+        : "";
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1118,10 +1121,7 @@ export function AgentBoardPage({
             </div>
 
             {/* Filter & View Toolbar */}
-            <div
-              data-workspace-filters=""
-              className="mb-4 flex flex-wrap items-start gap-3"
-            >
+            <div data-workspace-filters="" className="mb-4 flex flex-wrap items-start gap-3">
               <div className="flex min-w-[min(100%,35rem)] flex-1 flex-wrap items-center gap-x-2 gap-y-2.5">
                 <div className="relative min-w-44 max-w-64 grow basis-44">
                   <SearchIcon
@@ -1240,7 +1240,11 @@ export function AgentBoardPage({
 
             {boardConversations.length > 0 ? (
               <BoardConversations
-                entries={filter === "" ? boardConversations : boardConversations.filter(({ ownerKey }) => ownerKey === filter)}
+                entries={
+                  filter === ""
+                    ? boardConversations
+                    : boardConversations.filter(({ ownerKey }) => ownerKey === filter)
+                }
               />
             ) : null}
 
@@ -1260,10 +1264,16 @@ export function AgentBoardPage({
                   <tbody>
                     {filtered.length === 0 ? (
                       <tr>
-                        <td colSpan={3} className="px-4 py-8 text-center text-muted-foreground sm:hidden">
+                        <td
+                          colSpan={3}
+                          className="px-4 py-8 text-center text-muted-foreground sm:hidden"
+                        >
                           {gt`No tasks`}
                         </td>
-                        <td colSpan={6} className="hidden px-4 py-8 text-center text-muted-foreground sm:table-cell">
+                        <td
+                          colSpan={6}
+                          className="hidden px-4 py-8 text-center text-muted-foreground sm:table-cell"
+                        >
                           {gt`No tasks`}
                         </td>
                       </tr>
@@ -1328,7 +1338,10 @@ export function AgentBoardPage({
                                 <div>
                                   <dt className="sr-only">{gt`Scheduled`}</dt>
                                   <dd className="wrap-anywhere">
-                                    {task.scheduledAt?.replace(/^(\d{4}-\d{2}-\d{2})T(?=\d)/u, "$1 ") ?? "-"}
+                                    {task.scheduledAt?.replace(
+                                      /^(\d{4}-\d{2}-\d{2})T(?=\d)/u,
+                                      "$1 ",
+                                    ) ?? "-"}
                                   </dd>
                                 </div>
                               </dl>
@@ -1408,7 +1421,9 @@ export function AgentBoardPage({
                             <button
                               type="button"
                               disabled={!tasks || projects.length === 0}
-                              onClick={(event) => openCreate(event.currentTarget, event.nativeEvent)}
+                              onClick={(event) =>
+                                openCreate(event.currentTarget, event.nativeEvent)
+                              }
                               aria-label={gt`New task`}
                               className="inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground group-hover/col:opacity-100 disabled:opacity-30"
                             >
@@ -1452,7 +1467,8 @@ export function AgentBoardPage({
                                     setDragOverTaskId(null);
                                   }}
                                   onDragOver={(event) => {
-                                    if (!draggingId || !canDropHere || draggingId === task.id) return;
+                                    if (!draggingId || !canDropHere || draggingId === task.id)
+                                      return;
                                     event.preventDefault();
                                     event.stopPropagation();
                                     if (dragOverStatus !== status) setDragOverStatus(status);
@@ -1603,7 +1619,9 @@ export function AgentBoardPage({
                 project={activeProject || undefined}
                 providers={providers.get(active.environmentId)}
                 shell={shell(active)}
-                isDeletedThread={(threadId) => threads.get(scopedKey(active.environmentId, threadId))?.deletedAt != null}
+                isDeletedThread={(threadId) =>
+                  threads.get(scopedKey(active.environmentId, threadId))?.deletedAt != null
+                }
                 runStatus={statuses.get(active.id)}
                 runningCount={countsByStatus.running}
                 sourceThreads={[...threads.values()].filter(
@@ -1736,7 +1754,8 @@ function TaskDetails({
   const appearance = statusAppearance[status];
   const StatusIcon = appearance.Icon;
   const canOpenRunningThread = status === "running" && !isInactiveBoardThread(shell);
-  const pendingInput = canOpenRunningThread && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
+  const pendingInput =
+    canOpenRunningThread && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
   const source = sourceThreads.find((thread) => thread.id === sourceId);
   const selection: ModelSelection | undefined =
     pickedModelSelection ?? preferredModel ?? choices[0]?.selection;
@@ -2696,11 +2715,12 @@ function CreateTaskModal({
       onOpenChange={(open, details) => {
         if (open) return;
         const event = details.event;
-        if (details.reason === "escape-key" && (
-          ("isComposing" in event && event.isComposing) ||
-          ("keyCode" in event && event.keyCode === 229) ||
-          openPickerStepId !== null
-        )) {
+        if (
+          details.reason === "escape-key" &&
+          (("isComposing" in event && event.isComposing) ||
+            ("keyCode" in event && event.keyCode === 229) ||
+            openPickerStepId !== null)
+        ) {
           details.cancel();
           return;
         }
@@ -2711,7 +2731,9 @@ function CreateTaskModal({
         data-board-dialog=""
         aria-modal="true"
         ref={popupRef}
-        initialFocus={(openType) => openedByTouch || openType === "touch" ? popupRef.current : titleInput.current}
+        initialFocus={(openType) =>
+          openedByTouch || openType === "touch" ? popupRef.current : titleInput.current
+        }
         finalFocus={finalFocus}
         showCloseButton={false}
         bottomStickOnMobile={false}

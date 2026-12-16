@@ -111,25 +111,37 @@ it("preserves the address field and menu in a 360px preview with a long profile 
 });
 
 it("does not recapture focus when leaving the preview address field before selection runs", async () => {
-  const noop=()=>{};
-  function Fixture(){
-    const input=useRef<HTMLInputElement>(null);
-    return <section>
-      <PreviewChromeRow url="https://example.invalid/" loading={false}
-        canGoBack={false} canGoForward={false} refreshDisabled={false} urlInputRef={input}
-        onBack={noop} onForward={noop} onRefresh={noop} onStopLoading={noop} onSubmit={noop}/>
-      <button type="button">Next workspace control</button>
-    </section>;
+  const noop = () => {};
+  function Fixture() {
+    const input = useRef<HTMLInputElement>(null);
+    return (
+      <section>
+        <PreviewChromeRow
+          url="https://example.invalid/"
+          loading={false}
+          canGoBack={false}
+          canGoForward={false}
+          refreshDisabled={false}
+          urlInputRef={input}
+          onBack={noop}
+          onForward={noop}
+          onRefresh={noop}
+          onStopLoading={noop}
+          onSubmit={noop}
+        />
+        <button type="button">Next workspace control</button>
+      </section>
+    );
   }
-  await using screen=await render(<Fixture/>,{router:false});
-  const address=screen.getByRole("textbox",{name:"Search or enter URL"});
-  const next=screen.getByRole("button",{name:"Next workspace control"});
+  await using screen = await render(<Fixture />, { router: false });
+  const address = screen.getByRole("textbox", { name: "Search or enter URL" });
+  const next = screen.getByRole("button", { name: "Next workspace control" });
   address.element().focus();
   next.element().focus();
   await new Promise<void>((resolve) => queueMicrotask(resolve));
   await expect.element(next).toHaveFocus();
 
-  const input=address.element() as HTMLInputElement;
+  const input = address.element() as HTMLInputElement;
   input.focus();
   await new Promise<void>((resolve) => queueMicrotask(resolve));
   await expect.element(address).toHaveFocus();
@@ -138,7 +150,9 @@ it("does not recapture focus when leaving the preview address field before selec
 });
 
 function OpenBrowserTouchFixture({
-  onOpen, onSubmit, onMenu,
+  onOpen,
+  onSubmit,
+  onMenu,
 }: {
   onOpen: () => void;
   onSubmit: (address: string) => void;
@@ -167,8 +181,18 @@ function OpenBrowserTouchFixture({
         profileName="Synthetic test profile"
         trailingActions={
           <>
-            <Button variant="ghost" size="icon-xs" type="button" aria-label="Pop preview"><PictureInPicture2 /></Button>
-            <Button variant="ghost" size="icon-xs" type="button" aria-label="Preview menu" onClick={onMenu}><MoreVertical /></Button>
+            <Button variant="ghost" size="icon-xs" type="button" aria-label="Pop preview">
+              <PictureInPicture2 />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              type="button"
+              aria-label="Preview menu"
+              onClick={onMenu}
+            >
+              <MoreVertical />
+            </Button>
           </>
         }
       />
@@ -181,7 +205,11 @@ async function tapPreviewControl(node: Element) {
   let x = rect.left + rect.width / 2;
   let y = rect.top + rect.height / 2;
   // CDP dispatches in the top page's coordinates; Vitest mounts the actual UI in a frame.
-  for (let current = window; current.frameElement; current = current.parent as Window & typeof globalThis) {
+  for (
+    let current = window;
+    current.frameElement;
+    current = current.parent as Window & typeof globalThis
+  ) {
     const frame = current.frameElement.getBoundingClientRect();
     x += frame.left + current.frameElement.clientLeft;
     y += frame.top + current.frameElement.clientTop;
@@ -201,7 +229,10 @@ it("retains mouse hover and Tab on the desktop preview address action", async ()
   try {
     await page.viewport(1390, 780);
     await expect.poll(() => matchMedia("(hover: hover)").matches).toBe(true);
-    await using screen = await render(<OpenBrowserTouchFixture {...{ onOpen, onSubmit, onMenu }} />, { router: false });
+    await using screen = await render(
+      <OpenBrowserTouchFixture {...{ onOpen, onSubmit, onMenu }} />,
+      { router: false },
+    );
     const open = screen.getByRole("button", { name: "Open in system browser" });
     const address = screen.getByRole("textbox", { name: "Search or enter URL" });
     const wrapper = open.element().parentElement?.closest("span.pointer-events-none");
@@ -224,60 +255,70 @@ it("retains mouse hover and Tab on the desktop preview address action", async ()
 it.each([
   { width: 320, uiStyle: "flat" },
   { width: 390, uiStyle: "liquid-glass" },
-] as const)("allows a first touch on Open in system browser at $width px ($uiStyle)", async ({
-  width,
-  uiStyle,
-}) => {
-  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
-  const previousStyle = readUiStylePreferences();
-  const onOpen = vi.fn();
-  const onSubmit = vi.fn();
-  const onMenu = vi.fn();
-  try {
-    await page.viewport(width, 510);
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
-    await expect.poll(() => matchMedia("(pointer: coarse)").matches && !matchMedia("(hover: hover)").matches).toBe(true);
-    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }));
-    await using screen = await render(<OpenBrowserTouchFixture {...{ onOpen, onSubmit, onMenu }} />, { router: false });
-    const address = screen.getByRole("textbox", { name: "Search or enter URL" });
-    const open = screen.getByRole("button", { name: "Open in system browser" });
-    const menu = screen.getByRole("button", { name: "Preview menu" });
-    await expect.element(open).not.toHaveFocus();
-    await expect.element(address).not.toHaveFocus();
-    const node = open.element();
-    const frame = node.parentElement?.closest("span.pointer-events-none");
-    if (!frame) throw new Error("Missing real address action visibility wrapper");
-    const { left, top, width: w, height: h } = node.getBoundingClientRect();
-    const hit = document.elementFromPoint(left + w / 2, top + h / 2);
-    const hitAction = hit instanceof Element && node.contains(hit);
-    const pointerEvents: PointerEvent[] = [];
-    const captureTouch = (event: PointerEvent) => pointerEvents.push(event);
-    document.addEventListener("pointerdown", captureTouch, true);
+] as const)(
+  "allows a first touch on Open in system browser at $width px ($uiStyle)",
+  async ({ width, uiStyle }) => {
+    const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+    const previousStyle = readUiStylePreferences();
+    const onOpen = vi.fn();
+    const onSubmit = vi.fn();
+    const onMenu = vi.fn();
     try {
-      await tapPreviewControl(node);
-    } finally {
-      document.removeEventListener("pointerdown", captureTouch, true);
-    }
-    expect(pointerEvents.map((event) => event.pointerType)).toEqual(["touch"]);
-    expect(
-      hitAction,
-      `the first real touch must hit the external-open button; opens=${onOpen.mock.calls.length}`,
-    ).toBe(true);
-    await expect.poll(() => onOpen.mock.calls.length).toBe(1);
-    expect(getComputedStyle(frame).opacity).toBe("1");
-    expect(onSubmit).not.toHaveBeenCalled();
+      await page.viewport(width, 510);
+      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      await expect
+        .poll(
+          () => matchMedia("(pointer: coarse)").matches && !matchMedia("(hover: hover)").matches,
+        )
+        .toBe(true);
+      await act(() =>
+        updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }),
+      );
+      await using screen = await render(
+        <OpenBrowserTouchFixture {...{ onOpen, onSubmit, onMenu }} />,
+        { router: false },
+      );
+      const address = screen.getByRole("textbox", { name: "Search or enter URL" });
+      const open = screen.getByRole("button", { name: "Open in system browser" });
+      const menu = screen.getByRole("button", { name: "Preview menu" });
+      await expect.element(open).not.toHaveFocus();
+      await expect.element(address).not.toHaveFocus();
+      const node = open.element();
+      const frame = node.parentElement?.closest("span.pointer-events-none");
+      if (!frame) throw new Error("Missing real address action visibility wrapper");
+      const { left, top, width: w, height: h } = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(left + w / 2, top + h / 2);
+      const hitAction = hit instanceof Element && node.contains(hit);
+      const pointerEvents: PointerEvent[] = [];
+      const captureTouch = (event: PointerEvent) => pointerEvents.push(event);
+      document.addEventListener("pointerdown", captureTouch, true);
+      try {
+        await tapPreviewControl(node);
+      } finally {
+        document.removeEventListener("pointerdown", captureTouch, true);
+      }
+      expect(pointerEvents.map((event) => event.pointerType)).toEqual(["touch"]);
+      expect(
+        hitAction,
+        `the first real touch must hit the external-open button; opens=${onOpen.mock.calls.length}`,
+      ).toBe(true);
+      await expect.poll(() => onOpen.mock.calls.length).toBe(1);
+      expect(getComputedStyle(frame).opacity).toBe("1");
+      expect(onSubmit).not.toHaveBeenCalled();
 
-    const menuNode = menu.element();
-    await tapPreviewControl(menuNode);
-    await expect.poll(() => onMenu.mock.calls.length).toBe(1);
-    await tapPreviewControl(address.element());
-    await expect.element(address).toHaveFocus();
-    expect(address.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onSubmit).not.toHaveBeenCalled();
-  } finally {
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    await act(() => updateUiStylePreferences(previousStyle));
-    await page.viewport(previousViewport.width, previousViewport.height);
-  }
-}, 20000);
+      const menuNode = menu.element();
+      await tapPreviewControl(menuNode);
+      await expect.poll(() => onMenu.mock.calls.length).toBe(1);
+      await tapPreviewControl(address.element());
+      await expect.element(address).toHaveFocus();
+      expect(address.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onSubmit).not.toHaveBeenCalled();
+    } finally {
+      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await act(() => updateUiStylePreferences(previousStyle));
+      await page.viewport(previousViewport.width, previousViewport.height);
+    }
+  },
+  20000,
+);

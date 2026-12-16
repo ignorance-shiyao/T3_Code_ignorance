@@ -172,7 +172,8 @@ function OpenContentSearchDialog(props: {
   const showSearchStatus =
     search.canReadFiles &&
     (search.hasQuery || search.isPending || search.error !== null || search.invalidRegex);
-  const showRegexStatus = showSearchStatus && search.invalidRegex && !search.isPending && !search.error;
+  const showRegexStatus =
+    showSearchStatus && search.invalidRegex && !search.isPending && !search.error;
 
   return (
     <CommandPaletteContent
@@ -260,15 +261,19 @@ function OpenContentSearchDialog(props: {
       <div
         role="status"
         aria-atomic="true"
-        className={showRegexStatus
-          ? "flex min-h-9 shrink-0 items-center border-b px-3 py-2 text-xs text-destructive"
-          : "sr-only"}
+        className={
+          showRegexStatus
+            ? "flex min-h-9 shrink-0 items-center border-b px-3 py-2 text-xs text-destructive"
+            : "sr-only"
+        }
       >
-        {showRegexStatus
-          ? matches.length === 0
-            ? <T>Invalid regular expression</T>
-            : <T>Invalid regular expression. Showing literal matches.</T>
-          : null}
+        {showRegexStatus ? (
+          matches.length === 0 ? (
+            <T>Invalid regular expression</T>
+          ) : (
+            <T>Invalid regular expression. Showing literal matches.</T>
+          )
+        ) : null}
       </div>
 
       {matches.length === 0 ? (

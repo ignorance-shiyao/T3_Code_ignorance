@@ -8,7 +8,10 @@ import { readUiStylePreferences, updateUiStylePreferences } from "../../workspac
 import { ComposerAttachButton, ComposerAttachInput } from "./ComposerAttachmentStrip";
 
 function AttachmentFixture({
-  folders, onNativeFileRequest, onFolder, onSubmit,
+  folders,
+  onNativeFileRequest,
+  onFolder,
+  onSubmit,
 }: {
   folders: boolean;
   onNativeFileRequest: () => void;
@@ -52,67 +55,77 @@ async function selectSyntheticFile(input: HTMLInputElement) {
 it.each([
   { foldersAtStart: false, uiStyle: "flat" },
   { foldersAtStart: true, uiStyle: "liquid-glass" },
-] as const)("keeps attachment focus when folder support changes ($foldersAtStart, $uiStyle)", async ({
-  foldersAtStart, uiStyle,
-}) => {
-  const previousUiStyle = readUiStylePreferences();
-  const previousViewport = { width: innerWidth, height: innerHeight };
-  const onNativeFileRequest = vi.fn();
-  const onFolder = vi.fn();
-  const onSubmit = vi.fn();
-  const view = (folders: boolean) => (
-    <AttachmentFixture {...{ folders, onNativeFileRequest, onFolder, onSubmit }} />
-  );
-  const name = (folders: boolean) => folders ? "Attach files or a folder" : "Attach files";
-  try {
-    await page.viewport(390, 650);
-    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }));
-    await using screen = await render(view(foldersAtStart));
-    const draft = screen.getByRole("textbox", { name: "Message draft" });
-    const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
-    await selectSyntheticFile(input);
-    await expect.element(screen.getByRole("status", { name: "Selected attachment" })).toHaveTextContent("attached.txt");
-    await draft.click();
-    await userEvent.keyboard("{Tab}");
-    const old = screen.getByRole("button", { name: name(foldersAtStart), exact: true });
-    await expect.element(old).toHaveFocus();
-    const previous = old.element();
-    await screen.rerender(view(!foldersAtStart));
-    const next = screen.getByRole("button", { name: name(!foldersAtStart), exact: true });
-    expect(previous.isConnected).toBe(false);
-    expect(document.activeElement === next.element(), `focus is on ${document.activeElement?.nodeName}`).toBe(true);
-    expect(onNativeFileRequest).not.toHaveBeenCalled();
-    expect(onFolder).not.toHaveBeenCalled();
-    await userEvent.keyboard("{Enter}");
-    if (!foldersAtStart) {
-      await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
-      await expect.element(page.getByRole("menuitem", { name: /Folder/ })).toBeVisible();
+] as const)(
+  "keeps attachment focus when folder support changes ($foldersAtStart, $uiStyle)",
+  async ({ foldersAtStart, uiStyle }) => {
+    const previousUiStyle = readUiStylePreferences();
+    const previousViewport = { width: innerWidth, height: innerHeight };
+    const onNativeFileRequest = vi.fn();
+    const onFolder = vi.fn();
+    const onSubmit = vi.fn();
+    const view = (folders: boolean) => (
+      <AttachmentFixture {...{ folders, onNativeFileRequest, onFolder, onSubmit }} />
+    );
+    const name = (folders: boolean) => (folders ? "Attach files or a folder" : "Attach files");
+    try {
+      await page.viewport(390, 650);
+      await act(() =>
+        updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }),
+      );
+      await using screen = await render(view(foldersAtStart));
+      const draft = screen.getByRole("textbox", { name: "Message draft" });
+      const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+      await selectSyntheticFile(input);
+      await expect
+        .element(screen.getByRole("status", { name: "Selected attachment" }))
+        .toHaveTextContent("attached.txt");
+      await draft.click();
+      await userEvent.keyboard("{Tab}");
+      const old = screen.getByRole("button", { name: name(foldersAtStart), exact: true });
+      await expect.element(old).toHaveFocus();
+      const previous = old.element();
+      await screen.rerender(view(!foldersAtStart));
+      const next = screen.getByRole("button", { name: name(!foldersAtStart), exact: true });
+      expect(previous.isConnected).toBe(false);
+      expect(
+        document.activeElement === next.element(),
+        `focus is on ${document.activeElement?.nodeName}`,
+      ).toBe(true);
       expect(onNativeFileRequest).not.toHaveBeenCalled();
-      await userEvent.keyboard("{Escape}");
-      await expect.element(next).toHaveFocus();
+      expect(onFolder).not.toHaveBeenCalled();
       await userEvent.keyboard("{Enter}");
-      await page.getByRole("menuitem", { name: /Folder/ }).click();
-      expect(onFolder).toHaveBeenCalledTimes(1);
-      await expect.element(next).toHaveFocus();
-      await userEvent.keyboard("{Enter}");
-      const filesItem = page.getByRole("menuitem", { name: /Files/ });
-      await expect.element(filesItem).toBeVisible();
-      (filesItem.element() as HTMLElement).focus();
-      await userEvent.keyboard("{Enter}");
-      expect(onNativeFileRequest).toHaveBeenCalledTimes(1);
-    } else {
-      expect(onNativeFileRequest).toHaveBeenCalledTimes(1);
-      expect(page.getByRole("menu").query()).toBeNull();
+      if (!foldersAtStart) {
+        await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
+        await expect.element(page.getByRole("menuitem", { name: /Folder/ })).toBeVisible();
+        expect(onNativeFileRequest).not.toHaveBeenCalled();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(next).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+        await page.getByRole("menuitem", { name: /Folder/ }).click();
+        expect(onFolder).toHaveBeenCalledTimes(1);
+        await expect.element(next).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+        const filesItem = page.getByRole("menuitem", { name: /Files/ });
+        await expect.element(filesItem).toBeVisible();
+        (filesItem.element() as HTMLElement).focus();
+        await userEvent.keyboard("{Enter}");
+        expect(onNativeFileRequest).toHaveBeenCalledTimes(1);
+      } else {
+        expect(onNativeFileRequest).toHaveBeenCalledTimes(1);
+        expect(page.getByRole("menu").query()).toBeNull();
+      }
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.container.querySelector('input[type="file"]')).toBe(input);
+      await expect.element(draft).toHaveValue("A synthetic unsent draft");
+      await expect
+        .element(screen.getByRole("status", { name: "Selected attachment" }))
+        .toHaveTextContent("attached.txt");
+    } finally {
+      await act(() => updateUiStylePreferences(previousUiStyle));
+      await page.viewport(previousViewport.width, previousViewport.height);
     }
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.container.querySelector('input[type="file"]')).toBe(input);
-    await expect.element(draft).toHaveValue("A synthetic unsent draft");
-    await expect.element(screen.getByRole("status", { name: "Selected attachment" })).toHaveTextContent("attached.txt");
-  } finally {
-    await act(() => updateUiStylePreferences(previousUiStyle));
-    await page.viewport(previousViewport.width, previousViewport.height);
-  }
-});
+  },
+);
 
 it("does not pull focus from the editor or reopen an unavailable folder menu", async () => {
   const props = {

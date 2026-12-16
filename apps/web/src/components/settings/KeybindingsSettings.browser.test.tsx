@@ -209,9 +209,10 @@ function warningSurface(node: Element) {
   return {
     alpha: background[3],
     blur: style.backdropFilter,
-    contrast: foreground[3] === 255 && background[3] === 255
-      ? (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
-      : null,
+    contrast:
+      foreground[3] === 255 && background[3] === 255
+        ? (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+        : null,
   };
 }
 
@@ -221,7 +222,8 @@ async function openInvalidWhenWarning(
 ) {
   const { page } = await import("vite-plus/test/browser");
   const { act } = await import("../../../test/render");
-  const { readUiStylePreferences, updateUiStylePreferences } = await import("../../workspace/uiStyleStore");
+  const { readUiStylePreferences, updateUiStylePreferences } =
+    await import("../../workspace/uiStyleStore");
   const root = document.documentElement;
   const prefs = readUiStylePreferences();
   const wasDark = root.classList.contains("dark");
@@ -229,15 +231,21 @@ async function openInvalidWhenWarning(
   try {
     await page.viewport(880, 700);
     root.classList.toggle("dark", appearance === "reduced transparency");
-    await act(() => updateUiStylePreferences({
-      uiStyle: appearance === "flat" ? "flat" : "liquid-glass",
-      reducedTransparency: appearance === "reduced transparency",
-      reducedMotion: true,
-    }));
+    await act(() =>
+      updateUiStylePreferences({
+        uiStyle: appearance === "flat" ? "flat" : "liquid-glass",
+        reducedTransparency: appearance === "reduced transparency",
+        reducedMotion: true,
+      }),
+    );
     await vi.mocked(atomCommands.useAtomCommand).withImplementation(
       () => mutate as never,
       async () => {
-        await using screen = await render(<RegistryProvider><KeybindingsSettingsPanel /></RegistryProvider>);
+        await using screen = await render(
+          <RegistryProvider>
+            <KeybindingsSettingsPanel />
+          </RegistryProvider>,
+        );
         const when = screen.getByRole("button", { name: "Edit when clause for Terminal: Toggle" });
         await when.click();
         const expression = screen.getByRole("textbox", { name: "When expression" });
@@ -247,11 +255,16 @@ async function openInvalidWhenWarning(
         await expect.element(save).toBeEnabled();
         await expression.fill(`${valid} &&`);
         await expect.element(save).toBeDisabled();
-        const warning = screen.getByText("Fix the expression above to continue editing visually.", { exact: true });
+        const warning = screen.getByText("Fix the expression above to continue editing visually.", {
+          exact: true,
+        });
         await expect.element(warning).toBeVisible();
         const node = warning.element() as HTMLElement;
         const editor = node.parentElement?.querySelector<HTMLElement>("[inert]");
-        expect(editor, "the last valid rule chips still exist underneath the real warning").toBeTruthy();
+        expect(
+          editor,
+          "the last valid rule chips still exist underneath the real warning",
+        ).toBeTruthy();
         expect(editor?.querySelector('[aria-label="Negate terminalFocus"]')).not.toBeNull();
         expect(editor?.querySelector('[aria-label="Negate composerFocus"]')).not.toBeNull();
         await expect.element(expression).toHaveFocus();
@@ -262,8 +275,9 @@ async function openInvalidWhenWarning(
           return;
         }
         const actual = warningSurface(node);
-        expect({ alpha: actual.alpha, blur: actual.blur },
-          "blocked editing warning must visually cover the inert controls"
+        expect(
+          { alpha: actual.alpha, blur: actual.blur },
+          "blocked editing warning must visually cover the inert controls",
         ).toEqual({ alpha: 255, blur: "none" });
         expect(actual.contrast).not.toBeNull();
         expect(actual.contrast!).toBeGreaterThanOrEqual(4.5);

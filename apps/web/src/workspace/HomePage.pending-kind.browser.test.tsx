@@ -1,8 +1,21 @@
 import { RegistryContext } from "@effect/atom-react";
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
-  EnvironmentId, NodeId, ProjectId, ProviderSessionId, RuntimeRequestId, ThreadId, TurnItemId,
+  EnvironmentId,
+  NodeId,
+  ProjectId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -72,32 +85,79 @@ const questionId = RuntimeRequestId.make("fixture-question");
 const title = "Synthetic request thread";
 const prompt = "Synthetic approval payload";
 const question = "Which synthetic sample should continue?";
-const requestBase = { nodeId, providerTurnId: null, nativeRequestRef: null, createdAt: now, resolvedAt: null, status: "pending" } as const;
-const live = { type: "live", providerSessionId: ProviderSessionId.make("home-fixture-provider") } as const;
-const approval = { ...requestBase, id: approvalId, kind: "command", responseCapability: live } as const;
-const input = { ...requestBase, id: questionId, kind: "user_input", responseCapability: live } as const;
+const requestBase = {
+  nodeId,
+  providerTurnId: null,
+  nativeRequestRef: null,
+  createdAt: now,
+  resolvedAt: null,
+  status: "pending",
+} as const;
+const live = {
+  type: "live",
+  providerSessionId: ProviderSessionId.make("home-fixture-provider"),
+} as const;
+const approval = {
+  ...requestBase,
+  id: approvalId,
+  kind: "command",
+  responseCapability: live,
+} as const;
+const input = {
+  ...requestBase,
+  id: questionId,
+  kind: "user_input",
+  responseCapability: live,
+} as const;
 const turnBase = {
-  threadId, runId: null, nodeId, providerThreadId: null, providerTurnId: null,
-  nativeItemRef: null, parentItemId: null, status: "completed", title: null, startedAt: now,
-  completedAt: now, updatedAt: now,
+  threadId,
+  runId: null,
+  nodeId,
+  providerThreadId: null,
+  providerTurnId: null,
+  nativeItemRef: null,
+  parentItemId: null,
+  status: "completed",
+  title: null,
+  startedAt: now,
+  completedAt: now,
+  updatedAt: now,
 } as const;
 const turnItems = [
   {
-    ...turnBase, ordinal: 0, id: TurnItemId.make("test-approval-item"), type: "approval_request",
-    requestId: approvalId, requestKind: "command", prompt,
+    ...turnBase,
+    ordinal: 0,
+    id: TurnItemId.make("test-approval-item"),
+    type: "approval_request",
+    requestId: approvalId,
+    requestKind: "command",
+    prompt,
   },
   {
-    ...turnBase, ordinal: 1, id: TurnItemId.make("test-question-item"), type: "user_input_request",
-    requestId: questionId, responseMode: "message",
-    questions: [{
-      id: "sample", header: "Select sample", question, required: true, allowCustomAnswer: true,
-      options: [{ label: "Sample A", value: "Sample A", description: "" }],
-    }],
+    ...turnBase,
+    ordinal: 1,
+    id: TurnItemId.make("test-question-item"),
+    type: "user_input_request",
+    requestId: questionId,
+    responseMode: "message",
+    questions: [
+      {
+        id: "sample",
+        header: "Select sample",
+        question,
+        required: true,
+        allowCustomAnswer: true,
+        options: [{ label: "Sample A", value: "Sample A", description: "" }],
+      },
+    ],
   },
 ] satisfies ThreadStructure["turnItems"];
 
 async function mountQueue({
-  hasApproval, hasInput, requests, writable,
+  hasApproval,
+  hasInput,
+  requests,
+  writable,
 }: {
   hasApproval: boolean;
   hasInput: boolean;
@@ -112,11 +172,17 @@ async function mountQueue({
   fixture.writable = writable;
   const registry = AtomRegistry.make();
   if (!fixture.liveAtom) throw new Error("Missing local shell fixture");
-  registry.set(fixture.liveAtom, [{
-    environmentId, id: threadId, projectId, title,
-    hasPendingApprovals: hasApproval, hasPendingUserInput: hasInput,
-    updatedAt: DateTime.formatIso(now),
-  }]);
+  registry.set(fixture.liveAtom, [
+    {
+      environmentId,
+      id: threadId,
+      projectId,
+      title,
+      hasPendingApprovals: hasApproval,
+      hasPendingUserInput: hasInput,
+      updatedAt: DateTime.formatIso(now),
+    },
+  ]);
   const root = createRootRoute({ component: Outlet });
   const home = createRoute({ getParentRoute: () => root, path: "/", component: HomePage });
   const destination = createRoute({
@@ -132,7 +198,9 @@ async function mountQueue({
   const container = document.createElement("div");
   Object.assign(container.style, { width: "820px", height: "680px" });
   const screen = await render(
-    <RegistryContext.Provider value={registry}><RouterProvider router={router} /></RegistryContext.Provider>,
+    <RegistryContext.Provider value={registry}>
+      <RouterProvider router={router} />
+    </RegistryContext.Provider>,
     { router: false, container },
   );
   const heading = screen.getByRole("heading", { name: title, exact: true });
@@ -140,7 +208,9 @@ async function mountQueue({
   const article = heading.element().closest("article");
   if (!article) throw new Error("Missing actual Home request article");
   return {
-    screen, router, card: page.elementLocator(article),
+    screen,
+    router,
+    card: page.elementLocator(article),
     async [Symbol.asyncDispose]() {
       try {
         await screen[Symbol.asyncDispose]();
@@ -156,45 +226,69 @@ async function mountQueue({
 
 it("matches a Question card to the real input rather than the newer approval", async () => {
   await using env = await mountQueue({
-    hasApproval: false, hasInput: true, requests: [approval, input], writable: true,
+    hasApproval: false,
+    hasInput: true,
+    requests: [approval, input],
+    writable: true,
   });
   await expect.element(env.card.getByText("Input needed", { exact: true })).toBeVisible();
-  expect(env.card.element().textContent,
-    "the Question card must not expose a different request's approval payload").not.toContain(prompt);
+  expect(
+    env.card.element().textContent,
+    "the Question card must not expose a different request's approval payload",
+  ).not.toContain(prompt);
   await expect.element(env.card.getByText(question, { exact: true })).toBeVisible();
-  await expect.element(env.card.getByRole("button", { name: "Approve", exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(env.card.getByRole("button", { name: "Approve", exact: true }))
+    .not.toBeInTheDocument();
   await env.card.getByRole("button", { name: "Sample A", exact: true }).click();
   expect(fixture.answer).toHaveBeenCalledExactlyOnceWith({
-    environmentId, input: { threadId, requestId: questionId, answers: { sample: "Sample A" } },
+    environmentId,
+    input: { threadId, requestId: questionId, answers: { sample: "Sample A" } },
   });
   expect(fixture.approve).not.toHaveBeenCalled();
   const open = env.card.getByRole("button", { name: "Open thread", exact: true });
   (open.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
-  await expect.element(env.screen.getByText("Opened synthetic thread", { exact: true })).toBeVisible();
+  await expect
+    .element(env.screen.getByText("Opened synthetic thread", { exact: true }))
+    .toBeVisible();
   expect(env.router.state.location.pathname).toBe(`/${environmentId}/${threadId}`);
 });
 
 it("keeps a lagging Approval card non-operative after its matching request disappears", async () => {
   await using env = await mountQueue({
-    hasApproval: true, hasInput: false, requests: [input], writable: true,
+    hasApproval: true,
+    hasInput: false,
+    requests: [input],
+    writable: true,
   });
   await expect.element(env.card.getByText("Approval required", { exact: true })).toBeVisible();
-  expect(env.card.element().textContent,
-    "an Approval card without a matching request must not expose another request's question").not.toContain(question);
-  await expect.element(env.card.getByText("Open the thread to review the latest state.", { exact: true })).toBeVisible();
-  await expect.element(env.card.getByRole("button", { name: "Open thread", exact: true })).toBeEnabled();
+  expect(
+    env.card.element().textContent,
+    "an Approval card without a matching request must not expose another request's question",
+  ).not.toContain(question);
+  await expect
+    .element(env.card.getByText("Open the thread to review the latest state.", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(env.card.getByRole("button", { name: "Open thread", exact: true }))
+    .toBeEnabled();
   expect(fixture.approve).not.toHaveBeenCalled();
   expect(fixture.answer).not.toHaveBeenCalled();
 });
 
 it("retains one Approval-first card for both shell flags and keeps read-only controls inert", async () => {
   await using env = await mountQueue({
-    hasApproval: true, hasInput: true, requests: [approval, input], writable: false,
+    hasApproval: true,
+    hasInput: true,
+    requests: [approval, input],
+    writable: false,
   });
   await expect.element(env.card.getByText(prompt, { exact: true })).toBeVisible();
   await expect.element(env.screen.getByRole("heading", { name: title, exact: true })).toBeVisible();
-  await expect.element(env.screen.getByText("Input needed", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(env.screen.getByText("Input needed", { exact: true }))
+    .not.toBeInTheDocument();
   const approve = env.card.getByRole("button", { name: "Approve", exact: true });
   await expect.element(approve).toBeDisabled();
   (approve.element() as HTMLElement).focus();
@@ -205,22 +299,31 @@ it("retains one Approval-first card for both shell flags and keeps read-only con
 
 it("forwards a live Approval to its exact original environment, thread, and request", async () => {
   await using env = await mountQueue({
-    hasApproval: true, hasInput: true, requests: [input, approval], writable: true,
+    hasApproval: true,
+    hasInput: true,
+    requests: [input, approval],
+    writable: true,
   });
   await expect.element(env.card.getByText(prompt, { exact: true })).toBeVisible();
   await env.card.getByRole("button", { name: "Approve", exact: true }).click();
   expect(fixture.approve).toHaveBeenCalledExactlyOnceWith({
-    environmentId, input: { threadId, requestId: approvalId, decision: "accept" },
+    environmentId,
+    input: { threadId, requestId: approvalId, decision: "accept" },
   });
   expect(fixture.answer).not.toHaveBeenCalled();
 });
 
 it("keeps read-only Question options and the custom reply disabled", async () => {
   await using env = await mountQueue({
-    hasApproval: false, hasInput: true, requests: [input], writable: false,
+    hasApproval: false,
+    hasInput: true,
+    requests: [input],
+    writable: false,
   });
   await expect.element(env.card.getByText(question, { exact: true })).toBeVisible();
-  await expect.element(env.card.getByRole("button", { name: "Sample A", exact: true })).toBeDisabled();
+  await expect
+    .element(env.card.getByRole("button", { name: "Sample A", exact: true }))
+    .toBeDisabled();
   await expect.element(env.card.getByRole("textbox")).toBeDisabled();
   await expect.element(env.card.getByRole("button", { name: "Reply", exact: true })).toBeDisabled();
   expect(fixture.approve).not.toHaveBeenCalled();

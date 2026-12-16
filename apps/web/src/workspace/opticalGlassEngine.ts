@@ -271,9 +271,10 @@ function acquireDynamicOpticalFilter(
     dynamicFilterCache.set(geo.key, existing);
     return existing;
   }
-  const eviction = dynamicFilterCache.size >= MAX_DYNAMIC_FILTERS
-    ? Array.from(dynamicFilterCache.values()).find((entry) => entry.users === 0)
-    : undefined;
+  const eviction =
+    dynamicFilterCache.size >= MAX_DYNAMIC_FILTERS
+      ? Array.from(dynamicFilterCache.values()).find((entry) => entry.users === 0)
+      : undefined;
   if (!existing && dynamicFilterCache.size >= MAX_DYNAMIC_FILTERS && !eviction) return null;
 
   const maxPhysical = Math.max(geo.width, geo.height) * geo.dpr;

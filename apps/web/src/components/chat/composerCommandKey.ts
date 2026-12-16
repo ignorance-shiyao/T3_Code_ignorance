@@ -29,7 +29,9 @@ import {
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 /** Legacy IME keydowns may clear isComposing while still reporting keyCode 229. */
-export function isComposerImeKeyEvent(event: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
+export function isComposerImeKeyEvent(
+  event: Pick<KeyboardEvent, "isComposing" | "keyCode">,
+): boolean {
   return event.isComposing || event.keyCode === 229;
 }
 

@@ -34,13 +34,24 @@ function Scope({
           height: 230,
           overflow: "hidden",
           position: "relative",
-          background: "repeating-linear-gradient(115deg, #163251 0 8px, #356471 8px 16px, #718a83 16px 24px)",
+          background:
+            "repeating-linear-gradient(115deg, #163251 0 8px, #356471 8px 16px, #718a83 16px 24px)",
         }}
       >
-        <div data-workspace-toolbar="" data-fixture="fixed" className="ade-optic-dynamic absolute left-2 top-3 rounded-xl border border-white/30 bg-black/15 p-2 text-white" style={{ width: 176, height: 48 }}>
+        <div
+          data-workspace-toolbar=""
+          data-fixture="fixed"
+          className="ade-optic-dynamic absolute left-2 top-3 rounded-xl border border-white/30 bg-black/15 p-2 text-white"
+          style={{ width: 176, height: 48 }}
+        >
           Running projects
         </div>
-        <div data-workspace-toolbar="" data-fixture="resize" className="ade-optic-dynamic absolute left-2 bottom-3 rounded-xl border border-white/30 bg-black/15 p-2 text-white" style={{ width: 40, height: 42 }}>
+        <div
+          data-workspace-toolbar=""
+          data-fixture="resize"
+          className="ade-optic-dynamic absolute left-2 bottom-3 rounded-xl border border-white/30 bg-black/15 p-2 text-white"
+          style={{ width: 40, height: 42 }}
+        >
           Working
         </div>
         <OpticalChartLens active containerRef={chart} />
@@ -75,44 +86,58 @@ function surface(container: HTMLElement, name: string) {
   return el;
 }
 
-const glass = { uiStyle: "liquid-glass", reducedTransparency: false, reducedMotion: false } as const;
+const glass = {
+  uiStyle: "liquid-glass",
+  reducedTransparency: false,
+  reducedMotion: false,
+} as const;
 
-it.each([320, 980])("keeps stationary SVG surfaces valid while geometry churn exceeds the cache (%ipx)", async (width) => {
-  const previous = readUiStylePreferences();
-  try {
-    await act(() => updateUiStylePreferences(glass));
-    expect(document.documentElement.dataset.opticalGlass).toBe("svg");
-    await using screen = await render(<Scope width={width} />, { router: false });
-    const fixed = surface(screen.container, "fixed");
-    const resize = surface(screen.container, "resize");
-    const lens = screen.getByText("Optical lens").element().closest<HTMLElement>("[data-usage-optical-lens]")!;
-    await expect.poll(() => Boolean(filterNode(fixed) && filterNode(resize) && filterNode(lens))).toBe(true);
-    const fixedId = filterId(fixed);
-    const lensId = filterId(lens);
-    const resizeIds = new Set([filterId(resize)]);
-    for (let i = 1; i <= 49; i += 1) {
-      resize.style.width = `${40 + i * 4}px`;
-      await expect.poll(() => Boolean(filterNode(resize)) && !resizeIds.has(filterId(resize))).toBe(true);
-      resizeIds.add(filterId(resize));
+it.each([320, 980])(
+  "keeps stationary SVG surfaces valid while geometry churn exceeds the cache (%ipx)",
+  async (width) => {
+    const previous = readUiStylePreferences();
+    try {
+      await act(() => updateUiStylePreferences(glass));
+      expect(document.documentElement.dataset.opticalGlass).toBe("svg");
+      await using screen = await render(<Scope width={width} />, { router: false });
+      const fixed = surface(screen.container, "fixed");
+      const resize = surface(screen.container, "resize");
+      const lens = screen
+        .getByText("Optical lens")
+        .element()
+        .closest<HTMLElement>("[data-usage-optical-lens]")!;
+      await expect
+        .poll(() => Boolean(filterNode(fixed) && filterNode(resize) && filterNode(lens)))
+        .toBe(true);
+      const fixedId = filterId(fixed);
+      const lensId = filterId(lens);
+      const resizeIds = new Set([filterId(resize)]);
+      for (let i = 1; i <= 49; i += 1) {
+        resize.style.width = `${40 + i * 4}px`;
+        await expect
+          .poll(() => Boolean(filterNode(resize)) && !resizeIds.has(filterId(resize)))
+          .toBe(true);
+        resizeIds.add(filterId(resize));
+      }
+      expect(resizeIds.size).toBe(50);
+      expect(getDynamicOpticalFilterCount()).toBe(CAPACITY);
+      expect(filterId(fixed)).toBe(fixedId);
+      expect(filterId(lens)).toBe(lensId);
+      expect(filterNode(fixed)).not.toBeNull();
+      expect(filterNode(lens)).not.toBeNull();
+
+      await act(() => updateUiStylePreferences({ uiStyle: "flat" }));
+      await expect.poll(() => getDynamicOpticalFilterCount()).toBe(0);
+      expect(filterId(fixed)).toBeUndefined();
+      expect(filterId(resize)).toBeUndefined();
+      expect(filterId(lens)).toBeUndefined();
+      expect(document.getElementById("lg-dynamic-optical-defs")).toBeNull();
+      expect(getComputedStyle(fixed).backdropFilter).toBe("none");
+    } finally {
+      await act(() => updateUiStylePreferences(previous));
     }
-    expect(resizeIds.size).toBe(50);
-    expect(getDynamicOpticalFilterCount()).toBe(CAPACITY);
-    expect(filterId(fixed)).toBe(fixedId);
-    expect(filterId(lens)).toBe(lensId);
-    expect(filterNode(fixed)).not.toBeNull();
-    expect(filterNode(lens)).not.toBeNull();
-
-    await act(() => updateUiStylePreferences({ uiStyle: "flat" }));
-    await expect.poll(() => getDynamicOpticalFilterCount()).toBe(0);
-    expect(filterId(fixed)).toBeUndefined();
-    expect(filterId(resize)).toBeUndefined();
-    expect(filterId(lens)).toBeUndefined();
-    expect(document.getElementById("lg-dynamic-optical-defs")).toBeNull();
-    expect(getComputedStyle(fixed).backdropFilter).toBe("none");
-  } finally {
-    await act(() => updateUiStylePreferences(previous));
-  }
-}, 20_000);
+  },
+);
 
 it("falls back at a fully pinned cap and releases hidden or WebGL-owned shared users", async () => {
   const previous = readUiStylePreferences();
@@ -135,7 +160,7 @@ it("falls back at a fully pinned cap and releases hidden or WebGL-owned shared u
     const overflow = surface(screen.container, "occupied-46");
     // Force an observed resize with all definitions still pinned; or show a stale URL on old code.
     overflow.style.width = "252px";
-    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    await expect.poll(() => Math.round(overflow.getBoundingClientRect().width)).toBe(252);
     expect(filterId(overflow)).toBeUndefined();
     expect(filterNode(fixed)).not.toBeNull();
     expect(filterNode(resize)).not.toBeNull();
@@ -144,7 +169,7 @@ it("falls back at a fully pinned cap and releases hidden or WebGL-owned shared u
     await expect.poll(() => filterId(first)).toBeUndefined();
     expect(filterNode(second)).not.toBeNull();
     overflow.style.width = "256px";
-    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    await expect.poll(() => Math.round(overflow.getBoundingClientRect().width)).toBe(256);
     expect(filterId(overflow)).toBeUndefined();
     // GlassLayer can take ownership asynchronously without resizing the surface.
     second.setAttribute("data-glass-host", "true");

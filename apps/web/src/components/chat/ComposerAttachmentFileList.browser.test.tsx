@@ -81,14 +81,39 @@ interface FileRemoveCase {
 }
 
 const removalCases = [
-  { names: ["alpha.txt", "bravo.txt", "charlie.txt"], target: "bravo.txt", landing: "charlie.txt", style: "flat", input: "keyboard" },
-  { names: ["alpha.txt", "bravo.txt", "charlie.txt"], target: "bravo.txt", landing: "charlie.txt", style: "liquid-glass", input: "keyboard" },
-  { names: ["alpha.txt", "bravo.txt"], target: "bravo.txt", landing: "alpha.txt", style: "flat", input: "keyboard" },
+  {
+    names: ["alpha.txt", "bravo.txt", "charlie.txt"],
+    target: "bravo.txt",
+    landing: "charlie.txt",
+    style: "flat",
+    input: "keyboard",
+  },
+  {
+    names: ["alpha.txt", "bravo.txt", "charlie.txt"],
+    target: "bravo.txt",
+    landing: "charlie.txt",
+    style: "liquid-glass",
+    input: "keyboard",
+  },
+  {
+    names: ["alpha.txt", "bravo.txt"],
+    target: "bravo.txt",
+    landing: "alpha.txt",
+    style: "flat",
+    input: "keyboard",
+  },
   { names: ["alpha.txt"], target: "alpha.txt", landing: null, style: "flat", input: "keyboard" },
-  { names: ["alpha.txt", "bravo.txt", "charlie.txt"], target: "bravo.txt", landing: null, style: "flat", input: "pointer" },
+  {
+    names: ["alpha.txt", "bravo.txt", "charlie.txt"],
+    target: "bravo.txt",
+    landing: null,
+    style: "flat",
+    input: "pointer",
+  },
 ] as const satisfies readonly FileRemoveCase[];
 
-const fixtureAttachmentId = (name: string) => ChatAttachmentId.make(`focus-${name.replace(".txt", "")}`);
+const fixtureAttachmentId = (name: string) =>
+  ChatAttachmentId.make(`focus-${name.replace(".txt", "")}`);
 
 async function renderRemovalFixture(parameters: FileRemoveCase, reject = false) {
   const environmentId = EnvironmentId.make("file-removal-fixture");
@@ -107,11 +132,19 @@ async function renderRemovalFixture(parameters: FileRemoveCase, reject = false) 
     const [items, setItems] = useState(files);
     const surface = useRef<HTMLDivElement>(null);
     return (
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}>
-        <div ref={surface} data-removal-capture="" tabIndex={-1} className="bg-background text-foreground rounded-md focus-visible:outline-2 focus-visible:outline-ring" style={{ width: 420, height: 300, padding: 18 }}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <div
+          ref={surface}
+          data-removal-capture=""
+          tabIndex={-1}
+          className="bg-background text-foreground rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+          style={{ width: 420, height: 300, padding: 18 }}
+        >
           <button type="button">Attachment controls</button>
           {items.length > 0 ? (
             <ComposerAttachmentFileList
@@ -148,15 +181,20 @@ it.each(removalCases)(
   async (parameters) => {
     const previous = readUiStylePreferences();
     using _preferences = { [Symbol.dispose]: () => updateUiStylePreferences(previous) };
-    await act(() => updateUiStylePreferences({
-      uiStyle: parameters.style,
-      reducedMotion: true,
-      reducedTransparency: false,
-    }));
+    await act(() =>
+      updateUiStylePreferences({
+        uiStyle: parameters.style,
+        reducedMotion: true,
+        reducedTransparency: false,
+      }),
+    );
     const fixture = await renderRemovalFixture(parameters);
     await using screen = fixture.screen;
     const toolbar = screen.getByRole("button", { name: "Attachment controls" });
-    const removeButton = screen.getByRole("button", { name: `Remove ${parameters.target}`, exact: true });
+    const removeButton = screen.getByRole("button", {
+      name: `Remove ${parameters.target}`,
+      exact: true,
+    });
     (toolbar.element() as HTMLButtonElement).focus();
 
     if (parameters.input === "pointer") {
@@ -170,22 +208,35 @@ it.each(removalCases)(
 
     await expect.element(removeButton).not.toBeInTheDocument();
     expect(fixture.remove).toHaveBeenCalledExactlyOnceWith(fixtureAttachmentId(parameters.target));
-    const state = parameters.landing === null
-      ? screen.container.querySelector("[data-removal-capture]")
-      : screen.getByRole("button", { name: parameters.landing, exact: true }).element().parentElement?.querySelector("[data-file-upload-state]");
+    const state =
+      parameters.landing === null
+        ? screen.container.querySelector("[data-removal-capture]")
+        : screen
+            .getByRole("button", { name: parameters.landing, exact: true })
+            .element()
+            .parentElement?.querySelector("[data-file-upload-state]");
     expect(state).toBeInstanceOf(HTMLElement);
     if (parameters.input === "pointer") {
       expect(document.activeElement).not.toBe(state);
       expect(document.activeElement?.matches("[data-file-upload-state]")).toBe(false);
     } else {
-      expect(document.activeElement, "keyboard removal leaves focus on the requested safe landing").toBe(state);
+      expect(
+        document.activeElement,
+        "keyboard removal leaves focus on the requested safe landing",
+      ).toBe(state);
       await userEvent.keyboard("{Enter}");
-      expect(fixture.remove).toHaveBeenCalledExactlyOnceWith(fixtureAttachmentId(parameters.target));
+      expect(fixture.remove).toHaveBeenCalledExactlyOnceWith(
+        fixtureAttachmentId(parameters.target),
+      );
       expect(fixture.preview).not.toHaveBeenCalled();
       expect(fixture.submit).not.toHaveBeenCalled();
       if (parameters.landing !== null) {
         await userEvent.tab();
-        await expect.element(screen.getByRole("button", { name: `Remove ${parameters.landing}`, exact: true })).toHaveFocus();
+        await expect
+          .element(
+            screen.getByRole("button", { name: `Remove ${parameters.landing}`, exact: true }),
+          )
+          .toHaveFocus();
       }
     }
   },

@@ -471,7 +471,9 @@ function SelectableTile({
       )}
     >
       <span className="min-w-0">
-        <span className="block [overflow-wrap:anywhere] text-sm font-medium text-foreground">{title}</span>
+        <span className="block [overflow-wrap:anywhere] text-sm font-medium text-foreground">
+          {title}
+        </span>
         {subtitle ? (
           <span className="block [overflow-wrap:anywhere] text-xs tabular-nums text-muted-foreground">
             {subtitle}

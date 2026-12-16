@@ -133,7 +133,8 @@ function HomeThreadDecisionCard({
   // The queue shell and live projection can update separately. Never present
   // controls for a different kind of request underneath this card's status.
   const activeApproval = item.kind === "approval" ? (pendingRequests?.approvals[0] ?? null) : null;
-  const activeUserInput = item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
+  const activeUserInput =
+    item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
 
   const handleApproval = async (
     requestId: RuntimeRequestId,
@@ -804,11 +805,21 @@ export function HomePage() {
 
                       <div className="flex items-center gap-1.5 @max-[20rem]/queue-summary:ms-auto @max-[20rem]/queue-summary:max-w-full @max-[20rem]/queue-summary:flex-wrap @max-[20rem]/queue-summary:justify-end">
                         {item.kind === "board_review" ? (
-                          <Button size="xs" variant="outline" className={NARROW_QUEUE_TOUCH_TARGET} render={<Link to="/agent-board" />}>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className={NARROW_QUEUE_TOUCH_TARGET}
+                            render={<Link to="/agent-board" />}
+                          >
                             {gt`Review task`}
                           </Button>
                         ) : item.kind === "low_quota" ? (
-                          <Button size="xs" variant="outline" className={NARROW_QUEUE_TOUCH_TARGET} render={<Link to="/usage" />}>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className={NARROW_QUEUE_TOUCH_TARGET}
+                            render={<Link to="/usage" />}
+                          >
                             {gt`Check usage`}
                           </Button>
                         ) : item.environmentId && item.threadId ? (
@@ -829,7 +840,9 @@ export function HomePage() {
                           className={NARROW_QUEUE_TOUCH_TARGET}
                           aria-label={gt`Snooze for 1 hour`}
                           onClick={(event) =>
-                            triageSummary(event, () => snoozeDecisionKey(item.dismissKey, 60 * 60 * 1000))
+                            triageSummary(event, () =>
+                              snoozeDecisionKey(item.dismissKey, 60 * 60 * 1000),
+                            )
                           }
                         >
                           <ClockIcon className="size-3.5" />

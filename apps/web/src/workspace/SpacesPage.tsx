@@ -93,7 +93,7 @@ export function SpacesPage() {
   // Only a different project changes the starting position of the shared detail viewport.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reset the DOM scroll position before painting a different space
   useLayoutEffect(() => {
-    if (detailPane.current) detailPane.current.scrollTop = 0;
+    if (activeSpaceKey && detailPane.current) detailPane.current.scrollTop = 0;
   }, [activeSpaceKey]);
   const clearSearch = () => {
     const selectionExists = projects.some(
@@ -171,8 +171,8 @@ export function SpacesPage() {
   const configuredLeadId = activeSpaceMeta?.leadThreadId;
   // A missing explicit lead may be temporarily absent from the shell; do not open a different thread.
   const leadThread = configuredLeadId
-    ? leadOptions.find((thread) => thread.id === configuredLeadId) ?? null
-    : leadOptions[0] ?? null;
+    ? (leadOptions.find((thread) => thread.id === configuredLeadId) ?? null)
+    : (leadOptions[0] ?? null);
   const leadUnavailable = configuredLeadId !== undefined && leadThread === null;
 
   const handoffEntries = spaceTasks
@@ -325,7 +325,10 @@ export function SpacesPage() {
           </div>
         </aside>
 
-        <main ref={detailPane} className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <main
+          ref={detailPane}
+          className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5"
+        >
           {!activeProject || !activeSpaceKey ? (
             <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
               {gt`Select a project to inspect its persistent space.`}
@@ -348,7 +351,9 @@ export function SpacesPage() {
                       size="xs"
                       variant={leadThread ? "outline" : "default"}
                       onClick={() =>
-                        void openNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id))
+                        void openNewThread(
+                          scopeProjectRef(activeProject.environmentId, activeProject.id),
+                        )
                       }
                     >
                       <PlusIcon aria-hidden="true" className="size-3.5" />
@@ -387,7 +392,9 @@ export function SpacesPage() {
                       className="h-7 max-w-64 rounded-md border border-border bg-background px-2 text-xs text-foreground"
                     >
                       {leadUnavailable ? (
-                        <option value="" disabled><T>Thread unavailable</T></option>
+                        <option value="" disabled>
+                          <T>Thread unavailable</T>
+                        </option>
                       ) : null}
                       {leadOptions.map((thread) => (
                         <option key={thread.id} value={thread.id}>
@@ -615,12 +622,16 @@ export function SpacesPage() {
                         <div className="text-2xs font-medium text-muted-foreground">
                           <Link
                             to="/agent-board"
-                            search={{ task: entry.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
-                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            search={{
+                              task: entry.id,
+                              ...(activeSpaceKey ? { project: activeSpaceKey } : {}),
+                            }}
+                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                           >
                             {entry.taskTitle}
                           </Link>
-                          {" · "}{entry.stage}
+                          {" · "}
+                          {entry.stage}
                         </div>
                         <p className="mt-1 whitespace-pre-wrap text-foreground">{entry.summary}</p>
                       </div>

@@ -229,8 +229,11 @@ function ThemeLibraryCard({
                             // Pointer motion must not hide a different option that has keyboard focus.
                             if (
                               active?.hasAttribute("data-theme-radial-option") &&
-                              event.currentTarget.closest("[data-theme-radial-picker]")?.contains(active)
-                            ) return;
+                              event.currentTarget
+                                .closest("[data-theme-radial-picker]")
+                                ?.contains(active)
+                            )
+                              return;
                             setRadialModeOpen(mode);
                           }}
                         >

@@ -180,7 +180,12 @@ const browserTestProject = {
         repeatEnterAcrossFrames: async ({ page }) => {
           await page.keyboard.down("Enter");
           try {
-            await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+            await page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                ),
+            );
             await page.keyboard.down("Enter");
           } finally {
             await page.keyboard.up("Enter");

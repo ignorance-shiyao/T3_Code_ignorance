@@ -105,9 +105,11 @@ async function withHeldImeEscape(
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const router = getRouter(createMemoryHistory({
-    initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`],
-  }));
+  const router = getRouter(
+    createMemoryHistory({
+      initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`],
+    }),
+  );
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false, locale: "en" });
   const compressed = Promise.withResolvers<void>();
@@ -116,9 +118,10 @@ async function withHeldImeEscape(
   using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
   const held = page.getByText("Sending once image is ready", { exact: true });
-  const sendCount = () => dispatchedCommands().filter(
-    (command) => command.type === "message.dispatch" && command.threadId === thread.id,
-  ).length;
+  const sendCount = () =>
+    dispatchedCommands().filter(
+      (command) => command.type === "message.dispatch" && command.threadId === thread.id,
+    ).length;
 
   try {
     await expect.element(editor).toBeVisible();
@@ -127,9 +130,11 @@ async function withHeldImeEscape(
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([PNG], "held-ime.png", { type: "image/png" }));
     await act(() => {
-      editor.element().dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      );
+      editor
+        .element()
+        .dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
     });
     await insertText(HELD_IME_DRAFT);
     await expect.element(editor).toHaveTextContent(HELD_IME_DRAFT);
@@ -141,13 +146,18 @@ async function withHeldImeEscape(
     if (!form) throw new Error("Missing composer form");
     const banner = held.element().closest("[data-slot=composer-banner]");
     const cancelButton = banner?.querySelector<HTMLButtonElement>("button");
-    if (!cancelButton || !form.contains(cancelButton)) throw new Error("Missing held send cancel button");
+    if (!cancelButton || !form.contains(cancelButton))
+      throw new Error("Missing held send cancel button");
     const focusTarget = (path === "editor command" ? editorElement : cancelButton) as HTMLElement;
 
     if (path === "form fallback") focusTarget.focus();
     await expect.element(page.elementLocator(focusTarget)).toHaveFocus();
     const legacyEscape = new KeyboardEvent("keydown", {
-      key: "Escape", code: "Escape", bubbles: true, cancelable: true, isComposing: false,
+      key: "Escape",
+      code: "Escape",
+      bubbles: true,
+      cancelable: true,
+      isComposing: false,
     });
     Object.defineProperty(legacyEscape, "keyCode", { value: 229 });
     let formSawLegacy = false;
@@ -156,12 +166,16 @@ async function withHeldImeEscape(
     };
     form.addEventListener("keydown", observeForm);
     try {
-      await act(() => { focusTarget.dispatchEvent(legacyEscape); });
+      await act(() => {
+        focusTarget.dispatchEvent(legacyEscape);
+      });
     } finally {
       form.removeEventListener("keydown", observeForm);
     }
     const hasHeldSend = Boolean(held.query());
-    console.info(`R209 ${path}: isComposing=${legacyEscape.isComposing} code=${legacyEscape.keyCode} formReached=${formSawLegacy} prevented=${legacyEscape.defaultPrevented} held=${hasHeldSend} dispatch=${sendCount()}`);
+    console.info(
+      `R209 ${path}: isComposing=${legacyEscape.isComposing} code=${legacyEscape.keyCode} formReached=${formSawLegacy} prevented=${legacyEscape.defaultPrevented} held=${hasHeldSend} dispatch=${sendCount()}`,
+    );
     await afterLegacyEscape({ focusTarget, legacyEscape, formSawLegacy, hasHeldSend });
     expect(readComposerDraftPrompt(threadRef)).toBe(HELD_IME_DRAFT);
     expect(sendCount()).toBe(0);
@@ -178,7 +192,11 @@ async function withHeldImeEscape(
     // Failures must not release an armed send. Cancel through the real banner before lifting the local gate.
     if (held.query()) {
       const banner = held.element().closest("[data-slot=composer-banner]");
-      if (banner) await page.elementLocator(banner).getByRole("button", { name: "Cancel", exact: true }).click();
+      if (banner)
+        await page
+          .elementLocator(banner)
+          .getByRole("button", { name: "Cancel", exact: true })
+          .click();
     }
     compressed.resolve();
   }
@@ -190,14 +208,17 @@ it.each(["editor command", "form fallback"] as const)(
     const previous = { width: window.innerWidth, height: window.innerHeight };
     try {
       await page.viewport(1100, 760);
-      await withHeldImeEscape(path, async ({ focusTarget, legacyEscape, formSawLegacy, hasHeldSend }) => {
-        expect(legacyEscape.isComposing).toBe(false);
-        expect(legacyEscape.keyCode).toBe(229);
-        expect(hasHeldSend, "legacy IME Escape must leave the image send on hold").toBe(true);
-        expect(formSawLegacy).toBe(true);
-        expect(legacyEscape.defaultPrevented).toBe(false);
-        await expect.element(page.elementLocator(focusTarget)).toHaveFocus();
-      });
+      await withHeldImeEscape(
+        path,
+        async ({ focusTarget, legacyEscape, formSawLegacy, hasHeldSend }) => {
+          expect(legacyEscape.isComposing).toBe(false);
+          expect(legacyEscape.keyCode).toBe(229);
+          expect(hasHeldSend, "legacy IME Escape must leave the image send on hold").toBe(true);
+          expect(formSawLegacy).toBe(true);
+          expect(legacyEscape.defaultPrevented).toBe(false);
+          await expect.element(page.elementLocator(focusTarget)).toHaveFocus();
+        },
+      );
     } finally {
       await page.viewport(previous.width, previous.height);
     }

@@ -1,7 +1,7 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -137,8 +137,7 @@ it.each([
         "visible native labels must distinguish destinations",
       ).toEqual(labels);
       await expect.element(picker).toHaveValue(key(first));
-      await picker.click();
-      await userEvent.keyboard("{ArrowDown}{Enter}");
+      await picker.selectOptions(key(target));
       await expect.element(picker).toHaveValue(key(target));
       await screen.getByRole("button", { name: /^Send to composer/ }).click();
       expect(drafts().getComposerDraft(first)?.prompt).toBe("Original synthetic first draft");

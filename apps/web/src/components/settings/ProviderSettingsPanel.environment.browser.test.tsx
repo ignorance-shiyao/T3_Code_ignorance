@@ -486,7 +486,10 @@ const modelAccessCases = [
 ] as const;
 
 function providerModelsSection() {
-  const el = page.getByRole("heading", { name: "Models", exact: true }).element().closest("section");
+  const el = page
+    .getByRole("heading", { name: "Models", exact: true })
+    .element()
+    .closest("section");
   if (!el) throw new Error("Provider Models section missing");
   return page.elementLocator(el);
 }
@@ -507,7 +510,9 @@ it.each(modelAccessCases)(
       state.canManageProviders = false;
       await setProviders([provider()]);
       await using screen = await render(panel({ readOnly: true, targetInstanceId: codexId }));
-      await expect.element(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
+      await expect
+        .element(page.getByRole("heading", { name: "Models", exact: true }))
+        .toBeVisible();
       const models = providerModelsSection();
       const bulk = models.getByRole("button", { name: "Disable all", exact: true });
       const favorite = models.getByRole("button", { name: "Add Chosen to favorites", exact: true });
@@ -515,7 +520,10 @@ it.each(modelAccessCases)(
       await expect.element(models.getByText("Chosen", { exact: true })).toBeVisible();
       bulk.element().focus();
       await userEvent.keyboard("{Tab}");
-      expect(document.activeElement, "provider-only read access should bypass an unavailable Add action").toBe(favorite.element());
+      expect(
+        document.activeElement,
+        "provider-only read access should bypass an unavailable Add action",
+      ).toBe(favorite.element());
       await expect.element(add).not.toBeInTheDocument();
       expect(state.mutateProviderInstance).not.toHaveBeenCalled();
       expect(state.updateModelPreferences).not.toHaveBeenCalled();
@@ -549,14 +557,16 @@ const ACTIVATED_PROVIDER = "Fixture provider 02";
 
 async function seedTallProviderList() {
   await setup();
-  const providerInstances = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [
-    `fixture-list-${index + 1}`,
-    {
-      driver: ProviderDriverKind.make("codex"),
-      displayName: `Fixture provider ${String(index + 1).padStart(2, "0")}`,
-      config: { enabled: true },
-    },
-  ]));
+  const providerInstances = Object.fromEntries(
+    Array.from({ length: 8 }, (_, index) => [
+      `fixture-list-${index + 1}`,
+      {
+        driver: ProviderDriverKind.make("codex"),
+        displayName: `Fixture provider ${String(index + 1).padStart(2, "0")}`,
+        config: { enabled: true },
+      },
+    ]),
+  );
   state.settings = { ...DEFAULT_UNIFIED_SETTINGS, providerInstances };
   await setProviders([provider()]);
 }
@@ -570,12 +580,15 @@ function scrollingProviderPanel() {
 }
 
 const providerDetailsPaint = () =>
-  new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
 
 function providerDetailsGeometry(container: HTMLElement) {
   const scroll = container.querySelector<HTMLElement>("[data-settings-page-scroll]");
   const detail = container.querySelector<HTMLElement>("[data-provider-detail]");
-  if (!scroll || !detail?.parentElement) throw new Error("Missing actual settings scroll container");
+  if (!scroll || !detail?.parentElement)
+    throw new Error("Missing actual settings scroll container");
   return { scroll, detail, stacked: getComputedStyle(detail.parentElement).display !== "grid" };
 }
 
@@ -596,20 +609,27 @@ it.each(providerActivationCases)(
       await seedTallProviderList();
       await page.viewport(width, 720);
       document.documentElement.classList.toggle("dark", style === "liquid-glass");
-      await act(() => updateUiStylePreferences({
-        uiStyle: style,
-        reducedMotion: true,
-        reducedTransparency: false,
-      }));
+      await act(() =>
+        updateUiStylePreferences({
+          uiStyle: style,
+          reducedMotion: true,
+          reducedTransparency: false,
+        }),
+      );
       await using screen = await render(scrollingProviderPanel(), { locale: "en" });
       const { scroll, detail, stacked } = providerDetailsGeometry(screen.container);
       expect(stacked).toBe(width === 390);
-      const button = screen.getByRole("button", { name: `Select ${ACTIVATED_PROVIDER}`, exact: true });
+      const button = screen.getByRole("button", {
+        name: `Select ${ACTIVATED_PROVIDER}`,
+        exact: true,
+      });
       await expect.element(button).toHaveAttribute("aria-pressed", "false");
       const view = scroll.getBoundingClientRect();
       if (stacked) {
-        expect(detail.getBoundingClientRect().top, "the detail is genuinely below the actual settings viewport")
-          .toBeGreaterThan(view.bottom + 4);
+        expect(
+          detail.getBoundingClientRect().top,
+          "the detail is genuinely below the actual settings viewport",
+        ).toBeGreaterThan(view.bottom + 4);
       }
       const initialScroll = scroll.scrollTop;
       const documentY = window.scrollY;
@@ -630,12 +650,15 @@ it.each(providerActivationCases)(
       await providerDetailsPaint();
       const bounds = heading.element().getBoundingClientRect();
       if (stacked) {
-        expect(bounds.bottom, "an explicitly activated provider detail must enter the settings viewport")
-          .toBeLessThanOrEqual(view.bottom - 7);
+        expect(
+          bounds.bottom,
+          "an explicitly activated provider detail must enter the settings viewport",
+        ).toBeLessThanOrEqual(view.bottom - 7);
         expect(bounds.top).toBeGreaterThanOrEqual(view.top);
         expect(scroll.scrollTop).toBeGreaterThan(initialScroll);
         if (input === "keyboard") {
-          await expect.element(screen.getByRole("region", { name: ACTIVATED_PROVIDER, exact: true }))
+          await expect
+            .element(screen.getByRole("region", { name: ACTIVATED_PROVIDER, exact: true }))
             .toHaveFocus();
         } else {
           await expect.element(button).toHaveFocus();

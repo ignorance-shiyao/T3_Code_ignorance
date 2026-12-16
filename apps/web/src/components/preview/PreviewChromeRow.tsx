@@ -186,7 +186,10 @@ export function PreviewChromeRow({
                     setDraft(url);
                     setInputFocused(true);
                     queueMicrotask(() => {
-                      if (inputRef.current === address && address.ownerDocument.activeElement === address)
+                      if (
+                        inputRef.current === address &&
+                        address.ownerDocument.activeElement === address
+                      )
                         address.select();
                     });
                   }}

@@ -17,7 +17,10 @@ import { FLEET_STORAGE_KEY } from "../../workspace/fleet/fleetGraph";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 
 const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
-const environments = [EnvironmentId.make("route-fixture-alpha"), EnvironmentId.make("route-fixture-beta")];
+const environments = [
+  EnvironmentId.make("route-fixture-alpha"),
+  EnvironmentId.make("route-fixture-beta"),
+];
 const sharedProject = ProjectId.make("shared-project");
 const sharedThread = ThreadId.make("shared-thread");
 const instanceId = ProviderInstanceId.make("synthetic-provider");
@@ -29,31 +32,49 @@ const taskTitles = ["Alpha synthetic task", "Beta synthetic task"] as const;
 
 vi.mock("../../state/entities", () => ({
   useThreadProjection: () => undefined,
-  useProjects: () => environments.map((environmentId, index) => ({
-    id: sharedProject,
-    environmentId,
-    title: projectTitles[index],
-    workspaceRoot: "/synthetic-unused",
-    defaultModelSelection: model,
-  })),
+  useProjects: () =>
+    environments.map((environmentId, index) => ({
+      id: sharedProject,
+      environmentId,
+      title: projectTitles[index],
+      workspaceRoot: "/synthetic-unused",
+      defaultModelSelection: model,
+    })),
 }));
 vi.mock("../../state/environments", () => ({
-  useEnvironments: () => ({ environments: environments.map((environmentId, index) => ({
-    environmentId, label: `Synthetic host ${index + 1}`, connection: { phase: "offline" }, relayManaged: false,
-  })) }),
+  useEnvironments: () => ({
+    environments: environments.map((environmentId, index) => ({
+      environmentId,
+      label: `Synthetic host ${index + 1}`,
+      connection: { phase: "offline" },
+      relayManaged: false,
+    })),
+  }),
   useEnvironmentProviders: () => new Map(),
   useEnvironmentIdentities: () => [],
 }));
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: {
-    threadShellsAtom: Atom.make(() => environments.map((environmentId, index) => ({
-      environmentId, id: sharedThread, projectId: sharedProject,
-      title: threadTitles[index], updatedAt: time, modelSelection: model,
-      archivedAt: null, deletedAt: null, settledAt: null, settledOverride: null, snoozedUntil: null,
-      hasPendingApprovals: false, hasPendingUserInput: false, hasActionableProposedPlan: false,
-      lineage: { parentThreadId: null, relationshipToParent: null },
-      runtime: { status: "running", pendingBackgroundTasks: [] },
-    }))),
+    threadShellsAtom: Atom.make(() =>
+      environments.map((environmentId, index) => ({
+        environmentId,
+        id: sharedThread,
+        projectId: sharedProject,
+        title: threadTitles[index],
+        updatedAt: time,
+        modelSelection: model,
+        archivedAt: null,
+        deletedAt: null,
+        settledAt: null,
+        settledOverride: null,
+        snoozedUntil: null,
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        hasActionableProposedPlan: false,
+        lineage: { parentThreadId: null, relationshipToParent: null },
+        runtime: { status: "running", pendingBackgroundTasks: [] },
+      })),
+    ),
     quietThreadShellsAtom: Atom.make([]),
   },
   environmentThreadStateAtom: () => Atom.make(AsyncResult.initial()),
@@ -64,21 +85,36 @@ vi.mock("../../state/use-orchestration-command", () => ({
 }));
 
 const boardKey = "t3.agent-board.v1";
-const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1", FLEET_STORAGE_KEY];
-const fixture = JSON.stringify(environments.map((environmentId, index) => ({
-  id: `synthetic-task-${index}`,
-  environmentId,
-  projectId: sharedProject,
-  title: taskTitles[index],
-  goal: "Validate navigation without starting an attempt",
-  acceptance: "Reproduce with synthetic local data only",
-  decision: "open",
-  attempts: [{
-    threadId: sharedThread, commandId: "synthetic-command", messageId: "synthetic-message",
-    model, role: "implementation", text: "Synthetic attempt", worktree: false,
-    createdAt: time, launch: "accepted",
-  }],
-})));
+const storageKeys = [
+  boardKey,
+  "t3.agent-board.surface-tab.v1",
+  "t3.agent-board.task-layout.v1",
+  FLEET_STORAGE_KEY,
+];
+const fixture = JSON.stringify(
+  environments.map((environmentId, index) => ({
+    id: `synthetic-task-${index}`,
+    environmentId,
+    projectId: sharedProject,
+    title: taskTitles[index],
+    goal: "Validate navigation without starting an attempt",
+    acceptance: "Reproduce with synthetic local data only",
+    decision: "open",
+    attempts: [
+      {
+        threadId: sharedThread,
+        commandId: "synthetic-command",
+        messageId: "synthetic-message",
+        model,
+        role: "implementation",
+        text: "Synthetic attempt",
+        worktree: false,
+        createdAt: time,
+        launch: "accepted",
+      },
+    ],
+  })),
+);
 
 function arrangeStorage() {
   const previous = storageKeys.map((key) => localStorage.getItem(key));
@@ -103,10 +139,16 @@ function makeRouter(scope: number | null) {
   const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
   const { validateSearch, component } = agentBoardFileRoute.options;
   if (!validateSearch || !component) throw new Error("Missing Board route contract");
-  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
-  const initial = scope === null
-    ? "/agent-board"
-    : `/agent-board?${new URLSearchParams({ project: `${environments[scope]}:${sharedProject}` })}`;
+  const board = createRoute({
+    getParentRoute: () => shell,
+    path: "/agent-board",
+    validateSearch,
+    component,
+  });
+  const initial =
+    scope === null
+      ? "/agent-board"
+      : `/agent-board?${new URLSearchParams({ project: `${environments[scope]}:${sharedProject}` })}`;
   return createRouter({
     routeTree: root.addChildren([shell.addChildren([board])]),
     history: createMemoryHistory({ initialEntries: [initial] }),
@@ -130,7 +172,9 @@ async function openBetaFromTopology(screen: Awaited<ReturnType<typeof render>>) 
   const board = screen.getByRole("tabpanel", { name: "Board", exact: true });
   await expect.element(board).toBeVisible();
   const inspector = board.getByRole("complementary", { name: "Task details" });
-  await expect.element(inspector.getByRole("heading", { name: taskTitles[1], exact: true })).toBeVisible();
+  await expect
+    .element(inspector.getByRole("heading", { name: taskTitles[1], exact: true }))
+    .toBeVisible();
   return { board, inspector };
 }
 
@@ -138,25 +182,32 @@ it.each([
   { initialScope: 0, own: true, label: "conflicting project" },
   { initialScope: 1, own: true, label: "same project" },
   { initialScope: null, own: false, label: "all projects" },
-] as const)("opens the linked topology task on the right Board for $label", async ({ initialScope, own }) => {
-  using _storage = arrangeStorage();
-  const router = makeRouter(initialScope);
-  await page.viewport(1390, 820);
-  await using screen = await render(<RouterProvider router={router} />, { router: false });
-  const { board, inspector } = await openBetaFromTopology(screen);
-  const table = board.getByRole("table");
-  const displayedTasks = table.getByRole("button", { name: /^(Alpha|Beta) synthetic task$/ });
-  expect(displayedTasks.elements().map((entry) => entry.textContent?.trim()),
-    "the linked task's owning project must match the visible Board"
-  ).toEqual(own ? [taskTitles[1]] : taskTitles);
-  await expect
-    .element(board.getByRole("button", { name: own ? "Beta space" : "All projects", exact: true }))
-    .toBeVisible();
-  await expect.element(inspector).toHaveFocus();
-  expect(router.history.location.state.agentBoardProjectFilter).toBe(
-    initialScope === 0 ? JSON.stringify([environments[1], sharedProject]) : undefined,
-  );
-  expect(router.history.length).toBe(1);
-  expect(localStorage.getItem(boardKey)).toBe(fixture);
-  expect(startTurn).not.toHaveBeenCalled();
-}, 20000);
+] as const)(
+  "opens the linked topology task on the right Board for $label",
+  async ({ initialScope, own }) => {
+    using _storage = arrangeStorage();
+    const router = makeRouter(initialScope);
+    await page.viewport(1390, 820);
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    const { board, inspector } = await openBetaFromTopology(screen);
+    const table = board.getByRole("table");
+    const displayedTasks = table.getByRole("button", { name: /^(Alpha|Beta) synthetic task$/ });
+    expect(
+      displayedTasks.elements().map((entry) => entry.textContent?.trim()),
+      "the linked task's owning project must match the visible Board",
+    ).toEqual(own ? [taskTitles[1]] : taskTitles);
+    await expect
+      .element(
+        board.getByRole("button", { name: own ? "Beta space" : "All projects", exact: true }),
+      )
+      .toBeVisible();
+    await expect.element(inspector).toHaveFocus();
+    expect(router.history.location.state.agentBoardProjectFilter).toBe(
+      initialScope === 0 ? JSON.stringify([environments[1], sharedProject]) : undefined,
+    );
+    expect(router.history.length).toBe(1);
+    expect(localStorage.getItem(boardKey)).toBe(fixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  },
+  20000,
+);

@@ -384,7 +384,8 @@ export function FleetPage({
         !canvas?.contains(card) ||
         focused.ownerDocument.activeElement !== focused ||
         dragStateRef.current
-      ) return;
+      )
+        return;
       const view = canvas.getBoundingClientRect();
       const bounds = card.getBoundingClientRect();
       const scrollX = canvas.scrollLeft;
@@ -396,12 +397,14 @@ export function FleetPage({
       const maxY = view.bottom - 4;
       // An oversized card can span the viewport without exposing its focused control.
       // Use the child in unscrolled coordinates so native focus scrolling does not overshoot.
-      const x = child && bounds.width > maxX - minX
-        ? nearestCanvasFocusOffset(child.left + scrollX, child.right + scrollX, minX, maxX)
-        : nearestCanvasFocusOffset(bounds.left, bounds.right, minX, maxX) - scrollX;
-      const y = child && bounds.height > maxY - minY
-        ? nearestCanvasFocusOffset(child.top + scrollY, child.bottom + scrollY, minY, maxY)
-        : nearestCanvasFocusOffset(bounds.top, bounds.bottom, minY, maxY) - scrollY;
+      const x =
+        child && bounds.width > maxX - minX
+          ? nearestCanvasFocusOffset(child.left + scrollX, child.right + scrollX, minX, maxX)
+          : nearestCanvasFocusOffset(bounds.left, bounds.right, minX, maxX) - scrollX;
+      const y =
+        child && bounds.height > maxY - minY
+          ? nearestCanvasFocusOffset(child.top + scrollY, child.bottom + scrollY, minY, maxY)
+          : nearestCanvasFocusOffset(bounds.top, bounds.bottom, minY, maxY) - scrollY;
       if (canvas.scrollLeft) canvas.scrollLeft = 0;
       if (canvas.scrollTop) canvas.scrollTop = 0;
       if (Math.abs(x) > 0.5 || Math.abs(y) > 0.5) {

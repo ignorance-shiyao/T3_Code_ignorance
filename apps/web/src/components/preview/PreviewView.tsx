@@ -187,10 +187,12 @@ function focusPreviewWebview(runtimeTabId: string) {
 
 function canRestorePreviewPickFocus(origin: HTMLElement, runtimeTabId: string): boolean {
   const { activeElement, body } = origin.ownerDocument;
-  return activeElement === null ||
+  return (
+    activeElement === null ||
     activeElement === body ||
     activeElement === origin ||
-    activeElement === previewWebview(runtimeTabId, origin.ownerDocument);
+    activeElement === previewWebview(runtimeTabId, origin.ownerDocument)
+  );
 }
 
 function focusPreviewPage(runtimeTabId: string) {

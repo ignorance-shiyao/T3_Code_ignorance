@@ -587,31 +587,56 @@ export function MiniPlayerShell({
                 role={keyboardHandle ? "slider" : "presentation"}
                 tabIndex={keyboardHandle ? 0 : undefined}
                 aria-label={keyboardHandle ? gt`Resize floating preview` : undefined}
-                aria-valuemin={keyboardHandle ? Math.round(minKeyboardWidth ?? frame.width) : undefined}
-                aria-valuemax={keyboardHandle ? Math.round(maxKeyboardWidth ?? frame.width) : undefined}
+                aria-valuemin={
+                  keyboardHandle ? Math.round(minKeyboardWidth ?? frame.width) : undefined
+                }
+                aria-valuemax={
+                  keyboardHandle ? Math.round(maxKeyboardWidth ?? frame.width) : undefined
+                }
                 aria-valuenow={keyboardHandle ? Math.round(frame.width) : undefined}
                 data-preview-mini-player-resize={direction}
-                className={cn("pointer-events-auto absolute z-[49] touch-none", className,
-                  keyboardHandle && "rounded-sm focus-visible:bg-ring/30 focus-visible:outline-2 focus-visible:outline-ring",
+                className={cn(
+                  "pointer-events-auto absolute z-[49] touch-none",
+                  className,
+                  keyboardHandle &&
+                    "rounded-sm focus-visible:bg-ring/30 focus-visible:outline-2 focus-visible:outline-ring",
                 )}
-                onKeyDown={keyboardHandle ? (event) => {
-                  if (event.altKey || event.ctrlKey || event.metaKey ||
-                      event.nativeEvent.isComposing || event.keyCode === 229) return;
-                  const step = event.shiftKey ? 64 : 24;
-                  const delta =
-                    event.key === "ArrowRight" || event.key === "ArrowUp" ? step :
-                    event.key === "ArrowLeft" || event.key === "ArrowDown" ? -step :
-                    event.key === "Home" ? -10_000 :
-                    event.key === "End" ? 10_000 : null;
-                  if (delta === null) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const next = keyboardFrame(delta);
-                  if (next && next.width !== frame.width)
-                    usePreviewMiniPlayerStore.getState().resize(threadRef, sourceKey, next.width, {
-                      x: next.x, y: next.y,
-                    });
-                } : undefined}
+                onKeyDown={
+                  keyboardHandle
+                    ? (event) => {
+                        if (
+                          event.altKey ||
+                          event.ctrlKey ||
+                          event.metaKey ||
+                          event.nativeEvent.isComposing ||
+                          event.keyCode === 229
+                        )
+                          return;
+                        const step = event.shiftKey ? 64 : 24;
+                        const delta =
+                          event.key === "ArrowRight" || event.key === "ArrowUp"
+                            ? step
+                            : event.key === "ArrowLeft" || event.key === "ArrowDown"
+                              ? -step
+                              : event.key === "Home"
+                                ? -10_000
+                                : event.key === "End"
+                                  ? 10_000
+                                  : null;
+                        if (delta === null) return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const next = keyboardFrame(delta);
+                        if (next && next.width !== frame.width)
+                          usePreviewMiniPlayerStore
+                            .getState()
+                            .resize(threadRef, sourceKey, next.width, {
+                              x: next.x,
+                              y: next.y,
+                            });
+                      }
+                    : undefined
+                }
                 onPointerDown={(event) => beginGesture(event, direction)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={endGesture}

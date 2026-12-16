@@ -59,7 +59,12 @@ function applyDynamicOpticalToElement(el: HTMLElement): void {
   const computedRadius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
   const radius = Number.isFinite(computedRadius) && computedRadius >= 0 ? computedRadius : 16;
   const { strength, blurPx, saturation } = resolveOpticalParams(el);
-  applyDynamicOpticalFilter(el, { width: rect.width, height: rect.height, radius, strength }, blurPx, saturation);
+  applyDynamicOpticalFilter(
+    el,
+    { width: rect.width, height: rect.height, radius, strength },
+    blurPx,
+    saturation,
+  );
 }
 
 /**

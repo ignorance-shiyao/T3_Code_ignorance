@@ -17,7 +17,14 @@ import {
   PlayIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type ReactNode, type Ref, useCallback, useLayoutEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import {
   type ComposerFileAttachment,
@@ -594,9 +601,9 @@ export function ComposerAttachmentFileList({
                 const keyboard = event.detail === 0 && document.activeElement === origin;
                 const row = origin.parentElement;
                 const neighbor = keyboard
-                  ? (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>(
-                      "[data-file-upload-state]",
-                    )
+                  ? (
+                      row?.nextElementSibling ?? row?.previousElementSibling
+                    )?.querySelector<HTMLElement>("[data-file-upload-state]")
                   : null;
                 const removed = onRemoveFile(file.id);
                 if (!keyboard || removed === false) return;

@@ -11,26 +11,32 @@ const { navigate, threadsAtom } = await vi.hoisted(async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     navigate: vi.fn(),
-    threadsAtom: Atom.make([] as Array<{
-      environmentId: string;
-      projectId: string;
-      id: string;
-      title: string;
-      updatedAt: string;
-      archivedAt: string | null;
-    }>),
+    threadsAtom: Atom.make(
+      [] as Array<{
+        environmentId: string;
+        projectId: string;
+        id: string;
+        title: string;
+        updatedAt: string;
+        archivedAt: string | null;
+      }>,
+    ),
   };
 });
 const mainEnvironment = "lead-availability-main";
 const otherEnvironment = "lead-availability-other";
 const sharedProject = "shared-project";
 const makeThread = (environmentId: string, id: string, title: string, updatedAt: string) => ({
-  environmentId, projectId: sharedProject, id, title, updatedAt, archivedAt: null as string | null,
+  environmentId,
+  projectId: sharedProject,
+  id,
+  title,
+  updatedAt,
+  archivedAt: null as string | null,
 });
 const ordinary = makeThread(mainEnvironment, "default-thread", "Alpha handoff", "2026-12-15");
 const chosen = makeThread(mainEnvironment, "same-thread-id", "Alpha selected lead", "2026-12-14");
 const remote = makeThread(otherEnvironment, "same-thread-id", "Beta separate lead", "2026-12-15");
-
 
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
@@ -67,13 +73,19 @@ function resetFixtureStorage() {
 }
 
 async function renderLeadFixture(locale = "en") {
-  const registry = AtomRegistry.make({ initialValues: [[threadsAtom, [ordinary, chosen, remote]]] });
+  const registry = AtomRegistry.make({
+    initialValues: [[threadsAtom, [ordinary, chosen, remote]]],
+  });
   const setThreads = async (rows: (typeof ordinary)[]) => {
     await act(() => registry.set(threadsAtom, rows));
   };
   const screen = await render(
     <RegistryContext.Provider value={registry}>
-      <div className="bg-background text-foreground" style={{ width: 960, height: 720 }} data-r219-capture="">
+      <div
+        className="bg-background text-foreground"
+        style={{ width: 960, height: 720 }}
+        data-r219-capture=""
+      >
         <SpacesPage />
       </div>
     </RegistryContext.Provider>,
@@ -97,10 +109,17 @@ it("does not open another conversation when an explicitly chosen lead is unavail
   await fixture.setThreads([ordinary, { ...chosen, archivedAt: "2026-12-16" }, remote]);
   await expect.element(screen.getByRole("button", { name: /^Alpha handoff/ })).toBeVisible();
   expect(localStorage.getItem(storageKey)).toBe(explicitChoice);
-  expect(openLead.query(), "unavailable configured lead must not offer a different lead destination").toBeNull();
+  expect(
+    openLead.query(),
+    "unavailable configured lead must not offer a different lead destination",
+  ).toBeNull();
   await expect.element(select).toHaveValue("");
-  await expect.element(screen.getByRole("option", { name: "Thread unavailable" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Alpha handoff/ }).element().textContent).not.toContain("Lead");
+  await expect
+    .element(screen.getByRole("option", { name: "Thread unavailable" }))
+    .toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^Alpha handoff/ }).element().textContent,
+  ).not.toContain("Lead");
   await screen.getByRole("button", { name: /^Alpha handoff/ }).click();
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
     to: "/$environmentId/$threadId",
@@ -140,18 +159,24 @@ it("does not open another conversation when an explicitly chosen lead is unavail
     to: "/$environmentId/$threadId",
     params: { environmentId: mainEnvironment, threadId: ordinary.id },
   });
-  expect(JSON.parse(localStorage.getItem(storageKey) ?? "{}")[`${mainEnvironment}:${sharedProject}`]?.leadThreadId).toBe(ordinary.id);
+  expect(
+    JSON.parse(localStorage.getItem(storageKey) ?? "{}")[`${mainEnvironment}:${sharedProject}`]
+      ?.leadThreadId,
+  ).toBe(ordinary.id);
 });
 
 it("shows the existing Chinese availability text for an absent project lead", async () => {
   using _storage = resetFixtureStorage();
-  localStorage.setItem(storageKey, JSON.stringify({
-    [`${mainEnvironment}:${sharedProject}`]: {
-      leadThreadId: "temporarily-absent",
-      decisions: [],
-      updatedAt: "2026-12-15",
-    },
-  }));
+  localStorage.setItem(
+    storageKey,
+    JSON.stringify({
+      [`${mainEnvironment}:${sharedProject}`]: {
+        leadThreadId: "temporarily-absent",
+        decisions: [],
+        updatedAt: "2026-12-15",
+      },
+    }),
+  );
   await page.viewport(960, 820);
   const fixture = await renderLeadFixture("zh");
   await using screen = fixture.screen;
@@ -160,6 +185,8 @@ it("shows the existing Chinese availability text for an absent project lead", as
   await fixture.setThreads([ordinary, remote]);
   const select = screen.getByRole("combobox", { name: "主智能体会话" });
   await expect.element(select).toHaveValue("");
-  await expect.element(screen.getByRole("option", { name: "会话不可用", exact: true })).toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("option", { name: "会话不可用", exact: true }))
+    .toBeInTheDocument();
   expect(navigate).not.toHaveBeenCalled();
 });

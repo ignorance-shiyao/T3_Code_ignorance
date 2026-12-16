@@ -827,7 +827,10 @@ export function EnvironmentProviderSettings({
     rows.find((row) => row.instanceId === selectedInstanceId) ??
     (targetInstanceMissing ? null : (rows[0] ?? null));
 
-  const selectListInstance = (instanceId: ProviderInstanceId, event: MouseEvent<HTMLButtonElement>) => {
+  const selectListInstance = (
+    instanceId: ProviderInstanceId,
+    event: MouseEvent<HTMLButtonElement>,
+  ) => {
     setSelectedInstanceId(instanceId);
     const request = ++detailActivationRef.current;
     const detail = detailRef.current;
@@ -839,7 +842,8 @@ export function EnvironmentProviderSettings({
       !layout ||
       !scroll ||
       getComputedStyle(layout).display === "grid"
-    ) return;
+    )
+      return;
 
     const origin = event.currentTarget;
     const keyboard = event.detail === 0 && origin.ownerDocument.activeElement === origin;
@@ -850,7 +854,8 @@ export function EnvironmentProviderSettings({
         !detail.isConnected ||
         getComputedStyle(layout).display === "grid" ||
         (keyboard && origin.ownerDocument.activeElement !== origin)
-      ) return;
+      )
+        return;
       const entry = detail.querySelector<HTMLElement>("[data-provider-detail-entry]");
       if (entry?.dataset.providerDetailEntry !== instanceId) return;
 
@@ -1179,7 +1184,11 @@ export function EnvironmentProviderSettings({
             </ScrollArea>
           </div>
 
-          <div ref={detailRef} data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
+          <div
+            ref={detailRef}
+            data-provider-detail
+            className="min-w-0 @min-[48rem]/providers:min-h-0"
+          >
             {selectedRow ? (
               <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
@@ -1330,7 +1339,10 @@ interface ProviderInstanceRowActions {
   ) => void;
   readonly updateModelPreferences: ReturnType<typeof useUpdateEnvironmentModelPreferences>;
   readonly toggleModelFavorite: ReturnType<typeof useToggleEnvironmentModelFavorite>;
-  readonly selectInstance: (instanceId: ProviderInstanceId, event: MouseEvent<HTMLButtonElement>) => void;
+  readonly selectInstance: (
+    instanceId: ProviderInstanceId,
+    event: MouseEvent<HTMLButtonElement>,
+  ) => void;
 }
 
 const NO_MODELS: ReadonlyArray<string> = [];

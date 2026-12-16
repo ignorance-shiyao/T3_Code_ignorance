@@ -700,14 +700,25 @@ it.each(["flat", "liquid-glass"] as const)(
     using _style = {
       [Symbol.dispose]: () => updateUiStylePreferences(previousStyle),
     };
-    await act(() => updateUiStylePreferences({ uiStyle, reducedMotion: true, reducedTransparency: false }));
+    await act(() =>
+      updateUiStylePreferences({ uiStyle, reducedMotion: true, reducedTransparency: false }),
+    );
     const file = new Blob(
       ["# Handoff notes\n\nThe **quarter**master signs.\n\nA second quartermaster waits.\n"],
       { type: "text/markdown" },
     );
     await using screen = await render(
-      <div data-preview-panel-mode="inline" className="bg-background text-foreground flex flex-col" style={{ width: 520, height: 460 }}>
-        <AttachmentFilePreview name="notes.md" mimeType={file.type} sizeBytes={file.size} file={file} />
+      <div
+        data-preview-panel-mode="inline"
+        className="bg-background text-foreground flex flex-col"
+        style={{ width: 520, height: 460 }}
+      >
+        <AttachmentFilePreview
+          name="notes.md"
+          mimeType={file.type}
+          sizeBytes={file.size}
+          file={file}
+        />
       </div>,
       { locale: "en" },
     );
@@ -740,7 +751,10 @@ it.each(["flat", "liquid-glass"] as const)(
     await userEvent.keyboard("{Escape}");
     await expect.element(find).not.toBeInTheDocument();
     expect(originalToolbar.isConnected).toBe(true);
-    expect(document.activeElement, "close must restore the exact original external toolbar button").toBe(originalToolbar);
+    expect(
+      document.activeElement,
+      "close must restore the exact original external toolbar button",
+    ).toBe(originalToolbar);
     await shortcut();
     await expect.element(find).toHaveFocus();
     await expect.element(find).toHaveValue("");

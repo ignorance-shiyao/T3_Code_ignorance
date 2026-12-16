@@ -2367,62 +2367,66 @@ it.each([
   { laneWidth: 208, viewportWidth: 390, uiStyle: "flat" },
   { laneWidth: 208, viewportWidth: 390, uiStyle: "liquid-glass" },
   { laneWidth: 900, viewportWidth: 1390, uiStyle: "liquid-glass" },
-])("keeps expanded agent-message actions within a $laneWidth px chat lane ($uiStyle)", async ({
-  laneWidth, viewportWidth, uiStyle,
-}) => {
-  setup();
-  const onOpenThread = vi.fn();
-  const root = document.documentElement;
-  const previousStyle = root.getAttribute("data-ui-style");
-  const previousReduced = root.getAttribute("data-reduced-transparency");
-  try {
-    root.setAttribute("data-ui-style", uiStyle);
-    root.setAttribute("data-reduced-transparency", "true");
-    await page.viewport(viewportWidth, 730);
-    await using screen = await renderTimeline(
-      [message(AGENT_MESSAGE, { createdBy: "agent", senderThreadId: SENDER_THREAD_ID })],
-      { onOpenThread },
-    );
-    screen.container.style.width = `${laneWidth}px`;
-    screen.container.style.height = "690px";
-    const fold = screen.getByRole("button", { name: /^Agent/ });
-    await fold.click();
-    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
-    const open = screen.getByRole("button", { name: "Open thread", exact: true });
-    const copy = screen.getByRole("button", { name: "Copy message", exact: true });
-    const copyLink = screen.getByRole("button", { name: "Copy prompt link", exact: true });
-    await expect.element(copyLink).toBeVisible();
-    await document.fonts.ready;
+])(
+  "keeps expanded agent-message actions within a $laneWidth px chat lane ($uiStyle)",
+  async ({ laneWidth, viewportWidth, uiStyle }) => {
+    setup();
+    const onOpenThread = vi.fn();
+    const root = document.documentElement;
+    const previousStyle = root.getAttribute("data-ui-style");
+    const previousReduced = root.getAttribute("data-reduced-transparency");
+    try {
+      root.setAttribute("data-ui-style", uiStyle);
+      root.setAttribute("data-reduced-transparency", "true");
+      await page.viewport(viewportWidth, 730);
+      await using screen = await renderTimeline(
+        [message(AGENT_MESSAGE, { createdBy: "agent", senderThreadId: SENDER_THREAD_ID })],
+        { onOpenThread },
+      );
+      screen.container.style.width = `${laneWidth}px`;
+      screen.container.style.height = "690px";
+      const fold = screen.getByRole("button", { name: /^Agent/ });
+      await fold.click();
+      await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+      const open = screen.getByRole("button", { name: "Open thread", exact: true });
+      const copy = screen.getByRole("button", { name: "Copy message", exact: true });
+      const copyLink = screen.getByRole("button", { name: "Copy prompt link", exact: true });
+      await expect.element(copyLink).toBeVisible();
+      await document.fonts.ready;
 
-    const outer = open.element().parentElement?.parentElement;
-    if (!outer) throw new Error("Missing inline message-action bounds");
-    const bounds = outer.getBoundingClientRect();
-    for (const control of [open, copy, copyLink]) {
-      const node = control.element();
-      const box = node.getBoundingClientRect();
-      expect(box.left, `${node.textContent || node.getAttribute("aria-label")} left`).toBeGreaterThanOrEqual(bounds.left - 1);
-      expect(box.right).toBeLessThanOrEqual(bounds.right + 1);
-      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      expect(hit instanceof Node && node.contains(hit)).toBe(true);
-    }
-    if (laneWidth >= 900) {
-      const left = open.element().getBoundingClientRect();
-      const right = copyLink.element().getBoundingClientRect();
-      expect(Math.abs(left.top + left.height / 2 - right.top - right.height / 2)).toBeLessThan(2);
-    }
+      const outer = open.element().parentElement?.parentElement;
+      if (!outer) throw new Error("Missing inline message-action bounds");
+      const bounds = outer.getBoundingClientRect();
+      for (const control of [open, copy, copyLink]) {
+        const node = control.element();
+        const box = node.getBoundingClientRect();
+        expect(
+          box.left,
+          `${node.textContent || node.getAttribute("aria-label")} left`,
+        ).toBeGreaterThanOrEqual(bounds.left - 1);
+        expect(box.right).toBeLessThanOrEqual(bounds.right + 1);
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        expect(hit instanceof Node && node.contains(hit)).toBe(true);
+      }
+      if (laneWidth >= 900) {
+        const left = open.element().getBoundingClientRect();
+        const right = copyLink.element().getBoundingClientRect();
+        expect(Math.abs(left.top + left.height / 2 - right.top - right.height / 2)).toBeLessThan(2);
+      }
 
-    await userEvent.keyboard("{Tab}");
-    await expect.element(open).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(SENDER_THREAD_ID, ENVIRONMENT_ID);
-    await userEvent.keyboard("{Tab}");
-    await expect.element(copy).toHaveFocus();
-    await userEvent.keyboard("{Tab}");
-    await expect.element(copyLink).toHaveFocus();
-  } finally {
-    if (previousStyle === null) root.removeAttribute("data-ui-style");
-    else root.setAttribute("data-ui-style", previousStyle);
-    if (previousReduced === null) root.removeAttribute("data-reduced-transparency");
-    else root.setAttribute("data-reduced-transparency", previousReduced);
-  }
-});
+      await userEvent.keyboard("{Tab}");
+      await expect.element(open).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(SENDER_THREAD_ID, ENVIRONMENT_ID);
+      await userEvent.keyboard("{Tab}");
+      await expect.element(copy).toHaveFocus();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(copyLink).toHaveFocus();
+    } finally {
+      if (previousStyle === null) root.removeAttribute("data-ui-style");
+      else root.setAttribute("data-ui-style", previousStyle);
+      if (previousReduced === null) root.removeAttribute("data-reduced-transparency");
+      else root.setAttribute("data-reduced-transparency", previousReduced);
+    }
+  },
+);

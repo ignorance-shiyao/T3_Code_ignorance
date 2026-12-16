@@ -434,7 +434,7 @@ export function UsagePriceOverrides({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {rows.length > 0 && (
+                    {rows.length > 0 &&
                       rows.map((row) => {
                         const aliasCell = usageAliasCell(selected, row.model, messages);
                         const alias = (row.alias ?? aliasCell.value).trim();
@@ -591,8 +591,7 @@ export function UsagePriceOverrides({
                             </TableCell>
                           </TableRow>
                         );
-                      })
-                    )}
+                      })}
                   </TableBody>
                 </Table>
                 {rows.length === 0 ? (

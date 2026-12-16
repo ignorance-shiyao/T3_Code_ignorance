@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useGT } from "gt-react";
 import { observeResize } from "~/lib/observeResize";
-import { applyDynamicOpticalFilter, clearDynamicOpticalFilter, resolveOpticalGlassEngineMode } from "./opticalGlassEngine";
+import {
+  applyDynamicOpticalFilter,
+  clearDynamicOpticalFilter,
+  resolveOpticalGlassEngineMode,
+} from "./opticalGlassEngine";
 import { useReducedMotion, useReducedTransparency, useUiStyle } from "./uiStyleStore";
 
 export interface UseOpticalGlassOptions {
@@ -52,7 +56,12 @@ export function useOpticalGlass<T extends HTMLElement = HTMLElement>(
       }
       const computedRadius = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
       const radius = Number.isFinite(computedRadius) && computedRadius > 0 ? computedRadius : 16;
-      applyDynamicOpticalFilter(el, { width: rect.width, height: rect.height, radius, strength }, blurPx, saturation);
+      applyDynamicOpticalFilter(
+        el,
+        { width: rect.width, height: rect.height, radius, strength },
+        blurPx,
+        saturation,
+      );
     };
 
     const rafId = requestAnimationFrame(apply);

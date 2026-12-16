@@ -290,7 +290,8 @@ export function EmbeddedRunHistory({
           const canOpenThread =
             !isDeletedThread(run.threadId) &&
             (run.launch === "accepted" ||
-              (run.launch === "uncertain" && (run.runId !== undefined || shell?.id === run.threadId)));
+              (run.launch === "uncertain" &&
+                (run.runId !== undefined || shell?.id === run.threadId)));
           const attemptNumber = task.attempts.length - idx;
           const launchLabel =
             run.launch === "rejected"

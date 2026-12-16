@@ -16,7 +16,9 @@ const fixtureSizes = [
   { width: 1390, height: 850 },
 ];
 
-const onImport = vi.fn(async () => { throw new Error("Unexpected import in fixture"); });
+const onImport = vi.fn(async () => {
+  throw new Error("Unexpected import in fixture");
+});
 const onClose = vi.fn();
 
 async function renderFixture() {
@@ -72,16 +74,22 @@ describe("Browser import destination selection", () => {
         for (const locator of [source, ...targets]) {
           const button = locator.element() as HTMLElement;
           const buttonBounds = button.getBoundingClientRect();
-          expect(buttonBounds.left, "profile button starts inside dialog").toBeGreaterThanOrEqual(bounds.left);
-          expect(buttonBounds.right, "profile button ends inside dialog").toBeLessThanOrEqual(bounds.right + 1);
+          expect(buttonBounds.left, "profile button starts inside dialog").toBeGreaterThanOrEqual(
+            bounds.left,
+          );
+          expect(buttonBounds.right, "profile button ends inside dialog").toBeLessThanOrEqual(
+            bounds.right + 1,
+          );
           const title = button.querySelector<HTMLElement>("span > span");
           expect(title, "profile title").toBeTruthy();
           const range = document.createRange();
           range.selectNodeContents(title!);
           const lastLine = Array.from(range.getClientRects()).at(-1);
           expect(lastLine, "visible last line of profile title").toBeTruthy();
-          expect(lastLine!.right, "last profile characters distinguish the options without horizontal scroll")
-            .toBeLessThanOrEqual(title!.getBoundingClientRect().right + 1);
+          expect(
+            lastLine!.right,
+            "last profile characters distinguish the options without horizontal scroll",
+          ).toBeLessThanOrEqual(title!.getBoundingClientRect().right + 1);
         }
         expect(viewport!.scrollLeft).toBe(0);
         expect(viewport!.scrollWidth).toBeLessThanOrEqual(viewport!.clientWidth + 1);

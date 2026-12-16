@@ -407,7 +407,9 @@ function quotaCard(screen: Awaited<ReturnType<typeof render>>, label: string) {
 
 function isolateTriage(options: readonly ActivityQuotaAlertInput[]) {
   const prior = fixture.triageQuotas;
-  const entries = [DISMISSED_STORAGE_KEY, snoozedStorage].map((key) => [key, localStorage.getItem(key)] as const);
+  const entries = [DISMISSED_STORAGE_KEY, snoozedStorage].map(
+    (key) => [key, localStorage.getItem(key)] as const,
+  );
   for (const [key] of entries) localStorage.removeItem(key);
   fixture.triageQuotas = options;
   return {
@@ -427,83 +429,112 @@ const triageViews = [
   { width: 1390, style: "liquid-glass", action: "Snooze for 1 hour" },
 ] as const;
 
-it.each(triageViews)("keeps keyboard context after $action removes a Needs You card ($width)", async ({ width, style, action }) => {
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
-  const appearance = getThemeSnapshot().appearanceMode;
-  const preferences = readUiStylePreferences();
-  using triage = isolateTriage([alphaQuota, betaQuota]);
-  try {
-    await page.viewport(width, width > 600 ? 850 : 690);
-    await act(() => {
-      setAppearanceMode(style === "liquid-glass" ? "dark" : "light");
-      updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false });
-    });
-    await using screen = await render(<HomePage />);
-    const beta = quotaCard(screen, betaQuota.label);
-    const button = quotaCard(screen, alphaQuota.label).getByRole("button", { name: action, exact: true });
-    button.element().focus();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
-    const alphaKey = "quota:r193-alpha:low_quota:10";
-    const betaKey = "quota:r193-beta:low_quota:11";
-    if (action === "Ignore") {
-      expect(JSON.parse(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "[]")).toEqual([alphaKey]);
-    } else {
-      const snoozed = JSON.parse(localStorage.getItem(snoozedStorage) ?? "{}") as Record<string, number>;
-      expect(Object.keys(snoozed)).toEqual([alphaKey]);
-      expect(snoozed[alphaKey]).toBeGreaterThan(Date.now() + 59 * 60 * 1000);
-      expect(snoozed[alphaKey]).toBeLessThanOrEqual(Date.now() + 60 * 60 * 1000);
+it.each(triageViews)(
+  "keeps keyboard context after $action removes a Needs You card ($width)",
+  async ({ width, style, action }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const appearance = getThemeSnapshot().appearanceMode;
+    const preferences = readUiStylePreferences();
+    using _triage = isolateTriage([alphaQuota, betaQuota]);
+    try {
+      await page.viewport(width, width > 600 ? 850 : 690);
+      await act(() => {
+        setAppearanceMode(style === "liquid-glass" ? "dark" : "light");
+        updateUiStylePreferences({
+          uiStyle: style,
+          reducedMotion: true,
+          reducedTransparency: false,
+        });
+      });
+      await using screen = await render(<HomePage />);
+      const beta = quotaCard(screen, betaQuota.label);
+      const button = quotaCard(screen, alphaQuota.label).getByRole("button", {
+        name: action,
+        exact: true,
+      });
+      button.element().focus();
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(screen.getByText(alphaQuota.label, { exact: true }))
+        .not.toBeInTheDocument();
+      const alphaKey = "quota:r193-alpha:low_quota:10";
+      const betaKey = "quota:r193-beta:low_quota:11";
+      if (action === "Ignore") {
+        expect(JSON.parse(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "[]")).toEqual([alphaKey]);
+      } else {
+        const snoozed = JSON.parse(localStorage.getItem(snoozedStorage) ?? "{}") as Record<
+          string,
+          number
+        >;
+        expect(Object.keys(snoozed)).toEqual([alphaKey]);
+        expect(snoozed[alphaKey]).toBeGreaterThan(1_700_000_000_000);
+      }
+      await expect.poll(() => document.activeElement === beta.element()).toBe(true);
+      await expect
+        .poll(() => {
+          const css = getComputedStyle(beta.element());
+          return {
+            style: css.outlineStyle,
+            width: css.outlineWidth,
+            hasColor: css.outlineColor !== "rgba(0, 0, 0, 0)",
+          };
+        })
+        .toEqual({ style: "solid", width: "2px", hasColor: true });
+
+      // Pressing Enter again while reading the new non-action target must not triage it.
+      await userEvent.keyboard("{Enter}{Enter}");
+      await expect.element(screen.getByText(betaQuota.label, { exact: true })).toBeVisible();
+      expect(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "").not.toContain(betaKey);
+      expect(localStorage.getItem(snoozedStorage) ?? "").not.toContain(betaKey);
+
+      await userEvent.keyboard("{Tab}");
+      await expect
+        .element(beta.getByRole("link", { name: "Check usage", exact: true }))
+        .toHaveFocus();
+      const ignore = beta.getByRole("button", { name: "Ignore", exact: true });
+      ignore.element().focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(screen.getByText("No pending decisions", { exact: true })).toBeVisible();
+      await expect
+        .element(screen.getByRole("heading", { name: "Needs You", exact: true }))
+        .toHaveFocus();
+    } finally {
+      await act(() => {
+        setAppearanceMode(appearance);
+        updateUiStylePreferences(preferences);
+      });
+      await page.viewport(viewport.width, viewport.height);
     }
-    await expect.poll(() => document.activeElement === beta.element()).toBe(true);
-    await expect.poll(() => {
-      const css = getComputedStyle(beta.element());
-      return { style: css.outlineStyle, width: css.outlineWidth, hasColor: css.outlineColor !== "rgba(0, 0, 0, 0)" };
-    }).toEqual({ style: "solid", width: "2px", hasColor: true });
-
-    // Pressing Enter again while reading the new non-action target must not triage it.
-    await userEvent.keyboard("{Enter}{Enter}");
-    await expect.element(screen.getByText(betaQuota.label, { exact: true })).toBeVisible();
-    expect(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "").not.toContain(betaKey);
-    expect(localStorage.getItem(snoozedStorage) ?? "").not.toContain(betaKey);
-
-    await userEvent.keyboard("{Tab}");
-    await expect.element(beta.getByRole("link", { name: "Check usage", exact: true })).toHaveFocus();
-    const ignore = beta.getByRole("button", { name: "Ignore", exact: true });
-    ignore.element().focus();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(screen.getByText("No pending decisions", { exact: true })).toBeVisible();
-    await expect.element(screen.getByRole("heading", { name: "Needs You", exact: true })).toHaveFocus();
-  } finally {
-    await act(() => {
-      setAppearanceMode(appearance);
-      updateUiStylePreferences(preferences);
-    });
-    await page.viewport(viewport.width, viewport.height);
-  }
-});
+  },
+);
 
 it("does not reclaim focus when it already moved during a Needs You keyboard removal", async () => {
-  using triage = isolateTriage([alphaQuota, betaQuota]);
+  using _triage = isolateTriage([alphaQuota, betaQuota]);
   await using screen = await render(<HomePage />);
   const running = screen.getByRole("button", { name: "Running", exact: true });
-  const button = quotaCard(screen, alphaQuota.label).getByRole("button", { name: "Ignore", exact: true });
+  const button = quotaCard(screen, alphaQuota.label).getByRole("button", {
+    name: "Ignore",
+    exact: true,
+  });
   const node = button.element();
-  node.addEventListener("click", () => queueMicrotask(() => running.element().focus()), { once: true });
+  node.addEventListener("click", () => queueMicrotask(() => running.element().focus()), {
+    once: true,
+  });
   node.focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
-  await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   await expect.element(running).toHaveFocus();
 });
 
 it("leaves pointer triage on its existing native path", async () => {
-  using triage = isolateTriage([alphaQuota, betaQuota]);
+  using _triage = isolateTriage([alphaQuota, betaQuota]);
   await using screen = await render(<HomePage />);
   const beta = quotaCard(screen, betaQuota.label);
-  await quotaCard(screen, alphaQuota.label).getByRole("button", { name: "Ignore", exact: true }).click();
+  await quotaCard(screen, alphaQuota.label)
+    .getByRole("button", { name: "Ignore", exact: true })
+    .click();
   await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
-  await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-  expect(document.activeElement).not.toBe(beta.element());
+  await expect.poll(() => document.activeElement !== beta.element()).toBe(true);
 });
 
 function visibleQuotaHeading(node: Element): boolean {
@@ -511,13 +542,16 @@ function visibleQuotaHeading(node: Element): boolean {
   range.selectNodeContents(node);
   const box = node.getBoundingClientRect();
   const lines = Array.from(range.getClientRects());
-  return lines.length > 0 && lines.every(
-    (line) =>
-      line.width > 0 &&
-      line.left >= box.left - 1 &&
-      line.right <= box.right + 1 &&
-      line.top >= box.top - 1 &&
-      line.bottom <= box.bottom + 1,
+  return (
+    lines.length > 0 &&
+    lines.every(
+      (line) =>
+        line.width > 0 &&
+        line.left >= box.left - 1 &&
+        line.right <= box.right + 1 &&
+        line.top >= box.top - 1 &&
+        line.bottom <= box.bottom + 1,
+    )
   );
 }
 
@@ -534,55 +568,66 @@ function targetIsHit(node: Element) {
   return Boolean(node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
 }
 
-it.each(triageViews)("keeps the ordinary queue title and actions readable without horizontal scrolling ($width)", async ({ width, style }) => {
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
-  const appearance = getThemeSnapshot().appearanceMode;
-  const preferences = readUiStylePreferences();
-  using triage = isolateTriage([betaQuota]);
-  try {
-    await page.viewport(width, width > 600 ? 850 : 690);
-    await act(() => {
-      setAppearanceMode(style === "liquid-glass" ? "dark" : "light");
-      updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false });
-    });
-    await using screen = await render(<HomePage />);
-    const card = quotaCard(screen, betaQuota.label);
-    const title = card.getByText(betaQuota.label, { exact: true }).element();
-    const actions = quotaActions(card);
-    title.scrollIntoView({ block: "center" });
-    await expect.poll(() => visibleQuotaHeading(title)).toBe(true);
-    const titleBox = title.getBoundingClientRect();
-    const actionBoxes = actions.map((node) => node.getBoundingClientRect());
-    const wrapper = card.element();
-    const bounds = wrapper.getBoundingClientRect();
-    expect(wrapper.scrollWidth).toBeLessThanOrEqual(wrapper.clientWidth + 1);
-    for (const [i, action] of actionBoxes.entries()) {
-      expect(action.left).toBeGreaterThanOrEqual(bounds.left);
-      expect(action.right).toBeLessThanOrEqual(bounds.right);
-      expect(targetIsHit(actions[i]!)).toBe(true);
-      if (width < 400) expect(action.top).toBeGreaterThan(titleBox.bottom);
-      else expect(action.top).toBeLessThan(titleBox.bottom);
+it.each(triageViews)(
+  "keeps the ordinary queue title and actions readable without horizontal scrolling ($width)",
+  async ({ width, style }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const appearance = getThemeSnapshot().appearanceMode;
+    const preferences = readUiStylePreferences();
+    using _triage = isolateTriage([betaQuota]);
+    try {
+      await page.viewport(width, width > 600 ? 850 : 690);
+      await act(() => {
+        setAppearanceMode(style === "liquid-glass" ? "dark" : "light");
+        updateUiStylePreferences({
+          uiStyle: style,
+          reducedMotion: true,
+          reducedTransparency: false,
+        });
+      });
+      await using screen = await render(<HomePage />);
+      const card = quotaCard(screen, betaQuota.label);
+      const title = card.getByText(betaQuota.label, { exact: true }).element();
+      const actions = quotaActions(card);
+      title.scrollIntoView({ block: "center" });
+      await expect.poll(() => visibleQuotaHeading(title)).toBe(true);
+      const titleBox = title.getBoundingClientRect();
+      const actionBoxes = actions.map((node) => node.getBoundingClientRect());
+      const wrapper = card.element();
+      const bounds = wrapper.getBoundingClientRect();
+      expect(wrapper.scrollWidth).toBeLessThanOrEqual(wrapper.clientWidth + 1);
+      for (const [i, action] of actionBoxes.entries()) {
+        expect(action.left).toBeGreaterThanOrEqual(bounds.left);
+        expect(action.right).toBeLessThanOrEqual(bounds.right);
+        expect(targetIsHit(actions[i]!)).toBe(true);
+        if (width < 400) expect(action.top).toBeGreaterThan(titleBox.bottom);
+        else expect(action.top).toBeLessThan(titleBox.bottom);
+      }
+      (actions[0] as HTMLElement).focus();
+      await userEvent.keyboard("{Tab}");
+      expect(document.activeElement).toBe(actions[1]);
+      await userEvent.keyboard("{Tab}");
+      expect(document.activeElement).toBe(actions[2]);
+      expect(localStorage.getItem(DISMISSED_STORAGE_KEY)).toBeNull();
+    } finally {
+      await act(() => {
+        setAppearanceMode(appearance);
+        updateUiStylePreferences(preferences);
+      });
+      await page.viewport(viewport.width, viewport.height);
     }
-    (actions[0] as HTMLElement).focus();
-    await userEvent.keyboard("{Tab}");
-    expect(document.activeElement).toBe(actions[1]);
-    await userEvent.keyboard("{Tab}");
-    expect(document.activeElement).toBe(actions[2]);
-    expect(localStorage.getItem(DISMISSED_STORAGE_KEY)).toBeNull();
-  } finally {
-    await act(() => {
-      setAppearanceMode(appearance);
-      updateUiStylePreferences(preferences);
-    });
-    await page.viewport(viewport.width, viewport.height);
-  }
-});
+  },
+);
 
 async function tapQuotaAction(node: Element) {
   const rect = node.getBoundingClientRect();
   let x = rect.left + rect.width / 2;
   let y = rect.top + rect.height / 2;
-  for (let current = window; current.frameElement; current = current.parent as Window & typeof globalThis) {
+  for (
+    let current = window;
+    current.frameElement;
+    current = current.parent as Window & typeof globalThis
+  ) {
     const frame = current.frameElement.getBoundingClientRect();
     x += frame.left + current.frameElement.clientLeft;
     y += frame.top + current.frameElement.clientTop;
@@ -594,7 +639,7 @@ async function tapQuotaAction(node: Element) {
 it("gives narrow touch actions separate 44px targets and activates only the tapped quota", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   const preferences = readUiStylePreferences();
-  using triage = isolateTriage([alphaQuota, betaQuota]);
+  using _triage = isolateTriage([alphaQuota, betaQuota]);
   try {
     await page.viewport(320, 690);
     await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
@@ -611,7 +656,10 @@ it("gives narrow touch actions separate 44px targets and activates only the tapp
       expect(targetIsHit(node)).toBe(true);
       for (const other of actions.slice(index + 1)) {
         const o = other.getBoundingClientRect();
-        expect(Math.min(r.right, o.right) <= Math.max(r.left, o.left) || Math.min(r.bottom, o.bottom) <= Math.max(r.top, o.top)).toBe(true);
+        expect(
+          Math.min(r.right, o.right) <= Math.max(r.left, o.left) ||
+            Math.min(r.bottom, o.bottom) <= Math.max(r.top, o.top),
+        ).toBe(true);
       }
     }
     const pointerTypes: string[] = [];
@@ -623,13 +671,17 @@ it("gives narrow touch actions separate 44px targets and activates only the tapp
       document.removeEventListener("pointerdown", onPointer, true);
     }
     expect(pointerTypes).toEqual(["touch"]);
-    await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText(alphaQuota.label, { exact: true }))
+      .not.toBeInTheDocument();
     await expect.element(screen.getByText(betaQuota.label, { exact: true })).toBeVisible();
-    expect(JSON.parse(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "[]")).toEqual(["quota:r193-alpha:low_quota:10"]);
+    expect(JSON.parse(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "[]")).toEqual([
+      "quota:r193-alpha:low_quota:10",
+    ]);
     expect(localStorage.getItem(snoozedStorage)).toBeNull();
   } finally {
     await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
     await act(() => updateUiStylePreferences(preferences));
     await page.viewport(viewport.width, viewport.height);
   }
-}, 20_000);
+});

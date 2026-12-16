@@ -447,17 +447,27 @@ describe("source file scroll", () => {
       document.head.append(style);
       using _style = { [Symbol.dispose]: () => style.remove() };
       await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["text"] });
-      const sourceFile = (name: string, cwd: string, reveal: { line: number; requestId: number } | null = null) => {
+      const sourceFile = (
+        name: string,
+        cwd: string,
+        reveal: { line: number; requestId: number } | null = null,
+      ) => {
         const relativePath = `/outside/${name}.txt`;
         const contents = Array.from(
           { length: 400 },
-          (_, i) => `Fixture row ${i + 1}    ${"processor_telemetry_channel    ".repeat(11)}    channel-tail`,
+          (_, i) =>
+            `Fixture row ${i + 1}    ${"processor_telemetry_channel    ".repeat(11)}    channel-tail`,
         ).join("\n");
         state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
         return (
           <StrictMode>
-            <div className="dark" style={{ height: 400, width: 520, display: "flex", flexDirection: "column" }}>
-              <PreviewPositionKey value={previewPositionKey(environmentId, threadRef.threadId, cwd, relativePath)}>
+            <div
+              className="dark"
+              style={{ height: 400, width: 520, display: "flex", flexDirection: "column" }}
+            >
+              <PreviewPositionKey
+                value={previewPositionKey(environmentId, threadRef.threadId, cwd, relativePath)}
+              >
                 {filePreview(relativePath, null, reveal, threadRef, cwd)}
               </PreviewPositionKey>
             </div>

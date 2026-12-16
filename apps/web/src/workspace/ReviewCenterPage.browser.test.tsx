@@ -53,15 +53,19 @@ vi.mock(import("./reviewCenterStore"), async (original) => ({
       createdAt: "",
       updatedAt: "",
     },
-    ...(fixture.withAlternateFeedback ? [{
-      id: "alternate-review-item",
-      kind: "code_diff" as const,
-      status: "in_progress" as const,
-      title: "Check only the current synthetic feedback",
-      detail: "Keep this in scope",
-      createdAt: "",
-      updatedAt: "",
-    }] : []),
+    ...(fixture.withAlternateFeedback
+      ? [
+          {
+            id: "alternate-review-item",
+            kind: "code_diff" as const,
+            status: "in_progress" as const,
+            title: "Check only the current synthetic feedback",
+            detail: "Keep this in scope",
+            createdAt: "",
+            updatedAt: "",
+          },
+        ]
+      : []),
   ],
 }));
 
@@ -312,9 +316,13 @@ it("withdraws feedback confirmation when the status filter leaves nothing action
 
     await status.selectOptions("resolved");
     await expect.element(send).toBeDisabled();
-    await expect.element(screen.getByText("No review items match the current filter")).toBeVisible();
+    await expect
+      .element(screen.getByText("No review items match the current filter"))
+      .toBeVisible();
     await expect.element(replace, { timeout: 1_000 }).not.toBeInTheDocument();
-    await expect.element(screen.getByRole("button", { name: "Append to draft" })).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Append to draft" }))
+      .not.toBeInTheDocument();
     expect(store().getComposerDraft(a)?.prompt).toBe("Original synthetic draft");
     expect(fixture.navigate).not.toHaveBeenCalled();
 
@@ -341,7 +349,9 @@ it("requires fresh confirmation when a different feedback item keeps the same co
 
     await status.selectOptions("in_progress");
     await expect.element(send).toBeEnabled();
-    await expect.element(screen.getByText("Check only the current synthetic feedback")).toBeVisible();
+    await expect
+      .element(screen.getByText("Check only the current synthetic feedback"))
+      .toBeVisible();
     await expect.element(replace, { timeout: 1_000 }).not.toBeInTheDocument();
     expect(store().getComposerDraft(a)?.prompt).toBe("Keep the earlier synthetic draft");
     expect(fixture.navigate).not.toHaveBeenCalled();

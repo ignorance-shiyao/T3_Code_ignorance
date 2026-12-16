@@ -379,8 +379,7 @@ it("shares the dark glass material across host and project controls without repl
   }
 });
 
-const fleetFocusPaint = () =>
-  new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+const fleetFocusPaint = () => vi.waitFor(() => expect(document.readyState).toBe("complete"));
 
 function fleetFocusGeometry(container: HTMLElement) {
   const canvas = container.querySelector<HTMLElement>("[data-fleet-canvas]")!;
@@ -392,9 +391,7 @@ function fleetFocusGeometry(container: HTMLElement) {
   return { canvas, layer, prior, target };
 }
 
-async function tabToPannedFleetCard(
-  geometry: ReturnType<typeof fleetFocusGeometry>,
-) {
+async function tabToPannedFleetCard(geometry: ReturnType<typeof fleetFocusGeometry>) {
   const { canvas, layer, prior, target } = geometry;
   prior.focus({ preventScroll: true });
   await fleetFocusPaint();
@@ -413,7 +410,9 @@ async function tabToPannedFleetCard(
   const panned = new DOMMatrix(layer.style.transform);
   await userEvent.keyboard("{Tab}");
   await expect.element(page.elementLocator(target)).toHaveFocus();
-  await fleetFocusPaint();
+  await expect
+    .poll(() => Math.abs(new DOMMatrix(layer.style.transform).e - panned.e))
+    .toBeGreaterThan(1);
   return { panned, clipped, view };
 }
 
@@ -424,24 +423,40 @@ it.each(["flat", "liquid-glass"] as const)(
     const previous = { width: window.innerWidth, height: window.innerHeight };
     try {
       await page.viewport(390, 844);
-      await using screen = await render(<div className="flex h-dvh flex-col"><FleetPage /></div>);
+      await using screen = await render(
+        <div className="flex h-dvh flex-col">
+          <FleetPage />
+        </div>,
+      );
       await expect.poll(columns).toBe(1);
       await screen.getByRole("button", { name: "Fit to canvas (F)" }).click();
       await fleetFocusPaint();
       const geometry = fleetFocusGeometry(screen.container);
       const { canvas, layer, target } = geometry;
-      const original = [target.style.left, target.style.top, target.style.width, target.style.height];
+      const original = [
+        target.style.left,
+        target.style.top,
+        target.style.width,
+        target.style.height,
+      ];
       const { panned, clipped, view } = await tabToPannedFleetCard(geometry);
       const visible = target.getBoundingClientRect();
       const revealed = new DOMMatrix(layer.style.transform);
-      expect(visible.left, "the actual tab target must be visible inside the transformed canvas")
-        .toBeGreaterThanOrEqual(view.left + 3);
+      expect(
+        visible.left,
+        "the actual tab target must be visible inside the transformed canvas",
+      ).toBeGreaterThanOrEqual(view.left + 3);
       expect(visible.right).toBeLessThanOrEqual(view.right - 3);
       expect(revealed.e - panned.e).toBeCloseTo(view.left + 4 - clipped.left, 1);
       expect(revealed.f).toBeCloseTo(panned.f, 1);
       expect(revealed.a).toBeCloseTo(panned.a, 6);
       expect(canvas.scrollLeft).toBe(0);
-      expect([target.style.left, target.style.top, target.style.width, target.style.height]).toEqual(original);
+      expect([
+        target.style.left,
+        target.style.top,
+        target.style.width,
+        target.style.height,
+      ]).toEqual(original);
       expect(screen.container.querySelector("[data-fleet-thread-inspector]")).toBeNull();
 
       // A focus stop inside the already-visible same card does not move the viewport.
@@ -474,9 +489,10 @@ async function focusInOversizedFleetCard(
   const zoomIn = screen.getByRole("button", { name: "Zoom in" });
   for (let zoom = 0; zoom < 6; zoom += 1) await zoomIn.click();
   await expect.poll(() => new DOMMatrix(layer.style.transform).a).toBeCloseTo(1.65, 5);
-  const prior = control === "Open thread"
-    ? target.querySelector<HTMLButtonElement>('button[aria-label="Pin to canvas"]')!
-    : target;
+  const prior =
+    control === "Open thread"
+      ? target.querySelector<HTMLButtonElement>('button[aria-label="Pin to canvas"]')!
+      : target;
   const nested = target.querySelector<HTMLButtonElement>(`button[aria-label="${control}"]`)!;
   prior.focus({ preventScroll: true });
   await fleetFocusPaint();
@@ -499,14 +515,18 @@ async function focusInOversizedFleetCard(
   expect(card.width).toBeGreaterThan(view.width + 20);
   expect(card.left).toBeLessThan(view.left - 3);
   expect(card.right).toBeGreaterThan(view.right + 20);
-  expect(before.right, "nested control actually clips before keyboard focus").toBeGreaterThan(view.right + 1);
+  expect(before.right, "nested control actually clips before keyboard focus").toBeGreaterThan(
+    view.right + 1,
+  );
   expect(before.top).toBeGreaterThan(view.top + 4);
   expect(before.bottom).toBeLessThan(view.bottom - 4);
   const panned = new DOMMatrix(layer.style.transform);
   const position = [target.style.left, target.style.top, target.style.width];
   await userEvent.keyboard("{Tab}");
   await expect.element(page.elementLocator(nested)).toHaveFocus();
-  await fleetFocusPaint();
+  await expect
+    .poll(() => Math.abs(new DOMMatrix(layer.style.transform).e - panned.e))
+    .toBeGreaterThan(1);
   return { canvas, layer, target, nested, before, view, panned, position };
 }
 
@@ -521,15 +541,23 @@ it.each([
     const previous = { width: window.innerWidth, height: window.innerHeight };
     try {
       await page.viewport(320, 844);
-      await using screen = await render(<div className="flex h-dvh flex-col"><FleetPage /></div>);
+      await using screen = await render(
+        <div className="flex h-dvh flex-col">
+          <FleetPage />
+        </div>,
+      );
       await expect.poll(columns).toBe(1);
       const { canvas, layer, target, nested, before, view, panned, position } =
         await focusInOversizedFleetCard(screen, control);
       const focused = nested.getBoundingClientRect();
       const revealed = new DOMMatrix(layer.style.transform);
-      console.info(`R208 ${style} ${control} actual right=${focused.right.toFixed(2)}, canvas right=${view.right.toFixed(2)}, move=${(revealed.e - panned.e).toFixed(2)}`);
-      expect(focused.right, "the actual nested keyboard target must not remain clipped")
-        .toBeLessThanOrEqual(view.right + 0.5);
+      console.info(
+        `R208 ${style} ${control} actual right=${focused.right.toFixed(2)}, canvas right=${view.right.toFixed(2)}, move=${(revealed.e - panned.e).toFixed(2)}`,
+      );
+      expect(
+        focused.right,
+        "the actual nested keyboard target must not remain clipped",
+      ).toBeLessThanOrEqual(view.right + 0.5);
       expect(focused.left).toBeGreaterThanOrEqual(view.left - 0.5);
       expect(revealed.e - panned.e).toBeCloseTo(view.right - 4 - before.right, 1);
       expect(revealed.f).toBeCloseTo(panned.f, 1);

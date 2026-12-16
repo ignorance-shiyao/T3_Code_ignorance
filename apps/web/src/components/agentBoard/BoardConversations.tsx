@@ -12,14 +12,20 @@ import { Input } from "../ui/input";
 
 const threadPageSize = 12;
 
-export function BoardLinkedThreadLabel({ thread }: { readonly thread: EnvironmentThreadShell | undefined }) {
+export function BoardLinkedThreadLabel({
+  thread,
+}: {
+  readonly thread: EnvironmentThreadShell | undefined;
+}) {
   const gt = useGT();
   if (!thread || thread.deletedAt != null || thread.archivedAt != null) return null;
   return (
     <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-2xs font-normal text-muted-foreground">
       <MessageSquareIcon aria-hidden="true" className="size-3 shrink-0" />
       <span className="sr-only">{gt`Thread`}: </span>
-      <span className="truncate" title={thread.title}>{thread.title || gt`Untitled thread`}</span>
+      <span className="truncate" title={thread.title}>
+        {thread.title || gt`Untitled thread`}
+      </span>
     </span>
   );
 }
@@ -30,7 +36,11 @@ export interface BoardConversation {
   readonly thread: EnvironmentThreadShell;
 }
 
-export function BoardConversations({ entries }: { readonly entries: readonly BoardConversation[] }) {
+export function BoardConversations({
+  entries,
+}: {
+  readonly entries: readonly BoardConversation[];
+}) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
@@ -74,13 +84,21 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
   const visible = expanded
     ? entries
         .filter(({ thread, projectTitle }) =>
-          [thread.title, projectTitle, environmentLabel(thread)].some((name) => name.toLocaleLowerCase().includes(query)),
+          [thread.title, projectTitle, environmentLabel(thread)].some((name) =>
+            name.toLocaleLowerCase().includes(query),
+          ),
         )
-        .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt) || a.key.localeCompare(b.key))
+        .toSorted(
+          (a, b) =>
+            b.thread.updatedAt.localeCompare(a.thread.updatedAt) || a.key.localeCompare(b.key),
+        )
     : [];
 
   return (
-    <section aria-label={gt`Threads`} className="ade-glass-surface mb-4 min-w-0 rounded-xl border border-border/65 bg-card shadow-xs">
+    <section
+      aria-label={gt`Threads`}
+      className="ade-glass-surface mb-4 min-w-0 rounded-xl border border-border/65 bg-card shadow-xs"
+    >
       <button
         type="button"
         aria-expanded={expanded}
@@ -90,13 +108,22 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
       >
         <MessageSquareIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span>{gt`Threads`}</span>
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs tabular-nums text-muted-foreground">{entries.length}</span>
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs tabular-nums text-muted-foreground">
+          {entries.length}
+        </span>
         <ChevronDownIcon
           aria-hidden="true"
-          className={cn("ms-auto size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-180")}
+          className={cn(
+            "ms-auto size-3.5 shrink-0 text-muted-foreground",
+            expanded && "rotate-180",
+          )}
         />
       </button>
-      <div id={panelId} hidden={!expanded} className="min-w-0 border-t border-border/55 px-3 py-2.5">
+      <div
+        id={panelId}
+        hidden={!expanded}
+        className="min-w-0 border-t border-border/55 px-3 py-2.5"
+      >
         {expanded ? (
           <>
             <Input
@@ -123,7 +150,9 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
                   const badge = resolveThreadStatusPill({ thread });
                   const environment = showEnvironment ? environmentLabel(thread) : "";
                   const updatedAt = Date.parse(thread.updatedAt);
-                  const timestamp = Number.isFinite(updatedAt) ? formatActivity.format(updatedAt) : "";
+                  const timestamp = Number.isFinite(updatedAt)
+                    ? formatActivity.format(updatedAt)
+                    : "";
                   return (
                     <li key={key} className="min-w-0">
                       <Link
@@ -132,11 +161,16 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
                         className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium text-foreground" title={thread.title}>
+                          <div
+                            className="truncate font-medium text-foreground"
+                            title={thread.title}
+                          >
                             {thread.title || gt`Untitled thread`}
                           </div>
                           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
-                            <span className="max-w-full truncate" title={projectTitle}>{projectTitle}</span>
+                            <span className="max-w-full truncate" title={projectTitle}>
+                              {projectTitle}
+                            </span>
                             {environment ? (
                               <span
                                 className="max-w-full truncate rounded-sm border border-border/65 px-1"
@@ -146,26 +180,36 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
                               </span>
                             ) : null}
                             {badge ? (
-                              <span className={cn("inline-flex items-center gap-1", badge.colorClass)}>
-                                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)} />
+                              <span
+                                className={cn("inline-flex items-center gap-1", badge.colorClass)}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)}
+                                />
                                 {m(badge.label)}
                               </span>
                             ) : null}
                             {timestamp ? (
                               <time className="tabular-nums" dateTime={thread.updatedAt}>
-                                <span className="sr-only">{gt`Updated`} </span>{timestamp}
+                                <span className="sr-only">{gt`Updated`} </span>
+                                {timestamp}
                               </time>
                             ) : null}
                           </div>
                         </div>
-                        <ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+                        <ArrowUpRightIcon
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
                       </Link>
                     </li>
                   );
                 })}
               </ul>
             )}
-            {visible.length > limit || (limit > threadPageSize && visible.length > threadPageSize) ? (
+            {visible.length > limit ||
+            (limit > threadPageSize && visible.length > threadPageSize) ? (
               <Button
                 type="button"
                 size="xs"

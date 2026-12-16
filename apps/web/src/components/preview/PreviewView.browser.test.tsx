@@ -370,7 +370,9 @@ describe("PreviewView", () => {
 
 function deferredPick<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((finish) => { resolve = finish; });
+  const promise = new Promise<T>((finish) => {
+    resolve = finish;
+  });
   return { promise, resolve };
 }
 
@@ -398,7 +400,10 @@ function previewFocusFixture() {
         Workspace draft
         <textarea className="block w-full rounded border border-border p-2 focus-visible:outline-2 focus-visible:outline-ring" />
       </label>
-      <button type="button" className="rounded border border-border p-2 focus-visible:outline-2 focus-visible:outline-ring">
+      <button
+        type="button"
+        className="rounded border border-border p-2 focus-visible:outline-2 focus-visible:outline-ring"
+      >
         Workspace action
       </button>
     </section>
@@ -408,41 +413,52 @@ function previewFocusFixture() {
 it.each([
   { width: 390, target: "draft", accepts: false },
   { width: 1390, target: "action", accepts: true },
-] as const)("does not reclaim user focus after a delayed preview pick at $width px", async ({ width, target, accepts }) => {
-  setup();
-  const previous = { width: window.innerWidth, height: window.innerHeight };
-  const pick = deferredPick<PreviewAnnotationSubmissionResult | null>();
-  mocks.pickElement.mockReturnValueOnce(pick.promise);
-  try {
-    await page.viewport(width, 760);
-    await using screen = await render(previewFocusFixture());
-    const annotate = screen.getByRole("button", { name: "Annotate preview", exact: true });
-    (annotate.element() as HTMLElement).focus();
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(1);
-    const focus = target === "draft"
-      ? screen.getByRole("textbox", { name: "Workspace draft" })
-      : screen.getByRole("button", { name: "Workspace action" });
-    await focus.click();
-    if (target === "draft") await userEvent.type(focus, "Synthetic note");
-    await expect.element(focus).toHaveFocus();
-    await act(async () => { pick.resolve(accepts ? samplePreviewPick : null); });
-    await expect.element(annotate).toHaveAttribute("aria-pressed", "false");
-    expect(document.activeElement, "annotation completion cannot take newer focus").toBe(focus.element());
-    if (target === "draft") {
-      await userEvent.keyboard(" stays");
-      await expect.element(focus).toHaveValue("Synthetic note stays");
+] as const)(
+  "does not reclaim user focus after a delayed preview pick at $width px",
+  async ({ width, target, accepts }) => {
+    setup();
+    const previous = { width: window.innerWidth, height: window.innerHeight };
+    const pick = deferredPick<PreviewAnnotationSubmissionResult | null>();
+    mocks.pickElement.mockReturnValueOnce(pick.promise);
+    try {
+      await page.viewport(width, 760);
+      await using screen = await render(previewFocusFixture());
+      const annotate = screen.getByRole("button", { name: "Annotate preview", exact: true });
+      (annotate.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(1);
+      const focus =
+        target === "draft"
+          ? screen.getByRole("textbox", { name: "Workspace draft" })
+          : screen.getByRole("button", { name: "Workspace action" });
+      await focus.click();
+      if (target === "draft") await userEvent.type(focus, "Synthetic note");
+      await expect.element(focus).toHaveFocus();
+      await act(async () => {
+        pick.resolve(accepts ? samplePreviewPick : null);
+      });
+      await expect.element(annotate).toHaveAttribute("aria-pressed", "false");
+      expect(document.activeElement, "annotation completion cannot take newer focus").toBe(
+        focus.element(),
+      );
+      if (target === "draft") {
+        await userEvent.keyboard(" stays");
+        await expect.element(focus).toHaveValue("Synthetic note stays");
+      }
+      if (accepts) {
+        expect(mocks.addPreviewAnnotation).toHaveBeenCalledExactlyOnceWith(
+          TEST_THREAD_REF,
+          samplePreviewPick.annotation,
+        );
+      } else {
+        expect(mocks.addPreviewAnnotation).not.toHaveBeenCalled();
+      }
+      expect(mocks.addImage).not.toHaveBeenCalled();
+    } finally {
+      await page.viewport(previous.width, previous.height);
     }
-    if (accepts) {
-      expect(mocks.addPreviewAnnotation).toHaveBeenCalledExactlyOnceWith(TEST_THREAD_REF, samplePreviewPick.annotation);
-    } else {
-      expect(mocks.addPreviewAnnotation).not.toHaveBeenCalled();
-    }
-    expect(mocks.addImage).not.toHaveBeenCalled();
-  } finally {
-    await page.viewport(previous.width, previous.height);
-  }
-});
+  },
+);
 
 it("restores the origin if cancellation completes with no separate focus target", async () => {
   setup();
@@ -459,7 +475,9 @@ it("restores the origin if cancellation completes with no separate focus target"
   expect(mocks.cancelPickElement).toHaveBeenCalledExactlyOnceWith(TEST_RUNTIME_TAB_ID);
   (cancel.element() as HTMLElement).blur();
   expect(document.activeElement).toBe(document.body);
-  await act(async () => { pick.resolve(null); });
+  await act(async () => {
+    pick.resolve(null);
+  });
   await expect.element(annotate).toHaveFocus();
   expect(mocks.addPreviewAnnotation).not.toHaveBeenCalled();
 });
@@ -472,7 +490,8 @@ it("keeps a newer preview pick active while the previous accepted pick finishes"
   mocks.pickElement.mockReturnValueOnce(olderPick.promise).mockReturnValueOnce(newerPick.promise);
   mocks.readComposerImageBytes.mockReturnValueOnce(olderScreenshot.promise);
   const screenshot = {
-    dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+    dataUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
     width: 1,
     height: 1,
     cropRect: { x: 0, y: 0, width: 1, height: 1 },
@@ -486,7 +505,9 @@ it("keeps a newer preview pick active while the previous accepted pick finishes"
   (annotate.element() as HTMLElement).focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(1);
-  await act(async () => { olderPick.resolve(submitted); });
+  await act(async () => {
+    olderPick.resolve(submitted);
+  });
   await expect.poll(() => mocks.readComposerImageBytes.mock.calls.length).toBe(1);
   await expect.element(annotate).toBeVisible();
   (annotate.element() as HTMLElement).focus();
@@ -495,11 +516,20 @@ it("keeps a newer preview pick active while the previous accepted pick finishes"
   const secondCancel = screen.getByRole("button", { name: "Cancel annotation", exact: true });
   (secondCancel.element() as HTMLElement).blur();
   expect(document.activeElement).toBe(document.body);
-  await act(async () => { olderScreenshot.resolve(undefined); });
-  expect(mocks.addPreviewAnnotation).toHaveBeenCalledExactlyOnceWith(TEST_THREAD_REF, submitted.annotation);
+  await act(async () => {
+    olderScreenshot.resolve(undefined);
+  });
+  expect(mocks.addPreviewAnnotation).toHaveBeenCalledExactlyOnceWith(
+    TEST_THREAD_REF,
+    submitted.annotation,
+  );
   expect(mocks.addImage).toHaveBeenCalledTimes(1);
   await expect.element(secondCancel).toHaveAttribute("aria-pressed", "true");
-  expect(document.activeElement, "the older completion cannot take focus from a newer pick").toBe(document.body);
-  await act(async () => { newerPick.resolve(null); });
+  expect(document.activeElement, "the older completion cannot take focus from a newer pick").toBe(
+    document.body,
+  );
+  await act(async () => {
+    newerPick.resolve(null);
+  });
   await expect.element(annotate).toHaveFocus();
 });

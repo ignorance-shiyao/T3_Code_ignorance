@@ -42,7 +42,8 @@ vi.mock(import("../../state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
-      settingsValueAtom: (() => mocks.settings) as typeof actual.serverEnvironment.settingsValueAtom,
+      settingsValueAtom: (() =>
+        mocks.settings) as typeof actual.serverEnvironment.settingsValueAtom,
     },
   };
 });
@@ -130,69 +131,83 @@ const cases = [
 ] as const;
 
 function tableScroller() {
-  const container = document.querySelector<HTMLElement>('[data-slot="dialog-popup"] [data-slot="table-container"]');
+  const container = document.querySelector<HTMLElement>(
+    '[data-slot="dialog-popup"] [data-slot="table-container"]',
+  );
   if (!container) throw new Error("Usage pricing table missing");
   return container;
 }
 
 function hitTarget(element: HTMLElement) {
   const box = element.getBoundingClientRect();
-  return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("button");
+  return document
+    .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    ?.closest("button");
 }
 
-it.each(cases)("offers Add before horizontal table scroll at $width pixels ($style/$locale)", async ({ width, style, locale }) => {
-  const viewport = { width: window.innerWidth, height: window.innerHeight };
-  const previous = readUiStylePreferences();
-  const originalDark = document.documentElement.classList.contains("dark");
-  try {
-    setupUsage();
-    await page.viewport(width, width > 600 ? 850 : 650);
-    document.documentElement.classList.toggle("dark", style === "liquid-glass");
-    await act(() => updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false }));
-    await using _screen = await render(<PricingFixture />, { router: false, locale });
-    const dialog = page.getByRole("dialog");
-    const add = dialog.getByRole("button", { name: labels[locale].add, exact: true });
-    await expect.element(add).toBeEnabled();
-    const node = add.element() as HTMLButtonElement;
-    const scroller = tableScroller();
-    expect(scroller.scrollLeft).toBe(0);
-    if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
-    await expect.poll(() => hitTarget(node) === node).toBe(true);
+it.each(cases)(
+  "offers Add before horizontal table scroll at $width pixels ($style/$locale)",
+  async ({ width, style, locale }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const previous = readUiStylePreferences();
+    const originalDark = document.documentElement.classList.contains("dark");
+    try {
+      setupUsage();
+      await page.viewport(width, width > 600 ? 850 : 650);
+      document.documentElement.classList.toggle("dark", style === "liquid-glass");
+      await act(() =>
+        updateUiStylePreferences({
+          uiStyle: style,
+          reducedMotion: true,
+          reducedTransparency: false,
+        }),
+      );
+      await using _screen = await render(<PricingFixture />, { router: false, locale });
+      const dialog = page.getByRole("dialog");
+      const add = dialog.getByRole("button", { name: labels[locale].add, exact: true });
+      await expect.element(add).toBeEnabled();
+      const node = add.element() as HTMLButtonElement;
+      const scroller = tableScroller();
+      expect(scroller.scrollLeft).toBe(0);
+      if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      await expect.poll(() => hitTarget(node) === node).toBe(true);
 
-    // This click cannot scroll in a hidden button because we already verified the hit target.
-    await add.click();
-    const input = dialog.getByLabelText(labels[locale].input, { exact: true });
-    await expect.element(input).toHaveFocus();
-    await input.fill("fixture-model");
-    await expect.element(input).toHaveValue("fixture-model");
-    await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByText("Fixture pricing dialog closed")).toBeVisible();
-    expect(mocks.write).not.toHaveBeenCalled();
+      // This click cannot scroll in a hidden button because we already verified the hit target.
+      await add.click();
+      const input = dialog.getByLabelText(labels[locale].input, { exact: true });
+      await expect.element(input).toHaveFocus();
+      await input.fill("fixture-model");
+      await expect.element(input).toHaveValue("fixture-model");
+      await userEvent.keyboard("{Escape}");
+      await expect.element(page.getByText("Fixture pricing dialog closed")).toBeVisible();
+      expect(mocks.write).not.toHaveBeenCalled();
 
-    // Keep the long environment trigger usable before adding any draft.
-    await _screen.unmount();
-    await using _keyboardScreen = await render(<PricingFixture />, { router: false, locale });
-    const secondDestination = dialog.getByRole("button", { name: new RegExp(longName) });
-    const destinationNode = secondDestination.element();
-    await secondDestination.click();
-    const betaItem = page.getByRole("menuitemcheckbox", { name: otherName });
-    await expect.element(betaItem).toHaveAttribute("aria-checked", "false");
-    await betaItem.click();
-    await expect.element(betaItem).toHaveAttribute("aria-checked", "true");
-    await userEvent.keyboard("{Escape}");
-    await expect.poll(() => document.activeElement === destinationNode).toBe(true);
-    await userEvent.keyboard("{Tab}");
-    await expect.element(add).toHaveFocus();
-    expect(tableScroller().scrollLeft).toBe(0);
-    await userEvent.keyboard("{Enter}");
-    await expect.element(input).toHaveFocus();
-    expect(mocks.write).not.toHaveBeenCalled();
-  } finally {
-    document.documentElement.classList.toggle("dark", originalDark);
-    await act(() => updateUiStylePreferences(previous));
-    await page.viewport(viewport.width, viewport.height);
-  }
-}, 20_000);
+      // Keep the long environment trigger usable before adding any draft.
+      await _screen.unmount();
+      await using _keyboardScreen = await render(<PricingFixture />, { router: false, locale });
+      const secondDestination = dialog.getByRole("button", { name: new RegExp(longName) });
+      const destinationNode = secondDestination.element();
+      await secondDestination.click();
+      const betaItem = page.getByRole("menuitemcheckbox", { name: otherName });
+      await expect.element(betaItem).toHaveAttribute("aria-checked", "false");
+      await betaItem.click();
+      await expect.element(betaItem).toHaveAttribute("aria-checked", "true");
+      await userEvent.keyboard("{Escape}");
+      await expect.poll(() => document.activeElement === destinationNode).toBe(true);
+      await userEvent.keyboard("{Tab}");
+      await expect.element(add).toHaveFocus();
+      expect(tableScroller().scrollLeft).toBe(0);
+      await userEvent.keyboard("{Enter}");
+      await expect.element(input).toHaveFocus();
+      expect(mocks.write).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.toggle("dark", originalDark);
+      await act(() => updateUiStylePreferences(previous));
+      await page.viewport(viewport.width, viewport.height);
+    }
+  },
+  20_000,
+);
 
 const emptyPriceText = {
   en: {
@@ -241,7 +256,13 @@ it.each(emptyCases)(
       setupUsage(availability === "loaded");
       await page.viewport(width, width > 600 ? 850 : 650);
       document.documentElement.classList.toggle("dark", style === "liquid-glass");
-      await act(() => updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false }));
+      await act(() =>
+        updateUiStylePreferences({
+          uiStyle: style,
+          reducedMotion: true,
+          reducedTransparency: false,
+        }),
+      );
       await using _screen = await render(<PricingFixture />, { router: false, locale });
       const dialog = page.getByRole("dialog");
       const notice = dialog.getByText(emptyPriceText[locale][availability], { exact: true });
@@ -254,7 +275,9 @@ it.each(emptyCases)(
 
       // Creating a local draft restores the normal seven-column body with no stale notice.
       await dialog.getByRole("button", { name: labels[locale].add, exact: true }).click();
-      await expect.element(dialog.getByLabelText(labels[locale].input, { exact: true })).toHaveFocus();
+      await expect
+        .element(dialog.getByLabelText(labels[locale].input, { exact: true }))
+        .toHaveFocus();
       await expect.element(notice).not.toBeInTheDocument();
       expect(scroller.querySelector("[data-row-id]")?.children.length).toBe(7);
       if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
@@ -273,9 +296,7 @@ const removeDraftCases = [
   { width: 390, style: "liquid-glass" },
 ] as const;
 
-async function exercisePriceDraftRemoval(
-  capture?: (state: "before" | "after") => Promise<void>,
-) {
+async function exercisePriceDraftRemoval(capture?: (state: "before" | "after") => Promise<void>) {
   const dialog = page.getByRole("dialog");
   const add = dialog.getByRole("button", { name: "Add model price", exact: true });
   const input = dialog.getByLabelText("New model ID", { exact: true });
@@ -338,7 +359,10 @@ it("keeps keyboard focus on reset and undo for a saved price", async () => {
     name: "Reset price for saved-fixture-model to automatic",
     exact: true,
   });
-  const undo = dialog.getByRole("button", { name: "Undo reset for saved-fixture-model", exact: true });
+  const undo = dialog.getByRole("button", {
+    name: "Undo reset for saved-fixture-model",
+    exact: true,
+  });
   (reset.element() as HTMLButtonElement).focus();
   await userEvent.keyboard("{Enter}");
   await expect.element(undo).toHaveFocus();
@@ -346,7 +370,6 @@ it("keeps keyboard focus on reset and undo for a saved price", async () => {
   await expect.element(reset).toHaveFocus();
   expect(mocks.write).not.toHaveBeenCalled();
 });
-
 
 it("keeps other unsaved prices when keyboard removes one row", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -370,7 +393,9 @@ it("keeps other unsaved prices when keyboard removes one row", async () => {
     await expect.element(retained).toHaveFocus();
     await retained.fill("fixture-retained-price");
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-    const firstRemove = dialog.getByRole("button", { name: "Remove new model", exact: true }).nth(0);
+    const firstRemove = dialog
+      .getByRole("button", { name: "Remove new model", exact: true })
+      .nth(0);
     await expect.element(firstRemove).toHaveFocus();
     await userEvent.keyboard("{Enter}");
 
