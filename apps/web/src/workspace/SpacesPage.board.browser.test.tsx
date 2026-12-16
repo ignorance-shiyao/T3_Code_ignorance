@@ -47,7 +47,15 @@ it("shows the same task decisions in simplified Chinese", async () => {
 it("links each project task directly to its corresponding board detail", async () => {
   await using screen = await render(<SpacesPage />);
   const link = screen.getByRole("link", { name: /Sample task returned/ });
-  await expect.element(link).toHaveAttribute("href", "/agent-board?task=task-returned");
+  await expect.element(link).toBeVisible();
+  const taskLink = new URL(link.element().getAttribute("href") ?? "", "https://example.invalid");
+  expect(taskLink.pathname).toBe("/agent-board");
+  expect(
+    [...taskLink.searchParams.entries()].sort(([left], [right]) => left.localeCompare(right)),
+  ).toEqual([
+    ["project", "fixture-env:fixture-project"],
+    ["task", "task-returned"],
+  ]);
   const contextual = screen.getByRole("link", { name: "Open board", exact: true });
   const href = contextual.element().getAttribute("href") ?? "";
   expect(new URL(href, "https://example.invalid").searchParams.get("project")).toBe(
