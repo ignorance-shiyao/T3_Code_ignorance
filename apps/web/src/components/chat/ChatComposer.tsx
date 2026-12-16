@@ -4524,7 +4524,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {previewFile ? (
                   <ComposerFilePreviewDialog
                     file={previewFile}
-                    onRemove={removeComposerFileFromDraft}
+                    onRemove={(fileId, keyboardOwner) => {
+                      const surface = composerSurfaceRef.current;
+                      const draftKey = attachmentTargetKeyRef.current;
+                      if (!removeComposerFileFromDraft(fileId) || !surface || !keyboardOwner) {
+                        return;
+                      }
+                      const ownerDocument = surface.ownerDocument;
+                      ownerDocument.defaultView?.requestAnimationFrame(() => {
+                        if (
+                          composerMountedRef.current &&
+                          attachmentTargetKeyRef.current === draftKey &&
+                          surface.isConnected &&
+                          !keyboardOwner.isConnected &&
+                          ownerDocument.activeElement === ownerDocument.body
+                        ) {
+                          // The opener was deleted. Keep repeat Enter away from attachments and Send.
+                          surface.focus({ preventScroll: true });
+                        }
+                      });
+                    }}
                     onPreviewFileIdChange={setPreviewFileId}
                   />
                 ) : null}

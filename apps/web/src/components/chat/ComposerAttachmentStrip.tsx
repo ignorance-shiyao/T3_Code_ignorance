@@ -638,10 +638,11 @@ export function ComposerFilePreviewDialog({
   onPreviewFileIdChange,
 }: {
   readonly file: ComposerFileAttachment;
-  readonly onRemove: (fileId: string) => void;
+  readonly onRemove: (fileId: string, keyboardOwner: HTMLElement | null) => void;
   readonly onPreviewFileIdChange: (fileId: string | null) => void;
 }) {
   const gt = useGT();
+  const keyboardOwner = useRef<HTMLElement | null>(null);
   const onClose = () => onPreviewFileIdChange(null);
   return (
     <Dialog
@@ -652,6 +653,14 @@ export function ComposerFilePreviewDialog({
     >
       <DialogPopup
         {...composerFloatingLayerProps}
+        onKeyDownCapture={(event) => {
+          if ((event.key === "Enter" || event.key === " ") && event.target instanceof HTMLElement) {
+            keyboardOwner.current = event.target;
+          }
+        }}
+        onPointerDownCapture={() => {
+          keyboardOwner.current = null;
+        }}
         className="h-[min(85vh,52rem)] max-w-4xl overflow-hidden"
         showCloseButton={false}
       >
@@ -672,7 +681,8 @@ export function ComposerFilePreviewDialog({
               }
             : {})}
           onRemove={() => {
-            onRemove(file.id);
+            const owner = keyboardOwner.current;
+            onRemove(file.id, owner && owner.ownerDocument.activeElement === owner ? owner : null);
             onClose();
           }}
           onClose={onClose}
