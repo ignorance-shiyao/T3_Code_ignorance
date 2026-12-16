@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import { CommandId, EnvironmentId, MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -14,6 +14,10 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 import { SpacesPage } from "../../workspace/SpacesPage";
+import { HomePage } from "../../workspace/HomePage";
+import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+import type { BoardTask } from "./boardState";
 
 const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
 const alphaEnvironment = EnvironmentId.make("alpha-env");
@@ -110,11 +114,8 @@ function arrangeStorage() {
 function makeRouter(entry: string) {
   const root = createRootRoute({ component: Outlet });
   const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
-  const spaces = createRoute({
-    getParentRoute: () => shell,
-    path: "/spaces",
-    component: SpacesPage,
-  });
+  const spaces = createRoute({ getParentRoute: () => shell, path: "/spaces", component: SpacesPage });
+  const home = createRoute({ getParentRoute: () => shell, path: "/home", component: HomePage });
   const { validateSearch, component } = agentBoardFileRoute.options;
   if (!validateSearch || !component)
     throw new Error("Agent Board route must expose its validator and component");
@@ -125,7 +126,7 @@ function makeRouter(entry: string) {
     component,
   });
   return createRouter({
-    routeTree: root.addChildren([shell.addChildren([spaces, board])]),
+    routeTree: root.addChildren([shell.addChildren([spaces, home, board])]),
     history: createMemoryHistory({ initialEntries: [entry] }),
     disableGlobalCatchBoundary: true,
   });
@@ -321,3 +322,80 @@ it("closes the old inspector only when explicitly changing to a different owning
   expect(localStorage.getItem(boardKey)).toBe(boardFixture);
   expect(startTurn).not.toHaveBeenCalled();
 }, 20000);
+
+const homeViews = [
+  {width:390, theme:"liquid-glass", pointer:false},
+  {width:1390, theme:"flat", pointer:true},
+] as const;
+
+function arrangeHomeReviewTasks() {
+  const storage = arrangeStorage();
+  const realFixture = JSON.parse(boardFixture).map((task: BoardTask) => ({
+    ...task,
+    attempts: [{
+      threadId: ThreadId.make("fixture-review-thread-" + task.id),
+      commandId: CommandId.make("fixture-review-command-" + task.id),
+      messageId: MessageId.make("fixture-review-message-" + task.id),
+      model: {instanceId, model:"fixture"},
+      role:"review", text:"Synthetic handoff only", worktree:false,
+      createdAt:"2026-03-01T00:00:00Z", launch:"accepted",
+    }],
+  }));
+  const orphan = {...realFixture[0], id:"task-removed-project", projectId:ProjectId.make("removed-space"), title:"Unlisted task"};
+  const taskJson = JSON.stringify([...realFixture,orphan]);
+  localStorage.setItem(boardKey,taskJson);
+  return {taskJson,[Symbol.dispose](){storage[Symbol.dispose]();}};
+}
+
+it.each(homeViews)("opens the exact pending review from Home at $width px", async ({width,theme,pointer}) => {
+  using fixture = arrangeHomeReviewTasks();
+  const preferences = readUiStylePreferences();
+  const appearance = getThemeSnapshot().appearanceMode;
+  try {
+    await page.viewport(width,844);
+    setAppearanceMode(theme==="flat"?"light":"dark");
+    updateUiStylePreferences({uiStyle:theme,reducedTransparency:false,reducedMotion:true});
+    const router = makeRouter("/home");
+    await using screen = await render(
+      <div style={{height:"100dvh", width:"100%"}}><RouterProvider router={router} /></div>,
+      {router:false},
+    );
+    const card = screen.getByRole("article",{name:"Alpha scope task",exact:true});
+    const action = card.getByRole("link",{name:"Review task",exact:true});
+    await expect.element(action).toBeVisible();
+    const anchor = action.element() as HTMLAnchorElement;
+    expect(anchor.querySelector("button")).toBeNull();
+    if (pointer) await action.click();
+    else {
+      anchor.focus();
+      await userEvent.tab();
+      await expect.element(card.getByRole("button",{name:"Snooze for 1 hour",exact:true})).toHaveFocus();
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await expect.element(action).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+    }
+    await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+    expect(router.state.location.search,
+      "the exact task and owning environment/project must survive the real Home review link").toEqual({task:alphaTask,project:alphaKey});
+    const inspector=screen.getByRole("complementary",{name:"Task details"});
+    await expect.element(inspector.getByRole("heading",{name:"Alpha scope task",exact:true})).toBeVisible();
+    const table=screen.getByRole("table");
+    await expect.element(table.getByText("Remote scope task",{exact:true})).not.toBeInTheDocument();
+    expect(localStorage.getItem(boardKey)).toBe(fixture.taskJson);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    setAppearanceMode(appearance);
+    updateUiStylePreferences(preferences);
+  }
+});
+
+it("does not route an unavailable project's Home review to a different accessible project", async () => {
+  using fixture=arrangeHomeReviewTasks();
+  const router=makeRouter("/home");
+  await using screen=await render(<RouterProvider router={router} />,{router:false});
+  const card=screen.getByRole("article",{name:"Unlisted task",exact:true});
+  const action=card.getByRole("link",{name:"Review task",exact:true});
+  await expect.element(action).toHaveAttribute("href","/agent-board");
+  expect(localStorage.getItem(boardKey)).toBe(fixture.taskJson);
+  expect(startTurn).not.toHaveBeenCalled();
+});

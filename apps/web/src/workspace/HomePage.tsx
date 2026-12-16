@@ -2,6 +2,7 @@ import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { scopeProjectRef, scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -765,6 +766,14 @@ export function HomePage() {
             ) : (
               <div className="space-y-3">
                 {filteredQueueItems.map((item) => {
+                  const reviewProjectKey =
+                    item.kind === "board_review" && item.environmentId && item.projectId
+                      ? scopedProjectKey(scopeProjectRef(item.environmentId, item.projectId))
+                      : null;
+                  const reviewSearch =
+                    item.boardTaskId && reviewProjectKey && projectMap.has(reviewProjectKey)
+                      ? { task: item.boardTaskId, project: reviewProjectKey }
+                      : {};
                   if (
                     (item.kind === "approval" || item.kind === "question") &&
                     item.environmentId &&
@@ -811,12 +820,7 @@ export function HomePage() {
 
                       <div className="flex items-center gap-1.5 @max-[20rem]/queue-summary:ms-auto @max-[20rem]/queue-summary:max-w-full @max-[20rem]/queue-summary:flex-wrap @max-[20rem]/queue-summary:justify-end">
                         {item.kind === "board_review" ? (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            className={NARROW_QUEUE_TOUCH_TARGET}
-                            render={<Link to="/agent-board" />}
-                          >
+                          <Button size="xs" variant="outline" className={NARROW_QUEUE_TOUCH_TARGET} render={<Link to="/agent-board" search={reviewSearch} />}>
                             {gt`Review task`}
                           </Button>
                         ) : item.kind === "low_quota" ? (
