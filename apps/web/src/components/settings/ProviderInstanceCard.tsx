@@ -759,6 +759,7 @@ interface ProviderInstanceCardProps {
   readonly onUpdate: (nextInstance: ProviderInstanceConfig) => Promise<boolean>;
   readonly onDelete?: (() => void) | undefined;
   readonly headerAction?: ReactNode | undefined;
+  readonly listAction?: ReactNode | undefined;
   readonly setup?: ReactNode;
   readonly runtime?: ReactNode;
   readonly hiddenModels: ReadonlyArray<string>;
@@ -833,6 +834,7 @@ export function ProviderInstanceCard({
   onUpdate,
   onDelete,
   headerAction,
+  listAction,
   setup,
   runtime,
   hiddenModels,
@@ -1293,6 +1295,7 @@ export function ProviderInstanceCard({
               aria-label={gt`Enable ${{ provider: displayName }}`}
             />
           </ManagedControl>
+          {listAction}
         </span>
       </div>
     );

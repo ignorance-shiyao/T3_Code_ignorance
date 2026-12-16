@@ -26,7 +26,7 @@ import {
   ProviderDriverKind,
   type ProjectId,
   type ProviderInstanceConfig,
-  type ProviderInstanceId,
+  ProviderInstanceId,
   type ServerProvider,
   resolveEnvironmentMachineKind,
   resolveProjectProviderInstanceEnabled,
@@ -40,7 +40,8 @@ import {
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
-import { PlusIcon } from "lucide-react";
+import * as Schema from "effect/Schema";
+import { MoreVertical, PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
@@ -54,6 +55,7 @@ import {
   useToggleEnvironmentModelFavorite,
 } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { ensureLocalApi } from "../../localApi";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { cn } from "../../lib/utils";
@@ -87,6 +89,7 @@ import {
 } from "../ProviderUpdateLaunchNotification.logic";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   Empty,
   EmptyContent,
@@ -558,6 +561,12 @@ function AccessGatedProviderSettings({
   );
 }
 
+const ProviderListPreferences = Schema.Struct({
+  order: Schema.Array(ProviderInstanceId),
+  hidden: Schema.Array(ProviderInstanceId),
+});
+const DEFAULT_PROVIDER_LIST_PREFERENCES: typeof ProviderListPreferences.Type = { order: [], hidden: [] };
+
 const NO_PROJECT_IDS: readonly ProjectId[] = [];
 const NO_FAVORITES: UnifiedSettings["favorites"] = [];
 
@@ -585,6 +594,12 @@ export function EnvironmentProviderSettings({
   const canAddProvider =
     !readOnly && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManageProviderInstances = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const [listPreferences, setListPreferences] = useLocalStorage(
+    `t3.providers.settings-order.v1:${environmentId}`,
+    DEFAULT_PROVIDER_LIST_PREFERENCES,
+    ProviderListPreferences,
+  );
   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const updateModelPreferences = useUpdateEnvironmentModelPreferences(environmentId);
@@ -819,13 +834,32 @@ export function EnvironmentProviderSettings({
     }
   }
 
+  const orderIndex = new Map(listPreferences.order.map((id, index) => [id, index]));
+  rows.sort(
+    (left, right) =>
+      (orderIndex.get(left.instanceId) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right.instanceId) ?? Number.MAX_SAFE_INTEGER),
+  );
+  const hidden = new Set(listPreferences.hidden);
+  const visibleRows = rows.filter((row) => !hidden.has(row.instanceId));
+  const hasHiddenProviders = visibleRows.length < rows.length;
+  const moveInstance = (instanceId: ProviderInstanceId, offset: -1 | 1) => {
+    const index = visibleRows.findIndex((row) => row.instanceId === instanceId);
+    const other = visibleRows[index + offset];
+    if (index < 0 || !other) return;
+    const order = rows.map((row) =>
+      row.instanceId === instanceId ? other.instanceId : row.instanceId === other.instanceId ? instanceId : row.instanceId,
+    );
+    setListPreferences((current) => ({ ...current, order }));
+  };
   const targetInstanceMissing =
     targetInstanceId !== undefined &&
     selectedInstanceId === targetInstanceId &&
     !rows.some((row) => row.instanceId === targetInstanceId);
   const selectedRow =
-    rows.find((row) => row.instanceId === selectedInstanceId) ??
-    (targetInstanceMissing ? null : (rows[0] ?? null));
+    rows.find((row) =>
+      row.instanceId === selectedInstanceId &&
+      (!hidden.has(row.instanceId) || row.instanceId === targetInstanceId),
+    ) ?? (targetInstanceMissing ? null : (visibleRows[0] ?? null));
 
   const selectListInstance = (
     instanceId: ProviderInstanceId,
@@ -1041,6 +1075,36 @@ export function EnvironmentProviderSettings({
 
   const representativeProjectId = projectIds[0];
   const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor") => {
+    const index = visibleRows.indexOf(row);
+    const instance = row.explicitInstance ?? { driver: row.driver };
+    const name = providerInstanceName(instance);
+    const listAction = mode === "list" && !readOnly ? (
+      <Menu>
+        <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More actions for ${{ name }}`} />}>
+          <MoreVertical />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
+            <T>Move up</T>
+          </MenuItem>
+          <MenuItem disabled={index >= visibleRows.length - 1} onClick={() => moveInstance(row.instanceId, 1)}>
+            <T>Move down</T>
+          </MenuItem>
+          {row.isDefault ? (
+            <MenuItem onClick={() => {
+              setListPreferences((current) => ({ ...current, hidden: [...new Set([...current.hidden, row.instanceId])] }));
+              if (selectedInstanceId === row.instanceId) setSelectedInstanceId(null);
+            }}>
+              <T>Hide from provider list</T>
+            </MenuItem>
+          ) : canManageProviderInstances && representativeProjectId === undefined ? (
+            <MenuItem variant="destructive" onClick={() => void deleteInstance(row.instanceId, instance)}>
+              <T>Remove</T>
+            </MenuItem>
+          ) : null}
+        </MenuPopup>
+      </Menu>
+    ) : undefined;
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
     return (
@@ -1054,6 +1118,7 @@ export function EnvironmentProviderSettings({
         isDefault={row.isDefault}
         isDirty={row.isDirty === true}
         mode={mode}
+        listAction={listAction}
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
@@ -1169,7 +1234,16 @@ export function EnvironmentProviderSettings({
               className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
             >
               <div className="divide-y divide-border/50">
-                {rows.map((row) => renderProviderInstance(row, "list"))}
+                {visibleRows.map((row) => renderProviderInstance(row, "list"))}
+                {hasHiddenProviders ? (
+                  <button
+                    type="button"
+                    className="w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/25 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+                    onClick={() => setListPreferences((current) => ({ ...current, hidden: [] }))}
+                  >
+                    <T>Restore hidden providers</T>
+                  </button>
+                ) : null}
                 {canAddProvider ? (
                   <button
                     type="button"
@@ -1357,6 +1431,7 @@ function ProviderInstanceRow({
   isDefault,
   isDirty,
   mode,
+  listAction,
   selected,
   readOnly,
   canWriteSettings,
@@ -1377,6 +1452,7 @@ function ProviderInstanceRow({
   readonly isDefault: boolean;
   readonly isDirty: boolean;
   readonly mode: "list" | "editor";
+  readonly listAction?: ReactNode | undefined;
   readonly selected: boolean;
   readonly readOnly: boolean;
   readonly canWriteSettings: boolean;
@@ -1445,6 +1521,7 @@ function ProviderInstanceRow({
       driverOption={driverOption}
       liveProvider={liveProvider}
       mode={mode}
+      listAction={listAction}
       selected={selected}
       onSelect={mode === "list" ? (event) => actions.selectInstance(instanceId, event) : undefined}
       readOnly={readOnly}

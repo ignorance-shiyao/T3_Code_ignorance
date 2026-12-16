@@ -10295,13 +10295,13 @@
   "3de978c3bdd21ee5": "クローン中",
   "a43f59dc4c63b58f": "切り替え",
   "31b2ff2fd55d999b": "選択",
+  "675ace56292fd9f2": "プロジェクトで絞り込む",
   "fbe4817d2282af64": [
     [
       "app"
     ],
     " で開く"
   ],
-  "675ace56292fd9f2": "プロジェクトで絞り込む",
   "1afa5f9dd68230df": "プロジェクトの絞り込みを解除",
   "dacf5e91681c0bf1": "戻る",
   "187648445dbb3bbb": "Git のクローン URL を入力し、Enter を押して続行します。",
@@ -11809,6 +11809,7 @@
   "f8eb9982a2ef2897": "サーフェスを開く",
   "15c3625e1fb38d6f": "タブを左にスクロール",
   "9d797b98df95cd23": "タブを右にスクロール",
+  "05ab80fdd16c028c": "変更されたビュー",
   "cf0a17d6b4b901cd": [
     [
       "list",
@@ -11833,7 +11834,6 @@
   "58c9fc072b6ec7bd": "この保存済みビューは削除されました",
   "014ce9d78c4cf59d": "入力した名前は保持されています。新しいビューとして保存するか、キャンセルしてください。",
   "d56ee365797fccd0": "ビュー",
-  "05ab80fdd16c028c": "変更されたビュー",
   "9970a739c4907e43": [
     [
       "list",
@@ -14274,16 +14274,16 @@
     ],
     " open tasks"
   ],
-  "2c1ce52db729b420": "Optical refraction preview",
-  "08f4c058e00cf045": "Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).",
   "f106926453c2eece": "WebGL2 Optical Engine Active",
   "8b4ed857a46680f8": "SVG Optical Refraction Active",
   "3a61f6217ab1f4fc": "CSS Material Fallback",
   "e0b5bb54ccf340c1": "Paused (Reduced Transparency)",
+  "2c1ce52db729b420": "Optical refraction preview",
+  "08f4c058e00cf045": "Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).",
   "8000fe640f6fb4a6": "Liquid Glass (WebGL2)",
   "b6f261baee149122": "Refraction + spring swell + pull",
-  "7016298d372157f0": "Standard CSS Blur",
   "05dd71cc3a516cf5": "Uniform blur, no edge bending",
+  "7016298d372157f0": "Standard CSS Blur",
   "ef04ac378740260f": "Shift backdrop",
   "ed897df2c1993d99": "Project Pulse",
   "0958bc320b49585d": "Actual live state",
@@ -14305,8 +14305,17 @@
     ],
     " tasks"
   ],
+  "915c92ecde05b381": "保留中",
+  "9f6c523d5c8281ea": "In progress",
+  "a335848d945ea677": "Needs reverify",
+  "2263d9174fc07d1d": "Resolved",
+  "3d351df57c2cb22f": "Reopened",
+  "ac9d90c822007108": "Design annotation",
+  "a61d27036c40c087": "Code / Diff comment",
+  "e01ec5335a466769": "Acceptance check",
   "6b17e0c5bf0bd595": "Review center & Design feedback",
   "a3c2bfed211dbdfa": "Track diff comments, design annotations, and acceptance checks through fix and re-verification.",
+  "8b479a8cc85ec5d8": "スレッドを検索",
   "8caf96ac946712fc": "Target thread for feedback",
   "d3801cb89586d0a4": [
     "Send to composer (",
@@ -14323,14 +14332,13 @@
   "225d176045922bb0": "Add review or design annotation",
   "88684841657157ec": "Cross-origin/CSP previews degrade safely to manual region annotations.",
   "2a742aa18bf48bef": "Feedback type",
-  "ac9d90c822007108": "Design annotation",
-  "a61d27036c40c087": "Code / Diff comment",
-  "e01ec5335a466769": "Acceptance check",
   "9b7b2d235e7e237f": "Any project",
   "059e18502c0fe4db": "Viewport (e.g. 1280x800)",
   "70146451b3a36cd7": "File path & line (e.g. HomePage.tsx:120)",
   "755347becc173967": "Page URL & element selector or region (e.g. /home :: header.ade-glass-bar)",
+  "b8280dcc9dac7ca8": "Title",
   "8fd58cc56a0893f9": "Short summary of the issue or requested adjustment...",
+  "c1e424b1544bf550": "詳細",
   "8ccfafbd1caece84": "Expected behavior, visual details, or verification criteria...",
   "411eb6418931aede": "No automatic git commit, push, or merge is ever performed without explicit approval.",
   "c18dce2d67661902": "Add item",
@@ -14340,12 +14348,8 @@
   "9b9821869a1432e6": "Acceptance",
   "ba0fa25616159a3b": "Filter by status",
   "d6aea0c65ecc78f6": "All statuses",
-  "915c92ecde05b381": "保留中",
-  "9f6c523d5c8281ea": "In progress",
-  "a335848d945ea677": "Needs reverify",
-  "2263d9174fc07d1d": "Resolved",
-  "3d351df57c2cb22f": "Reopened",
   "c0754febe9708d86": "No review items match the current filter",
+  "b35f3e01cce70c76": "Reset",
   "ba49622425466a21": "Add a code comment, design annotation, or acceptance check above to start a verification loop.",
   "3a57f98372804636": "Start fix",
   "57bd40881c6c3e25": "Ready to reverify",
@@ -14357,6 +14361,7 @@
   "d4c07595b7d7c6b4": "Persistent project workspaces keeping lead agent, threads, tasks, and key decisions together.",
   "abe3f81a5e176934": "Task orchestration",
   "00333f43ca5163ea": "Filter spaces...",
+  "7396d44bd1e6a2d7": "Clear search",
   "e988bdd3e48abebd": "No matching project spaces.",
   "2ea4df6052c2f2f1": "Select a project to inspect its persistent space.",
   "ef647317ba2cfb5d": [
@@ -14388,6 +14393,8 @@
   ],
   "43d30be3e748ce05": "No active threads in this space yet.",
   "eef559e1fd1b2b7a": "Lead",
+  "c269e209043238c5": "さらに表示",
+  "c40dd083ef2241c1": "表示を減らす",
   "f908910c837979f2": [
     "Board tasks (",
     [
@@ -14475,7 +14482,6 @@
   "15f5f03f58a86ce7": "リスト表示",
   "0329976d38342cac": "ボード表示",
   "a4627c1533e29c7d": "優先度",
-  "b8280dcc9dac7ca8": "Title",
   "2ae162803828606a": "ステータス",
   "2a5a8df8e48a6371": "進捗",
   "ca31a524af20ad2e": "予定済み",
@@ -14574,6 +14580,7 @@
   "1c80320af7da67e9": "Remove stage",
   "bc744aa86ff3d3ca": "すぐにオーケストレーションを開始",
   "663236966ce34e4c": "タスクを保存",
+  "4beca993956cc147": "Updated",
   "449d7c48b8113f6a": "今日",
   "ba88aa277aa6e431": "In 3 days",
   "d5937fc0f5ac0d8f": "日付を選択",
@@ -14589,7 +14596,6 @@
     "% remaining)"
   ],
   "86d681e02962bb29": "プロンプト",
-  "c269e209043238c5": "さらに表示",
   "2a6ad5bf9ba979ad": "会話を読み込み中…",
   "501eeec81571664a": "会話を読み込めません。",
   "4ed77e52e0fef492": "このスレッドは削除されました。",
@@ -15211,9 +15217,9 @@
     ],
     " オフ"
   ],
-  "32cf7644d9c2ba41": "デフォルト",
   "ec8f64656b3d83a8": "オン",
   "5247616dc4bf5c38": "オフ",
+  "32cf7644d9c2ba41": "デフォルト",
   "3fbd7249c987df12": "推論レベル",
   "d8f19562174b57a4": "オプション",
   "0ed645b93e33d0b7": "高速",
@@ -16073,6 +16079,7 @@
     " を利用できません。プロバイダーを切り替えるには新しいスレッドを開始してください。"
   ],
   "23272f8283b03525": "モデルを検索...",
+  "66db5d1d32b7e363": "Sort models",
   "7c8d8879807f87f4": "表示を減らす",
   "31339673e5f0d894": "さらに表示",
   "15d6b137becbec62": "利用不可",
@@ -16094,6 +16101,10 @@
   "a6979d1580d6e58e": "プロジェクトのモデルを検索しています...",
   "1c0ea80db888744e": "モデルが見つかりません",
   "1b4fa45dbaca4b1d": "プロバイダー設定",
+  "134921cf94d7d894": "Default order",
+  "9a916f6450f0408f": "Name A–Z",
+  "d6d080cf3bcb09f6": "Name Z–A",
+  "1f72a4a07065bc73": "Favorites first",
   "573648d51e8407c4": [
     [
       "label"
@@ -16507,7 +16518,6 @@
   "36a859115a6595f4": "入力欄で編集",
   "d636ea8968d17cf4": "キュー内のメッセージを編集",
   "2dc9aa6d357cd5bd": "キュー内のメッセージを削除",
-  "c40dd083ef2241c1": "表示を減らす",
   "a65ef296dab81f1b": [
     [
       "count",
@@ -20825,7 +20835,6 @@
   "0275eb1124b6ad4a": "次に設定",
   "8eacea665a81477b": "未設定",
   "2fd5c6bab62300f4": "更新",
-  "c1e424b1544bf550": "詳細",
   "5104a3fd52b9baa2": [
     [
       "agent"
@@ -28134,6 +28143,12 @@
   ],
   "a8c47158ab868bc5": "オフにもなります。",
   "83df3974f69b8f9e": "プロバイダーのインスタンスをリセットできませんでした",
+  "9f06f839d33cb550": [
+    [
+      "name"
+    ],
+    " のその他の操作"
+  ],
   "0886ab613479add3": "プロバイダーを更新しています",
   "70637b2572ccdabd": "制限された権限",
   "edfb4e1dda239c75": [
@@ -28160,7 +28175,9 @@
     ],
     " プロバイダーの設定をデフォルトにリセット"
   ],
+  "f4e8bfad93352379": "Hide from provider list",
   "5f4280344b1853ea": "プロバイダーのステータスを更新",
+  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     [
       "name"
@@ -29097,7 +29114,6 @@
   "a75a0689bcb3fae9": "実行ごとに、以前の実行のコンテキストを持たない新しいセッションをこのスレッドで開始します。",
   "1a1bbef01a4c2aaf": "送信先",
   "5c4e7c23312b0d86": "送信先のスレッド",
-  "8b479a8cc85ec5d8": "スレッドを検索",
   "93b04434101c9bf1": "すべてのスレッドを検索...",
   "541e21fa1e96b792": "スケジュールタスクが未完成です",
   "e27927a14d0cbb8a": "タイトル、プロンプト、プロジェクト、モデルを追加してください。",
@@ -31002,12 +31018,6 @@
   "6cb5f2443c1202cc": "テキスト生成はまだありません",
   "797a847b60405422": "モデル API を追加すると、コーディングエージェントを起動せずにスレッドのタイトル、コミットメッセージ、その他の短いテキストを作成できます。",
   "6cd8b646b9e46f4f": "オフ · ",
-  "9f06f839d33cb550": [
-    [
-      "name"
-    ],
-    " のその他の操作"
-  ],
   "0faf99576edf98ea": "テキスト生成を追加",
   "cb48e98d00817f82": "コーディングエージェントを起動せずに、スレッドのタイトル、コミットメッセージ、その他の短いテキストを作成します。API キーはこの環境に保存されます。",
   "cb36fd455e309749": "サービス",
@@ -33755,6 +33765,16 @@
   "e47d011166f71e52": "Activity heatmap (6m)",
   "d7d6904f0d0d78cd": "Quota details",
   "50e3d53fb3eefec8": "Click for usage",
+  "2e9a6585b67178ab": [
+    [
+      "label"
+    ],
+    ": 残り ",
+    [
+      "remaining"
+    ],
+    "%"
+  ],
   "91e47dcac327c1be": "View agent quotas and usage summary",
   "8d802467f2a7f93b": "エージェントの使用状況を表示しますか？",
   "7722abfa18e471c0": "T3 Code はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
@@ -33811,16 +33831,6 @@
     [
       "resetsIn"
     ]
-  ],
-  "2e9a6585b67178ab": [
-    [
-      "label"
-    ],
-    ": 残り ",
-    [
-      "remaining"
-    ],
-    "%"
   ],
   "c87fc6747c147890": [
     [
@@ -34036,6 +34046,7 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "一部の環境で使用量を報告できませんでした",
   "28b4d3c6dc51ef8a": "総コスト",
   "5966626a3cd05f14": "価格不明の使用量の詳細",
   "1970dd579f8318a4": "処理トークン",
@@ -34102,7 +34113,6 @@
       }
     ]
   ],
-  "05df841368f3c7ec": "一部の環境で使用量を報告できませんでした",
   "d66fb5526257009b": "スキャン中…",
   "9e0cde6ba449c59f": "準備完了",
   "cd31d4062208981f": "すべてのプロバイダー",
@@ -34152,12 +34162,10 @@
   "2ffd304d8c1d42b1": "モデル ID を入力してください。",
   "851047236f2ca6d3": "このモデルにはすでに行があります。価格はそこで編集してください。",
   "7473d7e64ef5e2f7": "環境が削除されました",
+  "88097ee30c3ceb3b": "モデルの価格を追加",
   "8a0556dd1ca859bf": "モデルの価格を設定するには環境に接続してください。",
   "23bfb0517f7561f2": "モデルの価格を表示・変更するには環境を選択してください。",
   "e860119a20aefc33": "カスタムのモデル価格",
-  "88097ee30c3ceb3b": "モデルの価格を追加",
-  "74860643820a198d": "一部の環境の価格を利用できません。",
-  "15ff0de995d2f414": "カスタムの価格やマッピングはありません。設定するには行を追加してください。",
   "abad34cbe8236a3d": "新しいモデル ID",
   "54d2358efdae8e57": "モデル ID",
   "edbb6302eec8dfd6": [
@@ -34194,6 +34202,8 @@
   "eaec676ec53e0213": "リセットを元に戻す",
   "b7aabade6ad73139": "行を削除",
   "c5eeb70175e6c20a": "自動にリセット",
+  "74860643820a198d": "一部の環境の価格を利用できません。",
+  "15ff0de995d2f414": "カスタムの価格やマッピングはありません。設定するには行を追加してください。",
   "8f20500901849848": "キャッシュの単価が空の場合は入力の価格を使用します。無料のトークンには 0 を入力してください。マッピングしたモデルの使用量は、マッピング先のモデルとしてカウントされます。",
   "e3b21669ee91d865": "値が混在しているセルは、編集するまで各環境の単価を維持します。",
   "c85fc464592e4a64": [
@@ -34886,10 +34896,8 @@
   "aec04c7d4dbfd2fa": "Time range",
   "610548ffb4dcae4e": "All hosts",
   "1a90414b20baab99": "Search agents (/)",
-  "7396d44bd1e6a2d7": "Clear search",
   "7e3408d1af589d77": "Fit to canvas (F)",
   "3c18abc3219f3db3": "Reset card positions",
-  "b35f3e01cce70c76": "Reset",
   "2b6be6a0f88f1e2e": "Refresh host telemetry",
   "1aca617d7bf65114": "Remote",
   "afaf40f37b19a299": [
@@ -34923,7 +34931,6 @@
   ],
   "bb48cde32e9806cb": "Close inspector",
   "7a94b9df115fc804": "Host",
-  "4beca993956cc147": "Updated",
   "8dcf6f51fc72a27a": "Delegated from",
   "558363fd51da572c": [
     "Linked task · ",

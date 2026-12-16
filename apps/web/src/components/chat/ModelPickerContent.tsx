@@ -27,7 +27,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ArrowDownUpIcon, ChevronRightIcon } from "lucide-react";
+import * as Schema from "effect/Schema";
 import { ModelListRow } from "./ModelListRow";
 import {
   modelPickerTileRows,
@@ -74,7 +75,8 @@ import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import { TooltipProvider } from "../ui/tooltip";
-import { InlineButton } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { Badge } from "../ui/badge";
 import {
   isProviderInstancePickerReady,
@@ -84,6 +86,8 @@ import {
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
+
+const ModelPickerSort = Schema.Literals(["default", "nameAsc", "nameDesc", "favorites"]);
 
 type ModelPickerItem = {
   slug: string;
@@ -739,6 +743,22 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
   const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
+  const [sortMode, setSortMode] = useLocalStorage(
+    `t3.model-picker.sort.v1:${props.environmentId ?? "unscoped"}`,
+    "default" as typeof ModelPickerSort.Type,
+    ModelPickerSort,
+  );
+  const orderPickerResults = (models: ModelPickerItem[]) => {
+    if (!props.docked || sortMode === "default") return models;
+    if (sortMode === "favorites") {
+      const favorite = (model: ModelPickerItem) =>
+        Number(favoritesSet.has(providerModelKey(model.instanceId, model.slug)));
+      return models.toSorted((left, right) => favorite(right) - favorite(left));
+    }
+    const byName = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+    const direction = sortMode === "nameDesc" ? -1 : 1;
+    return models.toSorted((left, right) => direction * byName.compare(left.name, right.name));
+  };
 
   const filteredModels = (() => {
     let result = flatModels;
@@ -746,7 +766,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     if (searchQuery.trim()) {
       const candidates =
         lockedProvider !== null ? result.filter((m) => matchesLockedProvider(m)) : result;
-      return rankModelPickerSearch(candidates, searchQuery, (model) => ({
+      return orderPickerResults(rankModelPickerSearch(candidates, searchQuery, (model) => ({
         name: model.name,
         slug: model.slug,
         ...(model.shortName ? { shortName: model.shortName } : {}),
@@ -754,7 +774,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         driverKind: model.driverKind,
         providerDisplayName: model.instanceDisplayName,
         isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
-      }));
+      })));
     }
 
     if (lockedProvider !== null) result = result.filter(matchesLockedProvider);
@@ -771,12 +791,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       result = result.filter((m) => m.instanceId === selectedInstanceId);
     }
 
-    return sortProviderModelItems(result, {
+    return orderPickerResults(sortProviderModelItems(result, {
       favoriteModelKeys: favoritesSet,
       groupFavorites: selectedInstanceId !== "favorites" && selectedInstanceId !== "all",
       instanceOrder:
         selectedInstanceId === "favorites" || selectedInstanceId === "all" ? instanceOrder : [],
-    });
+    }));
   })();
 
   const [pickerView] = useLocalStorage(MODEL_PICKER_VIEW_KEY, "grid", ModelPickerViewSchema);
@@ -934,13 +954,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
     ))();
 
+  const flatTileGroups = isSearching || (sortMode !== "default" && (selectedInstanceId === "all" || selectedInstanceId === "favorites"));
   const tileRows = tiled
     ? modelPickerTileRows(filteredItemKeys, (key) => {
         const model = filteredModelByKey.get(key);
         if (!model) return null;
         return {
-          group: isSearching ? "" : model.instanceId,
-          label: isSearching ? "" : model.instanceDisplayName,
+          group: flatTileGroups ? "" : model.instanceId,
+          label: flatTileGroups ? "" : model.instanceDisplayName,
           icon: (
             <ProviderInstanceIcon
               driverKind={model.driverKind}
@@ -1238,6 +1259,25 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   onTouchStart={(e) => e.stopPropagation()}
                 />
               </div>
+              {props.docked ? (
+              <Menu>
+                <MenuTrigger render={
+                  <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Sort models`} />
+                }>
+                  <ArrowDownUpIcon />
+                </MenuTrigger>
+                <MenuPopup align="end" data-model-picker-option-menu>
+                  <MenuRadioGroup value={sortMode} onValueChange={(next) => {
+                    if (next === "default" || next === "nameAsc" || next === "nameDesc" || next === "favorites") setSortMode(next);
+                  }}>
+                    <MenuRadioItem value="default"><T>Default order</T></MenuRadioItem>
+                    <MenuRadioItem value="nameAsc"><T>Name A–Z</T></MenuRadioItem>
+                    <MenuRadioItem value="nameDesc"><T>Name Z–A</T></MenuRadioItem>
+                    <MenuRadioItem value="favorites"><T>Favorites first</T></MenuRadioItem>
+                  </MenuRadioGroup>
+                </MenuPopup>
+              </Menu>
+              ) : null}
               {props.docked ? props.searchActions : null}
             </div>
 

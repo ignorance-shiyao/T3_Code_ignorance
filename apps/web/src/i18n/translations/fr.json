@@ -12222,13 +12222,13 @@
   "3de978c3bdd21ee5": "Clonage",
   "a43f59dc4c63b58f": "Basculer",
   "31b2ff2fd55d999b": "Sélectionner",
+  "675ace56292fd9f2": "Filtrer par projet",
   "fbe4817d2282af64": [
     "Ouvrir dans ",
     [
       "app"
     ]
   ],
-  "675ace56292fd9f2": "Filtrer par projet",
   "1afa5f9dd68230df": "Retirer le filtre de projet",
   "dacf5e91681c0bf1": "Retour",
   "187648445dbb3bbb": "Saisissez une URL de clonage Git et appuyez sur Enter pour continuer.",
@@ -13798,6 +13798,7 @@
   "f8eb9982a2ef2897": "Ouvrir une surface",
   "15c3625e1fb38d6f": "Faire défiler les onglets vers la gauche",
   "9d797b98df95cd23": "Faire défiler les onglets vers la droite",
+  "05ab80fdd16c028c": "Vue modifiée",
   "cf0a17d6b4b901cd": [
     [
       "list",
@@ -13822,7 +13823,6 @@
   "58c9fc072b6ec7bd": "Cette vue enregistrée a été supprimée",
   "014ce9d78c4cf59d": "Votre nom a été conservé. Enregistrez-le comme nouvelle vue ou annulez.",
   "d56ee365797fccd0": "Vues",
-  "05ab80fdd16c028c": "Vue modifiée",
   "9970a739c4907e43": [
     [
       "list",
@@ -16482,16 +16482,16 @@
     ],
     " open tasks"
   ],
-  "2c1ce52db729b420": "Optical refraction preview",
-  "08f4c058e00cf045": "Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).",
   "f106926453c2eece": "WebGL2 Optical Engine Active",
   "8b4ed857a46680f8": "SVG Optical Refraction Active",
   "3a61f6217ab1f4fc": "CSS Material Fallback",
   "e0b5bb54ccf340c1": "Paused (Reduced Transparency)",
+  "2c1ce52db729b420": "Optical refraction preview",
+  "08f4c058e00cf045": "Hover or drag the left WebGL2 glass lens to test spring swell & refraction against standard CSS blur (right).",
   "8000fe640f6fb4a6": "Liquid Glass (WebGL2)",
   "b6f261baee149122": "Refraction + spring swell + pull",
-  "7016298d372157f0": "Standard CSS Blur",
   "05dd71cc3a516cf5": "Uniform blur, no edge bending",
+  "7016298d372157f0": "Standard CSS Blur",
   "ef04ac378740260f": "Shift backdrop",
   "ed897df2c1993d99": "Project Pulse",
   "0958bc320b49585d": "Actual live state",
@@ -16513,8 +16513,17 @@
     ],
     " tasks"
   ],
+  "915c92ecde05b381": "En attente",
+  "9f6c523d5c8281ea": "In progress",
+  "a335848d945ea677": "Needs reverify",
+  "2263d9174fc07d1d": "Resolved",
+  "3d351df57c2cb22f": "Reopened",
+  "ac9d90c822007108": "Design annotation",
+  "a61d27036c40c087": "Code / Diff comment",
+  "e01ec5335a466769": "Acceptance check",
   "6b17e0c5bf0bd595": "Review center & Design feedback",
   "a3c2bfed211dbdfa": "Track diff comments, design annotations, and acceptance checks through fix and re-verification.",
+  "8b479a8cc85ec5d8": "Rechercher des fils",
   "8caf96ac946712fc": "Target thread for feedback",
   "d3801cb89586d0a4": [
     "Send to composer (",
@@ -16531,14 +16540,13 @@
   "225d176045922bb0": "Add review or design annotation",
   "88684841657157ec": "Cross-origin/CSP previews degrade safely to manual region annotations.",
   "2a742aa18bf48bef": "Feedback type",
-  "ac9d90c822007108": "Design annotation",
-  "a61d27036c40c087": "Code / Diff comment",
-  "e01ec5335a466769": "Acceptance check",
   "9b7b2d235e7e237f": "Any project",
   "059e18502c0fe4db": "Viewport (e.g. 1280x800)",
   "70146451b3a36cd7": "File path & line (e.g. HomePage.tsx:120)",
   "755347becc173967": "Page URL & element selector or region (e.g. /home :: header.ade-glass-bar)",
+  "b8280dcc9dac7ca8": "Title",
   "8fd58cc56a0893f9": "Short summary of the issue or requested adjustment...",
+  "c1e424b1544bf550": "Détails",
   "8ccfafbd1caece84": "Expected behavior, visual details, or verification criteria...",
   "411eb6418931aede": "No automatic git commit, push, or merge is ever performed without explicit approval.",
   "c18dce2d67661902": "Add item",
@@ -16548,12 +16556,8 @@
   "9b9821869a1432e6": "Acceptance",
   "ba0fa25616159a3b": "Filter by status",
   "d6aea0c65ecc78f6": "All statuses",
-  "915c92ecde05b381": "En attente",
-  "9f6c523d5c8281ea": "In progress",
-  "a335848d945ea677": "Needs reverify",
-  "2263d9174fc07d1d": "Resolved",
-  "3d351df57c2cb22f": "Reopened",
   "c0754febe9708d86": "No review items match the current filter",
+  "b35f3e01cce70c76": "Reset",
   "ba49622425466a21": "Add a code comment, design annotation, or acceptance check above to start a verification loop.",
   "3a57f98372804636": "Start fix",
   "57bd40881c6c3e25": "Ready to reverify",
@@ -16565,6 +16569,7 @@
   "d4c07595b7d7c6b4": "Persistent project workspaces keeping lead agent, threads, tasks, and key decisions together.",
   "abe3f81a5e176934": "Task orchestration",
   "00333f43ca5163ea": "Filter spaces...",
+  "7396d44bd1e6a2d7": "Clear search",
   "e988bdd3e48abebd": "No matching project spaces.",
   "2ea4df6052c2f2f1": "Select a project to inspect its persistent space.",
   "ef647317ba2cfb5d": [
@@ -16596,6 +16601,8 @@
   ],
   "43d30be3e748ce05": "No active threads in this space yet.",
   "eef559e1fd1b2b7a": "Lead",
+  "c269e209043238c5": "Afficher plus",
+  "c40dd083ef2241c1": "Afficher moins",
   "f908910c837979f2": [
     "Board tasks (",
     [
@@ -16683,7 +16690,6 @@
   "15f5f03f58a86ce7": "Vue en liste",
   "0329976d38342cac": "Vue tableau",
   "a4627c1533e29c7d": "Priorité",
-  "b8280dcc9dac7ca8": "Title",
   "2ae162803828606a": "Statut",
   "2a5a8df8e48a6371": "Progression",
   "ca31a524af20ad2e": "Planifié",
@@ -16782,6 +16788,7 @@
   "1c80320af7da67e9": "Remove stage",
   "bc744aa86ff3d3ca": "Démarrer l'orchestration immédiatement",
   "663236966ce34e4c": "Enregistrer la tâche",
+  "4beca993956cc147": "Updated",
   "449d7c48b8113f6a": "Aujourd’hui",
   "ba88aa277aa6e431": "In 3 days",
   "d5937fc0f5ac0d8f": "Sélectionner une date",
@@ -16797,7 +16804,6 @@
     "% remaining)"
   ],
   "86d681e02962bb29": "Prompt",
-  "c269e209043238c5": "Afficher plus",
   "2a6ad5bf9ba979ad": "Chargement de la conversation…",
   "501eeec81571664a": "Impossible de charger la conversation.",
   "4ed77e52e0fef492": "Ce fil a été supprimé.",
@@ -17443,9 +17449,9 @@
     ],
     " désactivé"
   ],
-  "32cf7644d9c2ba41": "Par défaut",
   "ec8f64656b3d83a8": "Activé",
   "5247616dc4bf5c38": "Désactivé",
+  "32cf7644d9c2ba41": "Par défaut",
   "3fbd7249c987df12": "Effort",
   "d8f19562174b57a4": "Options",
   "0ed645b93e33d0b7": "Rapide",
@@ -18373,6 +18379,7 @@
     " n’est pas disponible dans ce fil. Démarrez un nouveau fil pour changer de fournisseur."
   ],
   "23272f8283b03525": "Rechercher des modèles...",
+  "66db5d1d32b7e363": "Sort models",
   "7c8d8879807f87f4": "Afficher moins",
   "31339673e5f0d894": "Afficher plus",
   "15d6b137becbec62": "Indisponible",
@@ -18400,6 +18407,10 @@
   "a6979d1580d6e58e": "Recherche des modèles du projet...",
   "1c0ea80db888744e": "Aucun modèle trouvé",
   "1b4fa45dbaca4b1d": "Paramètres des fournisseurs",
+  "134921cf94d7d894": "Default order",
+  "9a916f6450f0408f": "Name A–Z",
+  "d6d080cf3bcb09f6": "Name Z–A",
+  "1f72a4a07065bc73": "Favorites first",
   "573648d51e8407c4": [
     [
       "label"
@@ -18833,7 +18844,6 @@
   "36a859115a6595f4": "Modifier dans la zone de saisie",
   "d636ea8968d17cf4": "Modifier le message en file d’attente",
   "2dc9aa6d357cd5bd": "Retirer le message de la file d’attente",
-  "c40dd083ef2241c1": "Afficher moins",
   "a65ef296dab81f1b": [
     [
       "count",
@@ -23356,7 +23366,6 @@
   "0275eb1124b6ad4a": "Ensuite",
   "8eacea665a81477b": "Non configuré",
   "2fd5c6bab62300f4": "Mettre à jour",
-  "c1e424b1544bf550": "Détails",
   "5104a3fd52b9baa2": [
     "Configurer ",
     [
@@ -31219,6 +31228,12 @@
   ],
   "a8c47158ab868bc5": "Il sera aussi désactivé.",
   "83df3974f69b8f9e": "Impossible de réinitialiser l’instance du fournisseur",
+  "9f06f839d33cb550": [
+    "Plus d’actions pour ",
+    [
+      "name"
+    ]
+  ],
   "0886ab613479add3": "Actualisation des fournisseurs",
   "70637b2572ccdabd": "Autorisations limitées",
   "edfb4e1dda239c75": [
@@ -31246,7 +31261,9 @@
     ],
     " à la valeur par défaut"
   ],
+  "f4e8bfad93352379": "Hide from provider list",
   "5f4280344b1853ea": "Actualiser le statut du fournisseur",
+  "cd8b9b561d16a140": "Restore hidden providers",
   "2aa206bd0360e04e": [
     "Configuration de ",
     [
@@ -32248,7 +32265,6 @@
   "a75a0689bcb3fae9": "Chaque exécution démarre une nouvelle session dans ce fil, sans le contexte des exécutions précédentes.",
   "1a1bbef01a4c2aaf": "Destination",
   "5c4e7c23312b0d86": "Fil de destination",
-  "8b479a8cc85ec5d8": "Rechercher des fils",
   "93b04434101c9bf1": "Rechercher dans tous les fils...",
   "541e21fa1e96b792": "La tâche planifiée est incomplète",
   "e27927a14d0cbb8a": "Ajoutez un titre, un prompt, un projet et un modèle.",
@@ -34212,12 +34228,6 @@
   "6cb5f2443c1202cc": "Aucun générateur de texte pour l’instant",
   "797a847b60405422": "Ajoutez une API de modèle pour rédiger les titres des fils, les messages de commit et d’autres textes courts sans démarrer d’agent de code.",
   "6cd8b646b9e46f4f": "Désactivé · ",
-  "9f06f839d33cb550": [
-    "Plus d’actions pour ",
-    [
-      "name"
-    ]
-  ],
   "0faf99576edf98ea": "Ajouter un générateur de texte",
   "cb48e98d00817f82": "Rédige les titres des fils, les messages de commit et d’autres textes courts sans démarrer d’agent de code. Votre clé d’API est stockée dans cet environnement.",
   "cb36fd455e309749": "Service",
@@ -37218,6 +37228,16 @@
   "e47d011166f71e52": "Activity heatmap (6m)",
   "d7d6904f0d0d78cd": "Quota details",
   "50e3d53fb3eefec8": "Click for usage",
+  "2e9a6585b67178ab": [
+    [
+      "label"
+    ],
+    " : ",
+    [
+      "remaining"
+    ],
+    " % restant"
+  ],
   "91e47dcac327c1be": "View agent quotas and usage summary",
   "8d802467f2a7f93b": "Afficher l’utilisation des agents ?",
   "7722abfa18e471c0": "T3 Code lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
@@ -37274,16 +37294,6 @@
     [
       "resetsIn"
     ]
-  ],
-  "2e9a6585b67178ab": [
-    [
-      "label"
-    ],
-    " : ",
-    [
-      "remaining"
-    ],
-    " % restant"
   ],
   "c87fc6747c147890": [
     [
@@ -37518,6 +37528,7 @@
       }
     ]
   ],
+  "05df841368f3c7ec": "Certains environnements n’ont pas pu signaler leur utilisation",
   "28b4d3c6dc51ef8a": "Coût total",
   "5966626a3cd05f14": "Détails de l’utilisation sans prix",
   "1970dd579f8318a4": "Tokens traités",
@@ -37590,7 +37601,6 @@
       }
     ]
   ],
-  "05df841368f3c7ec": "Certains environnements n’ont pas pu signaler leur utilisation",
   "d66fb5526257009b": "Analyse…",
   "9e0cde6ba449c59f": "Prêt",
   "cd31d4062208981f": "Tous les fournisseurs",
@@ -37646,12 +37656,10 @@
   "2ffd304d8c1d42b1": "Saisissez un ID de modèle.",
   "851047236f2ca6d3": "Ce modèle a déjà une ligne. Modifiez ses prix à cet endroit.",
   "7473d7e64ef5e2f7": "Environnement supprimé",
+  "88097ee30c3ceb3b": "Ajouter un prix de modèle",
   "8a0556dd1ca859bf": "Connectez un environnement pour définir les prix des modèles.",
   "23bfb0517f7561f2": "Sélectionnez un environnement pour voir et modifier les prix de ses modèles.",
   "e860119a20aefc33": "Prix de modèles personnalisés",
-  "88097ee30c3ceb3b": "Ajouter un prix de modèle",
-  "74860643820a198d": "Certains prix d’environnement ne sont pas disponibles.",
-  "15ff0de995d2f414": "Aucun prix ni correspondance personnalisés. Ajoutez une ligne pour en définir un.",
   "abad34cbe8236a3d": "ID du nouveau modèle",
   "54d2358efdae8e57": "ID du modèle",
   "edbb6302eec8dfd6": [
@@ -37690,6 +37698,8 @@
   "eaec676ec53e0213": "Annuler la réinitialisation",
   "b7aabade6ad73139": "Supprimer la ligne",
   "c5eeb70175e6c20a": "Remettre en automatique",
+  "74860643820a198d": "Certains prix d’environnement ne sont pas disponibles.",
+  "15ff0de995d2f414": "Aucun prix ni correspondance personnalisés. Ajoutez une ligne pour en définir un.",
   "8f20500901849848": "Les tarifs de cache vides utilisent le prix d’entrée. Saisissez 0 pour des tokens gratuits. L’utilisation d’un modèle mis en correspondance est comptée comme celle du modèle cible.",
   "e3b21669ee91d865": "Les cellules mixtes gardent le tarif de chaque environnement jusqu’à ce que vous les modifiiez.",
   "c85fc464592e4a64": [
@@ -38431,10 +38441,8 @@
   "aec04c7d4dbfd2fa": "Time range",
   "610548ffb4dcae4e": "All hosts",
   "1a90414b20baab99": "Search agents (/)",
-  "7396d44bd1e6a2d7": "Clear search",
   "7e3408d1af589d77": "Fit to canvas (F)",
   "3c18abc3219f3db3": "Reset card positions",
-  "b35f3e01cce70c76": "Reset",
   "2b6be6a0f88f1e2e": "Refresh host telemetry",
   "1aca617d7bf65114": "Remote",
   "afaf40f37b19a299": [
@@ -38468,7 +38476,6 @@
   ],
   "bb48cde32e9806cb": "Close inspector",
   "7a94b9df115fc804": "Host",
-  "4beca993956cc147": "Updated",
   "8dcf6f51fc72a27a": "Delegated from",
   "558363fd51da572c": [
     "Linked task · ",

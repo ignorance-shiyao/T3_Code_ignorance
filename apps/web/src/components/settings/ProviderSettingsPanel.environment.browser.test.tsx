@@ -692,3 +692,72 @@ it.each(providerActivationCases)(
     }
   },
 );
+
+describe("provider list actions", () => {
+  const storageKey = "t3.providers.settings-order.v1:remote-device";
+  const alpha = ProviderInstanceId.make("alpha-sort-fixture");
+  const beta = ProviderInstanceId.make("beta-sort-fixture");
+
+  async function seedList() {
+    await setup();
+    localStorage.removeItem(storageKey);
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [alpha]: { driver: ProviderDriverKind.make("codex"), displayName: "Alpha fixture" },
+        [beta]: { driver: ProviderDriverKind.make("codex"), displayName: "Beta fixture" },
+      },
+    };
+  }
+
+  const actionsFor = (name: string) => page.getByRole("button", { name: `More actions for ${name}`, exact: true });
+  const ordered = () => page.getByRole("button", { name: /Select (Alpha|Beta) fixture/ }).elements().map(x=>x.getAttribute("aria-label"));
+
+  it("moves a provider by instance ID and keeps its position after remount", async () => {
+    await seedList();
+    try {
+      await using first = await render(panel({ targetInstanceId: beta }));
+      expect(ordered()).toEqual(["Select Alpha fixture","Select Beta fixture"]);
+      const actions = actionsFor("Beta fixture");
+      (actions.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+      await expect.poll(ordered).toEqual(["Select Beta fixture","Select Alpha fixture"]);
+      await expect.element(page.getByRole("button", { name: "Select Beta fixture" })).toHaveAttribute("aria-pressed","true");
+      await first[Symbol.asyncDispose]();
+      await using _second = await render(panel());
+      expect(ordered()).toEqual(["Select Beta fixture","Select Alpha fixture"]);
+      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+      expect(state.updateSettings).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem(storageKey);
+    }
+  });
+
+  it("uses the existing confirmation for a custom provider and restores a hidden built-in without a server write", async () => {
+    await seedList();
+    await page.viewport(390,844);
+    try {
+      await using _ui = await render(panel());
+      await actionsFor("Alpha fixture").click();
+      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+      expect(state.confirm).toHaveBeenCalledOnce();
+      expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+      state.confirm.mockResolvedValue(true);
+      await actionsFor("Alpha fixture").click();
+      await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
+      await vi.waitFor(() => expect(state.mutateProviderInstance).toHaveBeenCalledExactlyOnceWith({ operation: "remove", instanceId: alpha }));
+
+      await actionsFor("Codex").click();
+      await expect.element(page.getByRole("menuitem", { name: "Remove", exact: true })).not.toBeInTheDocument();
+      await page.getByRole("menuitem", { name: "Hide from provider list", exact: true }).click();
+      await expect.element(page.getByRole("button", { name: "Select Codex", exact: true })).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Restore hidden providers", exact: true }).click();
+      await expect.element(page.getByRole("button", { name: "Select Codex", exact: true })).toBeVisible();
+      expect(state.mutateProviderInstance).toHaveBeenCalledTimes(1);
+      expect(state.updateSettings).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem(storageKey);
+    }
+  });
+});
