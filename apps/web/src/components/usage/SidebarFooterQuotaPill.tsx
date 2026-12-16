@@ -840,7 +840,7 @@ export function SidebarFooterQuotaPill({
     }, 140);
   };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the hover card with native window activation
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismisses the hover card on blur or document hide
   useEffect(() => {
     if (layout !== "vertical") return;
     const clearCloseTimer = () => {
@@ -849,11 +849,17 @@ export function SidebarFooterQuotaPill({
         closeTimerRef.current = null;
       }
     };
-    const onWindowBlur = () => {
-      windowInactive.current = true;
+    const dismissPreview = () => {
       ignoreRestoredFocus.current = true;
       clearCloseTimer();
       setHoverOpen(false);
+    };
+    const onWindowBlur = () => {
+      windowInactive.current = true;
+      dismissPreview();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") dismissPreview();
     };
     const onWindowFocus = () => {
       windowInactive.current = false;
@@ -862,11 +868,13 @@ export function SidebarFooterQuotaPill({
       if (event.key === "Tab") ignoreRestoredFocus.current = false;
     };
     window.addEventListener("blur", onWindowBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       clearCloseTimer();
       window.removeEventListener("blur", onWindowBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("keydown", onKeyDown, true);
     };
@@ -953,7 +961,7 @@ export function SidebarFooterQuotaPill({
                 aria-description={description || undefined}
                 aria-current={active ? "page" : undefined}
                 onMouseEnter={() => {
-                  if (windowInactive.current) return;
+                  if (windowInactive.current || document.visibilityState === "hidden") return;
                   cancelHoverClose();
                   setHoverOpen(true);
                 }}
@@ -961,6 +969,7 @@ export function SidebarFooterQuotaPill({
                 onFocus={(event) => {
                   if (
                     windowInactive.current ||
+                    document.visibilityState === "hidden" ||
                     (ignoreRestoredFocus.current && event.relatedTarget === null) ||
                     !event.currentTarget.matches(":focus-visible")
                   )

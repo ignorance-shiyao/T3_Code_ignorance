@@ -88,3 +88,44 @@ it("dismisses a visible preview when the window blurs and ignores restored trigg
   await trigger.hover();
   await expect.element(card).toBeVisible();
 });
+
+it("dismisses a quota preview when the document is hidden without a window blur", async () => {
+  usageFixture.navigate.mockClear();
+  await page.viewport(844,540);
+  await using screen=await renderRail();
+  const trigger=screen.getByRole("button",{name:"Open usage details"});
+  const next=screen.getByRole("button",{name:"Next control"});
+  const card=page.getByText("Quota details",{exact:true});
+  const hidden=vi.spyOn(document,"visibilityState","get");
+  try {
+    (next.element() as HTMLElement).focus();
+    await trigger.hover();
+    await expect.element(card).toBeVisible();
+    await act(()=>{
+      hidden.mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.element(card).not.toBeInTheDocument();
+    await next.hover();
+    await trigger.hover();
+    await expect.element(card).not.toBeInTheDocument();
+    await act(()=>{
+      hidden.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect.element(card).not.toBeInTheDocument();
+    await expect.element(next).toHaveFocus();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(trigger).toHaveFocus();
+    await expect.element(card).toBeVisible();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(next).toHaveFocus();
+    await expect.element(card).not.toBeInTheDocument();
+    await next.hover();
+    await trigger.hover();
+    await expect.element(card).toBeVisible();
+    expect(usageFixture.navigate).not.toHaveBeenCalled();
+  } finally {
+    hidden.mockRestore();
+  }
+});
