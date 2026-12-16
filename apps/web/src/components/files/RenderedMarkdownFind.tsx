@@ -404,7 +404,8 @@ export function RenderedMarkdownFind(props: {
   const openFind = () => {
     // A jump of a list that is gone, such as the last file's, never ends.
     jump.current = null;
-    if (document.activeElement !== inputRef.current) previousFocus.current = document.activeElement;
+    // Repeated shortcuts refocus the search; its transient match controls cannot restore focus.
+    if (!open) previousFocus.current = document.activeElement;
     setFind((current) => ({ ...current, open: true, focusId: current.focusId + 1 }));
   };
   const closeFind = () => {
