@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
   BookmarkCheckIcon,
@@ -167,10 +167,13 @@ export function SpacesPage() {
     (thread) => thread.hasPendingApprovals || thread.hasPendingUserInput,
   );
 
-  const leadThread =
-    spaceThreads.find((thread) => thread.id === activeSpaceMeta?.leadThreadId) ??
-    spaceThreads[0] ??
-    null;
+  const leadOptions = spaceThreads.filter((thread) => thread.deletedAt == null);
+  const configuredLeadId = activeSpaceMeta?.leadThreadId;
+  // A missing explicit lead may be temporarily absent from the shell; do not open a different thread.
+  const leadThread = configuredLeadId
+    ? leadOptions.find((thread) => thread.id === configuredLeadId) ?? null
+    : leadOptions[0] ?? null;
+  const leadUnavailable = configuredLeadId !== undefined && leadThread === null;
 
   const handoffEntries = spaceTasks
     .filter((task) => Boolean(task.handoffSummary))
@@ -372,7 +375,7 @@ export function SpacesPage() {
                       {gt`Switching lead thread preserves all space tasks, threads, and decisions.`}
                     </span>
                   </div>
-                  {spaceThreads.length > 0 ? (
+                  {leadOptions.length > 0 ? (
                     <select
                       data-space-lead-select=""
                       aria-label={gt`Lead agent thread`}
@@ -383,14 +386,19 @@ export function SpacesPage() {
                       }}
                       className="h-7 max-w-64 rounded-md border border-border bg-background px-2 text-xs text-foreground"
                     >
-                      {spaceThreads.map((thread) => (
+                      {leadUnavailable ? (
+                        <option value="" disabled><T>Thread unavailable</T></option>
+                      ) : null}
+                      {leadOptions.map((thread) => (
                         <option key={thread.id} value={thread.id}>
                           {thread.title}
                         </option>
                       ))}
                     </select>
                   ) : (
-                    <span className="text-xs text-muted-foreground">{gt`No threads yet`}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {leadUnavailable ? <T>Thread unavailable</T> : gt`No threads yet`}
+                    </span>
                   )}
                 </div>
               </section>
