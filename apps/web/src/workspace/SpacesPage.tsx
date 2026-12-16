@@ -15,7 +15,7 @@ import {
   UserCheckIcon,
   XIcon,
 } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -59,6 +59,7 @@ export function SpacesPage() {
 
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const detailPane = useRef<HTMLElement>(null);
   const [selectedSpaceKey, setSelectedSpaceKey] = useState<string | null>(null);
   const [linkedLimits, setLinkedLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
   const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
@@ -86,6 +87,11 @@ export function SpacesPage() {
   const activeSpaceKey = activeProject
     ? `${activeProject.environmentId}:${activeProject.id}`
     : null;
+  // Only a different project changes the starting position of the shared detail viewport.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reset the DOM scroll position before painting a different space
+  useLayoutEffect(() => {
+    if (detailPane.current) detailPane.current.scrollTop = 0;
+  }, [activeSpaceKey]);
   const clearSearch = () => {
     const selectionExists = projects.some(
       (project) => project.environmentId + ":" + project.id === selectedSpaceKey,
@@ -313,7 +319,7 @@ export function SpacesPage() {
           </div>
         </aside>
 
-        <main className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <main ref={detailPane} className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 py-5">
           {!activeProject || !activeSpaceKey ? (
             <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
               {gt`Select a project to inspect its persistent space.`}
