@@ -124,10 +124,21 @@ export function ReviewCenterPage() {
     id: string,
     state: ReviewItemStatus,
   ) => {
-    // A keyboard user's active action would be removed by the current filter.
-    // Send them back to that filter so they can continue or find the updated item.
-    if (event.detail === 0 && statusFilter !== "all" && statusFilter !== state) {
-      statusControl.current?.focus();
+    if (
+      event.detail === 0 &&
+      event.currentTarget.ownerDocument.activeElement === event.currentTarget
+    ) {
+      if (statusFilter !== "all" && statusFilter !== state) {
+        // The card is about to leave the filtered list.
+        statusControl.current?.focus();
+      } else {
+        // The card stays, but this action may disappear or become its inverse.
+        // Keep the context without arming the new action for a repeated Enter.
+        event.currentTarget
+          .closest("article")
+          ?.querySelector<HTMLElement>("[data-review-item-title]")
+          ?.focus();
+      }
     }
     transitionReviewItem(id, state);
   };
@@ -534,7 +545,13 @@ export function ReviewCenterPage() {
                           <span className="font-mono text-muted-foreground">{item.viewport}</span>
                         ) : null}
                       </div>
-                      <h3 className="mt-1.5 text-sm font-semibold text-foreground">{item.title}</h3>
+                      <h3
+                        data-review-item-title=""
+                        tabIndex={-1}
+                        className="mt-1.5 rounded-sm text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        {item.title}
+                      </h3>
                       {item.targetRef ? (
                         <div className="mt-0.5 truncate font-mono text-2xs text-muted-foreground">
                           {item.targetRef}
