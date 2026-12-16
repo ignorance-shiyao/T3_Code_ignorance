@@ -286,6 +286,24 @@ export function imagesToAttachBesidePastedText(input: {
   return input.files.filter(isPastedImageFile);
 }
 
+/** Preserve prose from a rich message, not a Finder file-name list or an image URL. */
+export function hasRichSvgMessageText(input: {
+  readonly files: ReadonlyArray<File>;
+  readonly plainText: string;
+  readonly htmlHasImageAndText: boolean;
+}): boolean {
+  if (
+    !input.htmlHasImageAndText ||
+    !input.files.some((file) => isSvgAttachment({ name: file.name, mimeType: file.type }))
+  ) {
+    return false;
+  }
+  const names = new Set(input.files.map((file) => file.name));
+  return input.plainText
+    .split(/\r?\n/)
+    .some((line) => line.trim().length > 0 && !names.has(line.trim()));
+}
+
 export function shouldHandleComposerAttachmentPaste(input: {
   readonly files: ReadonlyArray<File>;
   readonly plainText: string;

@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   classifyComposerAttachmentFile,
+  hasRichSvgMessageText,
   imagesToAttachBesidePastedText,
   shouldHandleComposerAttachmentPaste,
 } from "./composerAttachmentFiles";
 
 describe("composer attachment files", () => {
+  it("distinguishes meaningful rich SVG message text from native file metadata", () => {
+    const svg = new File(["<svg/>"], "diagram.svg", { type: "image/svg+xml" });
+    const mixed = { files: [svg], plainText: "Review the diagram", htmlHasImageAndText: true };
+    expect(hasRichSvgMessageText(mixed)).toBe(true);
+    expect(hasRichSvgMessageText({ ...mixed, plainText: svg.name + "\r\n" })).toBe(false);
+    expect(hasRichSvgMessageText({ ...mixed, plainText: "\n  " })).toBe(false);
+    expect(hasRichSvgMessageText({ ...mixed, htmlHasImageAndText: false })).toBe(false);
+    expect(
+      hasRichSvgMessageText({ ...mixed, files: [new File(["a"], "example.png", { type: "image/png" })] }),
+    ).toBe(false);
+  });
+
   it("keeps previewable images providers cannot accept on the file path", () => {
     expect(classifyComposerAttachmentFile({ name: "diagram.svg", type: "image/svg+xml" })).toBe(
       "file",

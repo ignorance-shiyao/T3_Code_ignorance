@@ -159,6 +159,7 @@ import {
   fileAttachmentStagingLimit,
   isPreviewableComposerVideo,
   clipboardHtmlImageContent,
+  hasRichSvgMessageText,
   imagesToAttachBesidePastedText,
   shouldHandleComposerAttachmentPaste,
   readComposerImageBytes,
@@ -3520,10 +3521,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       canAttachFiles && plainText.length > 0
         ? clipboardHtmlImageContent(event.clipboardData.getData("text/html"))
         : "none";
+    const preserveSvgMessageText =
+      canAttachFiles &&
+      !pastedContext &&
+      !bypassAutoAttachment &&
+      folders.length === 0 &&
+      pendingUserInputs.length === 0 &&
+      hasRichSvgMessageText({
+        files,
+        plainText,
+        htmlHasImageAndText: htmlImageContent === "image-and-text",
+      });
     if (
       folders.length > 0 ||
       (canAttachFiles &&
         !pastedContext &&
+        !preserveSvgMessageText &&
         shouldHandleComposerAttachmentPaste({
           files,
           plainText,
@@ -3550,7 +3563,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         htmlImageContent === "image-and-text" ||
         (pastedContext && htmlImageContent === "only-image"),
     });
-    if (imagesBesideText.length > 0) void addComposerAttachments(imagesBesideText);
+    if (preserveSvgMessageText) {
+      // Let the existing paste or its size handling consume the selection before
+      // staging synchronous file chips.
+      const targetKey = attachmentTargetKeyRef.current;
+      queueMicrotask(() => {
+        if (composerMountedRef.current && attachmentTargetKeyRef.current === targetKey) {
+          void addComposerAttachments(files, { focus: false });
+        }
+      });
+    } else if (imagesBesideText.length > 0) {
+      void addComposerAttachments(imagesBesideText);
+    }
     if (pastedContext) return;
     if (!foldPastedText(paste.text, bypassAutoAttachment)) {
       return;
