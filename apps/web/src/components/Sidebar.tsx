@@ -177,7 +177,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
-import { useThreadSearch } from "../state/queries";
+import { normalizeThreadSearchQuery, useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
   readEnvironmentScope,
@@ -1773,7 +1773,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (event.key === "Enter") {
       event.preventDefault();
       const result = threadSearchResults[activeSearchResultIndex];
-      if (result) selectThreadSearchResult(result);
+      if (!result) return;
+      // Keep previous message rows on screen while typing, but Enter confirms the current query.
+      if (
+        threadSearch.query !== normalizeThreadSearchQuery(threadSearchQuery) &&
+        threadSearchMatchByKey.has(
+          threadSearchMatchKey({
+            environmentId: result.environmentId,
+            threadId: result.id,
+          }),
+        )
+      )
+        return;
+      selectThreadSearchResult(result);
     }
   };
 

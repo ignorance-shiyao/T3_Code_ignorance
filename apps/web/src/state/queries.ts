@@ -113,6 +113,11 @@ export function useDebouncedValue<A>(value: A, delayMs: number): A {
  * threads out of the shell, the rows of the best older matches, mounted into the thread list while
  * they show so the caller's own ranking finds them.
  */
+/** Normalize the user's input exactly as the message search request does. */
+export function normalizeThreadSearchQuery(query: string): string {
+  return query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
+}
+
 export function useThreadSearch(
   environmentIds: ReadonlyArray<EnvironmentId>,
   query: string,
@@ -127,7 +132,7 @@ export function useThreadSearch(
   readonly failed: boolean;
 } {
   // A pasted wall of text searches by its start rather than failing the request.
-  const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
+  const normalizedQuery = normalizeThreadSearchQuery(query);
   const scopedEnvironmentIds =
     scope.projectIdsByEnvironment === undefined
       ? environmentIds
