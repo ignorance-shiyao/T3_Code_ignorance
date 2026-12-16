@@ -114,8 +114,12 @@ it("does not open another conversation when an explicitly chosen lead is unavail
     "unavailable configured lead must not offer a different lead destination",
   ).toBeNull();
   await expect.element(select).toHaveValue("");
-  await expect.element(screen.getByRole("option", { name: "Thread unavailable" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /^Alpha handoff/ }).element().textContent).not.toContain("Lead");
+  await expect
+    .element(screen.getByRole("option", { name: "Thread unavailable" }))
+    .toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /^Alpha handoff/ }).element().textContent).not.toContain(
+    "Lead",
+  );
   await screen.getByRole("link", { name: /^Alpha handoff/ }).click();
   expect(navigate).toHaveBeenCalledExactlyOnceWith({
     to: "/$environmentId/$threadId",

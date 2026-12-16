@@ -135,7 +135,8 @@ function HomeThreadDecisionCard({
   // The queue shell and live projection can update separately. Never present
   // controls for a different kind of request underneath this card's status.
   const activeApproval = item.kind === "approval" ? (pendingRequests?.approvals[0] ?? null) : null;
-  const activeUserInput = item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
+  const activeUserInput =
+    item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
   const userInputUnavailable = activeUserInput?.responseCapability === "not_resumable";
 
   const handleApproval = async (
@@ -312,9 +313,7 @@ function HomeThreadDecisionCard({
                   size="xs"
                   variant="outline"
                   disabled={
-                    busyId === activeUserInput.requestId ||
-                    !canOperate ||
-                    userInputUnavailable
+                    busyId === activeUserInput.requestId || !canOperate || userInputUnavailable
                   }
                   onClick={() =>
                     void handleUserInputAnswer(
@@ -348,7 +347,9 @@ function HomeThreadDecisionCard({
                   }))
                 }
                 placeholder={gt`Write a quick reply...`}
-                disabled={busyId === activeUserInput.requestId || !canOperate || userInputUnavailable}
+                disabled={
+                  busyId === activeUserInput.requestId || !canOperate || userInputUnavailable
+                }
               />
               <Button
                 type="submit"
@@ -511,24 +512,30 @@ export function HomePage() {
     nowMs: now,
   });
 
-  const projectQueueItems = visibleProjectFilter === "all"
-    ? queue.items
-    : queue.items.filter(
-        (item) =>
-          item.environmentId !== undefined &&
-          item.projectId !== undefined &&
-          `${item.environmentId}:${item.projectId}` === visibleProjectFilter,
-      );
-  const counts = visibleProjectFilter === "all"
-    ? queue.counts
-    : projectQueueItems.reduce<Record<DecisionKind, number>>((counts, item) => {
-        counts[item.kind] += 1;
-        return counts;
-      }, { approval: 0, question: 0, board_review: 0, failed: 0, low_quota: 0 });
+  const projectQueueItems =
+    visibleProjectFilter === "all"
+      ? queue.items
+      : queue.items.filter(
+          (item) =>
+            item.environmentId !== undefined &&
+            item.projectId !== undefined &&
+            `${item.environmentId}:${item.projectId}` === visibleProjectFilter,
+        );
+  const counts =
+    visibleProjectFilter === "all"
+      ? queue.counts
+      : projectQueueItems.reduce<Record<DecisionKind, number>>(
+          (counts, item) => {
+            counts[item.kind] += 1;
+            return counts;
+          },
+          { approval: 0, question: 0, board_review: 0, failed: 0, low_quota: 0 },
+        );
   const visibleKindFilter = kindFilter === "all" || counts[kindFilter] > 0 ? kindFilter : "all";
-  const filteredQueueItems = visibleKindFilter === "all"
-    ? projectQueueItems
-    : projectQueueItems.filter((item) => item.kind === visibleKindFilter);
+  const filteredQueueItems =
+    visibleKindFilter === "all"
+      ? projectQueueItems
+      : projectQueueItems.filter((item) => item.kind === visibleKindFilter);
 
   const runningThreads = uniqueThreads
     .filter(
@@ -833,7 +840,12 @@ export function HomePage() {
 
                       <div className="flex items-center gap-1.5 @max-[20rem]/queue-summary:ms-auto @max-[20rem]/queue-summary:max-w-full @max-[20rem]/queue-summary:flex-wrap @max-[20rem]/queue-summary:justify-end">
                         {item.kind === "board_review" ? (
-                          <Button size="xs" variant="outline" className={NARROW_QUEUE_TOUCH_TARGET} render={<Link to="/agent-board" search={reviewSearch} />}>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className={NARROW_QUEUE_TOUCH_TARGET}
+                            render={<Link to="/agent-board" search={reviewSearch} />}
+                          >
                             {gt`Review task`}
                           </Button>
                         ) : item.kind === "low_quota" ? (

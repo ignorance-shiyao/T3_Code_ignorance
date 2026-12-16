@@ -121,7 +121,9 @@ export function ReviewCenterPage() {
     [thread.title, projectTitle(thread)].some((label) =>
       label.toLocaleLowerCase().includes(targetQuery),
     );
-  const matchingThreads = targetQuery ? availableThreads.filter(matchesTargetQuery) : availableThreads;
+  const matchingThreads = targetQuery
+    ? availableThreads.filter(matchesTargetQuery)
+    : availableThreads;
   const threadOptions = matchingThreads.slice(0, recentThreadOptionLimit);
   // Keep the actual destination visible even when the current lookup doesn't match it.
   // Searching only narrows the options; the native select still owns the selected destination.

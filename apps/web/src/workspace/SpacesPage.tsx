@@ -86,13 +86,15 @@ export function SpacesPage({
     scope: string;
     value: string;
     limit: number;
-  } | null>(() => initialEntryContext?.linkedSearch
-    ? {
-        scope: initialEntryContext.projectKey,
-        value: initialEntryContext.linkedSearch,
-        limit: linkedThreadBatchSize,
-      }
-    : null);
+  } | null>(() =>
+    initialEntryContext?.linkedSearch
+      ? {
+          scope: initialEntryContext.projectKey,
+          value: initialEntryContext.linkedSearch,
+          limit: linkedThreadBatchSize,
+        }
+      : null,
+  );
   const linkedSearchRef = useRef<HTMLInputElement>(null);
   const pendingLinkedFocus = useRef<{ spaceKey: string; threadId: ThreadId } | null>(null);
   const pendingLinkedMoreFocus = useRef<string | null>(null);
@@ -164,7 +166,7 @@ export function SpacesPage({
     ? spaceThreads.filter((thread) => thread.title.toLowerCase().includes(linkedQuery))
     : spaceThreads;
   const linkedLimit = linkedQuery
-    ? currentLinkedFilter?.limit ?? linkedThreadBatchSize
+    ? (currentLinkedFilter?.limit ?? linkedThreadBatchSize)
     : (activeSpaceKey && linkedLimits.get(activeSpaceKey)) || linkedThreadBatchSize;
 
   const updateLinkedSearch = (value: string) => {
@@ -197,7 +199,9 @@ export function SpacesPage({
       linkedList.current.scrollTop = 0;
       // The first row survives collapsing a list that shrank while expanded.
       if (!hasMoreAfterCollapse) {
-        linkedList.current.querySelector<HTMLAnchorElement>("a[href]")?.focus({ preventScroll: true });
+        linkedList.current
+          .querySelector<HTMLAnchorElement>("a[href]")
+          ?.focus({ preventScroll: true });
       }
     }
     if (linkedQuery && currentLinkedFilter) {
@@ -401,7 +405,7 @@ export function SpacesPage({
                     >
                       <span className="truncate text-xs font-medium">{project.title}</span>
                       {environmentLabel ? (
-                        <span className="mt-0.5 w-full truncate text-2xs text-muted-foreground" title={environmentLabel}>
+                        <span className="mt-0.5 w-full truncate text-2xs text-muted-foreground">
                           {environmentLabel}
                         </span>
                       ) : null}
@@ -435,7 +439,9 @@ export function SpacesPage({
                       {activeProject.title}
                     </h2>
                     {activeEnvironmentLabel ? (
-                      <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{activeEnvironmentLabel}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                        {activeEnvironmentLabel}
+                      </p>
                     ) : null}
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {gt`${spaceThreads.length} threads · ${spaceTasks.length} tasks`}
@@ -521,14 +527,19 @@ export function SpacesPage({
                         className="flex w-full items-center justify-between gap-2 rounded-lg bg-background/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
                         <span className="grid min-w-0 gap-0.5">
-                          <span className="truncate font-medium text-foreground">{thread.title}</span>
+                          <span className="truncate font-medium text-foreground">
+                            {thread.title}
+                          </span>
                           <span className="text-3xs text-muted-foreground">
                             {thread.hasPendingApprovals
                               ? m(msg("Pending Approval"))
                               : m(msg("Awaiting Input"))}
                           </span>
                         </span>
-                        <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                        <ArrowUpRightIcon
+                          aria-hidden
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
                       </button>
                     ))}
                   </div>
@@ -568,7 +579,8 @@ export function SpacesPage({
                               event.shiftKey ||
                               event.nativeEvent.isComposing ||
                               event.keyCode === 229
-                            ) return;
+                            )
+                              return;
                             event.preventDefault();
                             event.stopPropagation();
                             updateLinkedSearch("");
@@ -595,7 +607,10 @@ export function SpacesPage({
                       {matchingLinkedThreads.length === 0 ? (
                         <p className="mt-3 text-xs text-muted-foreground">{gt`No threads found`}</p>
                       ) : null}
-                      <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto empty:mt-0">
+                      <div
+                        ref={linkedList}
+                        className="mt-3 max-h-64 space-y-1.5 overflow-y-auto empty:mt-0"
+                      >
                         {matchingLinkedThreads.slice(0, linkedLimit).map((thread) => (
                           <Link
                             key={thread.id}
@@ -614,9 +629,14 @@ export function SpacesPage({
                             }}
                             onClick={(event) => {
                               if (
-                                event.defaultPrevented || event.button !== 0 || event.metaKey ||
-                                event.ctrlKey || event.shiftKey || event.altKey
-                              ) return;
+                                event.defaultPrevented ||
+                                event.button !== 0 ||
+                                event.metaKey ||
+                                event.ctrlKey ||
+                                event.shiftKey ||
+                                event.altKey
+                              )
+                                return;
                               event.preventDefault();
                               openThread(thread.environmentId, thread.id);
                             }}
@@ -633,7 +653,8 @@ export function SpacesPage({
                           </Link>
                         ))}
                       </div>
-                      {matchingLinkedThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (
+                      {matchingLinkedThreads.length > linkedLimit ||
+                      linkedLimit > linkedThreadBatchSize ? (
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           {matchingLinkedThreads.length > linkedLimit ? (
                             <Button
@@ -779,9 +800,12 @@ export function SpacesPage({
                         <div className="text-2xs font-medium text-muted-foreground">
                           <Link
                             to="/agent-board"
-                            search={{ task: entry.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
+                            search={{
+                              task: entry.id,
+                              ...(activeSpaceKey ? { project: activeSpaceKey } : {}),
+                            }}
                             onClick={(event) => openProjectBoard(event, entry.id)}
-                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                           >
                             {entry.taskTitle}
                           </Link>

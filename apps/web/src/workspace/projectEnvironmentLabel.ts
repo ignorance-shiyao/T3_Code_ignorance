@@ -19,8 +19,11 @@ export function projectEnvironmentLabels(
   const environmentLabels = new Map(
     environmentIdentities.flatMap(({ environmentId, label }) => {
       const name = label.trim();
-      const opaque = !name || name.toLowerCase() === environmentId.toLowerCase() ||
-        name.includes("://") || /^(?:[~/\\]|[a-z]:[\\/])/i.test(name);
+      const opaque =
+        !name ||
+        name.toLowerCase() === environmentId.toLowerCase() ||
+        name.includes("://") ||
+        /^(?:[~/\\]|[a-z]:[\\/])/i.test(name);
       return opaque ? [] : [[environmentId, name] as const];
     }),
   );
@@ -36,8 +39,11 @@ export function projectEnvironmentLabels(
     const label = environmentLabels.get(project.environmentId);
     if (!scopes || scopes.size < 2 || !label) return "";
     return [...scopes].some(
-      (scope) => scope !== project.environmentId &&
+      (scope) =>
+        scope !== project.environmentId &&
         environmentLabels.get(scope)?.toLowerCase() === label.toLowerCase(),
-    ) ? "" : label;
+    )
+      ? ""
+      : label;
   };
 }
