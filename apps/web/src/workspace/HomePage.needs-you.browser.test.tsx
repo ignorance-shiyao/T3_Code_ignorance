@@ -1,7 +1,7 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { HomePage } from "./HomePage";
@@ -505,3 +505,131 @@ it("leaves pointer triage on its existing native path", async () => {
   await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
   expect(document.activeElement).not.toBe(beta.element());
 });
+
+function visibleQuotaHeading(node: Element): boolean {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const box = node.getBoundingClientRect();
+  const lines = Array.from(range.getClientRects());
+  return lines.length > 0 && lines.every(
+    (line) =>
+      line.width > 0 &&
+      line.left >= box.left - 1 &&
+      line.right <= box.right + 1 &&
+      line.top >= box.top - 1 &&
+      line.bottom <= box.bottom + 1,
+  );
+}
+
+function quotaActions(card: ReturnType<typeof quotaCard>) {
+  return [
+    card.getByRole("link", { name: "Check usage", exact: true }).element(),
+    card.getByRole("button", { name: "Snooze for 1 hour", exact: true }).element(),
+    card.getByRole("button", { name: "Ignore", exact: true }).element(),
+  ];
+}
+
+function targetIsHit(node: Element) {
+  const r = node.getBoundingClientRect();
+  return Boolean(node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
+}
+
+it.each(triageViews)("keeps the ordinary queue title and actions readable without horizontal scrolling ($width)", async ({ width, style }) => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const appearance = getThemeSnapshot().appearanceMode;
+  const preferences = readUiStylePreferences();
+  using triage = isolateTriage([betaQuota]);
+  try {
+    await page.viewport(width, width > 600 ? 850 : 690);
+    await act(() => {
+      setAppearanceMode(style === "liquid-glass" ? "dark" : "light");
+      updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false });
+    });
+    await using screen = await render(<HomePage />);
+    const card = quotaCard(screen, betaQuota.label);
+    const title = card.getByText(betaQuota.label, { exact: true }).element();
+    const actions = quotaActions(card);
+    title.scrollIntoView({ block: "center" });
+    await expect.poll(() => visibleQuotaHeading(title)).toBe(true);
+    const titleBox = title.getBoundingClientRect();
+    const actionBoxes = actions.map((node) => node.getBoundingClientRect());
+    const wrapper = card.element();
+    const bounds = wrapper.getBoundingClientRect();
+    expect(wrapper.scrollWidth).toBeLessThanOrEqual(wrapper.clientWidth + 1);
+    for (const [i, action] of actionBoxes.entries()) {
+      expect(action.left).toBeGreaterThanOrEqual(bounds.left);
+      expect(action.right).toBeLessThanOrEqual(bounds.right);
+      expect(targetIsHit(actions[i]!)).toBe(true);
+      if (width < 400) expect(action.top).toBeGreaterThan(titleBox.bottom);
+      else expect(action.top).toBeLessThan(titleBox.bottom);
+    }
+    (actions[0] as HTMLElement).focus();
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(actions[1]);
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(actions[2]);
+    expect(localStorage.getItem(DISMISSED_STORAGE_KEY)).toBeNull();
+  } finally {
+    await act(() => {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(preferences);
+    });
+    await page.viewport(viewport.width, viewport.height);
+  }
+});
+
+async function tapQuotaAction(node: Element) {
+  const rect = node.getBoundingClientRect();
+  let x = rect.left + rect.width / 2;
+  let y = rect.top + rect.height / 2;
+  for (let current = window; current.frameElement; current = current.parent as Window & typeof globalThis) {
+    const frame = current.frameElement.getBoundingClientRect();
+    x += frame.left + current.frameElement.clientLeft;
+    y += frame.top + current.frameElement.clientTop;
+  }
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+it("gives narrow touch actions separate 44px targets and activates only the tapped quota", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const preferences = readUiStylePreferences();
+  using triage = isolateTriage([alphaQuota, betaQuota]);
+  try {
+    await page.viewport(320, 690);
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await expect.poll(() => matchMedia("(pointer: coarse)").matches).toBe(true);
+    await act(() => updateUiStylePreferences({ uiStyle: "flat", reducedMotion: true }));
+    await using screen = await render(<HomePage />);
+    const card = quotaCard(screen, alphaQuota.label);
+    card.element().scrollIntoView({ block: "center" });
+    const actions = quotaActions(card);
+    for (const [index, node] of actions.entries()) {
+      const r = node.getBoundingClientRect();
+      expect(r.width).toBeGreaterThanOrEqual(44);
+      expect(r.height).toBeGreaterThanOrEqual(44);
+      expect(targetIsHit(node)).toBe(true);
+      for (const other of actions.slice(index + 1)) {
+        const o = other.getBoundingClientRect();
+        expect(Math.min(r.right, o.right) <= Math.max(r.left, o.left) || Math.min(r.bottom, o.bottom) <= Math.max(r.top, o.top)).toBe(true);
+      }
+    }
+    const pointerTypes: string[] = [];
+    const onPointer = (event: PointerEvent) => pointerTypes.push(event.pointerType);
+    document.addEventListener("pointerdown", onPointer, true);
+    try {
+      await tapQuotaAction(actions[2]!);
+    } finally {
+      document.removeEventListener("pointerdown", onPointer, true);
+    }
+    expect(pointerTypes).toEqual(["touch"]);
+    await expect.element(screen.getByText(alphaQuota.label, { exact: true })).not.toBeInTheDocument();
+    await expect.element(screen.getByText(betaQuota.label, { exact: true })).toBeVisible();
+    expect(JSON.parse(localStorage.getItem(DISMISSED_STORAGE_KEY) ?? "[]")).toEqual(["quota:r193-alpha:low_quota:10"]);
+    expect(localStorage.getItem(snoozedStorage)).toBeNull();
+  } finally {
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await act(() => updateUiStylePreferences(preferences));
+    await page.viewport(viewport.width, viewport.height);
+  }
+}, 20_000);

@@ -394,6 +394,9 @@ function HomeThreadDecisionCard({
   );
 }
 
+const NARROW_QUEUE_TOUCH_TARGET =
+  "@max-[20rem]/queue-summary:pointer-coarse:min-h-11 @max-[20rem]/queue-summary:pointer-coarse:min-w-11";
+
 export function HomePage() {
   const gt = useGT();
   const navigate = useNavigate();
@@ -777,9 +780,9 @@ export function HomePage() {
                       data-home-queue-summary=""
                       aria-label={item.title}
                       tabIndex={-1}
-                      className="ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+                      className="@container/queue-summary ade-glass-surface flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
                     >
-                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5 @max-[20rem]/queue-summary:basis-full">
                         {item.kind === "board_review" ? (
                           <PanelsTopLeftIcon className="mt-0.5 size-4 shrink-0 text-primary" />
                         ) : item.kind === "failed" ? (
@@ -788,7 +791,7 @@ export function HomePage() {
                           <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="truncate text-sm font-medium text-foreground">
+                          <div className="truncate text-sm font-medium text-foreground @max-[20rem]/queue-summary:line-clamp-2 @max-[20rem]/queue-summary:whitespace-normal @max-[20rem]/queue-summary:break-words">
                             {item.title}
                           </div>
                           {item.subtitle ? (
@@ -799,13 +802,13 @@ export function HomePage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 @max-[20rem]/queue-summary:ms-auto @max-[20rem]/queue-summary:max-w-full @max-[20rem]/queue-summary:flex-wrap @max-[20rem]/queue-summary:justify-end">
                         {item.kind === "board_review" ? (
-                          <Button size="xs" variant="outline" render={<Link to="/agent-board" />}>
+                          <Button size="xs" variant="outline" className={NARROW_QUEUE_TOUCH_TARGET} render={<Link to="/agent-board" />}>
                             {gt`Review task`}
                           </Button>
                         ) : item.kind === "low_quota" ? (
-                          <Button size="xs" variant="outline" render={<Link to="/usage" />}>
+                          <Button size="xs" variant="outline" className={NARROW_QUEUE_TOUCH_TARGET} render={<Link to="/usage" />}>
                             {gt`Check usage`}
                           </Button>
                         ) : item.environmentId && item.threadId ? (
@@ -813,6 +816,7 @@ export function HomePage() {
                             type="button"
                             size="xs"
                             variant="outline"
+                            className={NARROW_QUEUE_TOUCH_TARGET}
                             onClick={() => openThread(item.environmentId!, item.threadId!)}
                           >
                             {gt`Inspect`}
@@ -822,6 +826,7 @@ export function HomePage() {
                           type="button"
                           size="icon-xs"
                           variant="ghost"
+                          className={NARROW_QUEUE_TOUCH_TARGET}
                           aria-label={gt`Snooze for 1 hour`}
                           onClick={(event) =>
                             triageSummary(event, () => snoozeDecisionKey(item.dismissKey, 60 * 60 * 1000))
@@ -833,6 +838,7 @@ export function HomePage() {
                           type="button"
                           size="icon-xs"
                           variant="ghost"
+                          className={NARROW_QUEUE_TOUCH_TARGET}
                           aria-label={gt`Ignore`}
                           onClick={(event) =>
                             triageSummary(event, () => dismissDecisionKey(item.dismissKey))
