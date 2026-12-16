@@ -22,6 +22,7 @@ import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useProjects } from "../state/entities";
+import { useEnvironmentIdentities } from "../state/environments";
 import { environmentThreadShells } from "../state/threads";
 import {
   T3GlassLens,
@@ -64,6 +65,7 @@ export function ReviewCenterPage() {
   const navigate = useNavigate();
   const webglGlassActive = useWebGL2GlassActive();
   const projects = useProjects();
+  const environments = useEnvironmentIdentities();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const items = useReviewCenterItems();
@@ -106,6 +108,30 @@ export function ReviewCenterPage() {
   if (selectedThread && !threadOptions.includes(selectedThread)) {
     threadOptions[19] = selectedThread;
   }
+
+  // Native option values are scoped already. Make duplicate visible labels scoped too,
+  // using only display names that are needed to distinguish the current choices.
+  const projectTitles = new Map(
+    projects.map((project) => [`${project.environmentId}:${project.id}`, project.title.trim()]),
+  );
+  const environmentLabels = new Map(
+    environments.map((environment) => [environment.environmentId, environment.label.trim()]),
+  );
+  const projectTitle = (thread: (typeof threadOptions)[number]) =>
+    projectTitles.get(`${thread.environmentId}:${thread.projectId}`) ?? "";
+  const threadOptionLabel = (thread: (typeof threadOptions)[number]) => {
+    const sameTitle = threadOptions.filter((candidate) => candidate.title === thread.title);
+    if (sameTitle.length < 2) return thread.title;
+
+    const project = projectTitle(thread);
+    const showProject = sameTitle.some((candidate) => projectTitle(candidate) !== project);
+    const showEnvironment = sameTitle.some(
+      (candidate) =>
+        candidate.environmentId !== thread.environmentId && projectTitle(candidate) === project,
+    );
+    const environment = showEnvironment ? (environmentLabels.get(thread.environmentId) ?? "") : "";
+    return [thread.title, showProject ? project : "", environment].filter(Boolean).join(" · ");
+  };
 
   const visibleItems = items.filter((item) => {
     if (kindFilter !== "all" && item.kind !== kindFilter) return false;
@@ -261,7 +287,7 @@ export function ReviewCenterPage() {
                 const key = `${thread.environmentId}:${thread.id}`;
                 return (
                   <option key={key} value={key}>
-                    {thread.title}
+                    {threadOptionLabel(thread)}
                   </option>
                 );
               })}
