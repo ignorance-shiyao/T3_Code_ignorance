@@ -424,6 +424,16 @@ export function UsagePage() {
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
   );
+  // An empty merge is not a measured zero when every readable environment
+  // failed. Keep available summaries, including the previous window while loading.
+  const noReportedUsage =
+    canReadDiagnostics &&
+    selectedEnvironments.every(
+      (environment) =>
+        !environment.canReadDiagnostics ||
+        (environment.error !== null && !environment.isPending && environment.summary === null),
+    ) &&
+    !shown?.environments.some((environment) => environment.summary !== null);
 
   const updatePreferences = (patch: Partial<UsagePagePreferences>) => {
     const nextPreferences = { ...preferences, ...patch };
@@ -918,15 +928,22 @@ export function UsagePage() {
               />
             ) : shown === null ? (
               <UsageSkeleton />
-            ) : !canReadDiagnostics ? (
-              <div className="space-y-2 py-12 text-center text-sm text-muted-foreground">
-                {selectedEnvironments.map((environment) => (
-                  <p key={environment.environmentId}>
-                    {selectedEnvironments.length > 1
-                      ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
-                      : environment.error}
-                  </p>
-                ))}
+            ) : !canReadDiagnostics || noReportedUsage ? (
+              <div
+                role={noReportedUsage ? "status" : undefined}
+                className="space-y-2 py-12 text-center text-sm text-muted-foreground"
+              >
+                {selectedEnvironments.map((environment) =>
+                  noReportedUsage && (!environment.canReadDiagnostics || environment.error === null)
+                    ? null
+                    : (
+                        <p key={environment.environmentId}>
+                          {selectedEnvironments.length > 1
+                            ? gt`${{ environment: environment.label }}: ${{ error: environment.error }}`
+                            : environment.error}
+                        </p>
+                      ),
+                )}
               </div>
             ) : (
               <UsageOverview
