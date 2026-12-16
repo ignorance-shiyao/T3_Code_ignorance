@@ -56,6 +56,8 @@ import { type FormEvent, useLayoutEffect, useRef, useState, useSyncExternalStore
 import { cn, randomUUID } from "../../lib/utils";
 import { useProjects, useThreadProjection } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
+import { environmentSummaries } from "../../state/presentation";
+import { projectEnvironmentLabels } from "../../workspace/projectEnvironmentLabel";
 import {
   environmentThreadShells,
   environmentThreadStateAtom,
@@ -111,6 +113,7 @@ interface BoardSelectOption {
   readonly value: string;
   readonly label: string;
   readonly dotClass?: string;
+  readonly scopeLabel?: { readonly project: string; readonly environment: string };
 }
 
 function BoardSelect({
@@ -132,15 +135,20 @@ function BoardSelect({
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find((opt) => opt.value === value);
+  const compactScopeLabel = compact ? selected?.scopeLabel : undefined;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <button
             type="button"
-            className={`inline-flex items-center justify-between gap-2 rounded-lg border border-input bg-background text-left shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none ${
-              compact ? "h-8 px-2.5 text-xs font-medium" : "h-9 w-full px-3 text-sm"
-            } ${className}`}
+            aria-label={compactScopeLabel ? selected?.label : undefined}
+            className={cn(
+              "inline-flex items-center justify-between gap-2 rounded-lg border border-input bg-background text-left shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none",
+              compact ? "h-8 px-2.5 text-xs font-medium" : "h-9 w-full px-3 text-sm",
+              className,
+              compactScopeLabel && "max-[480px]:max-w-36",
+            )}
           />
         }
       >
@@ -149,10 +157,19 @@ function BoardSelect({
             <span className={`size-2 shrink-0 rounded-full ${selected.dotClass}`} />
           )}
           <span
-            className={selected ? "truncate text-foreground" : "truncate text-muted-foreground"}
+            className={cn(
+              selected ? "truncate text-foreground" : "truncate text-muted-foreground",
+              compactScopeLabel && "max-[480px]:hidden",
+            )}
           >
             {selected?.label ?? placeholder ?? ""}
           </span>
+          {compactScopeLabel ? (
+            <span aria-hidden="true" className="grid min-w-0 grid-rows-2 leading-3 min-[481px]:hidden">
+              <span className="truncate text-foreground">{compactScopeLabel.project}</span>
+              <span className="truncate text-3xs text-muted-foreground">{compactScopeLabel.environment}</span>
+            </span>
+          ) : null}
         </span>
         <ChevronDownIcon
           aria-hidden="true"
@@ -350,6 +367,16 @@ export function AgentBoardPage({
   const tasks = readTasks(snapshot);
   const entryTask = tasks?.find((task) => task.id === initialTaskId);
   const projects = useProjects().filter((project) => !project.archivedAt && !project.isScratch);
+  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom);
+  const environmentLabel = projectEnvironmentLabels(projects, environmentIdentities);
+  const projectOptions = projects.map((project) => {
+    const display = environmentLabel(project);
+    return {
+      value: scopedKey(project.environmentId, project.id),
+      label: display ? `${project.title} · ${display}` : project.title,
+      ...(display ? { scopeLabel: { project: project.title, environment: display } } : {}),
+    };
+  });
   const providers = useEnvironmentProviders();
   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
@@ -1161,10 +1188,7 @@ export function AgentBoardPage({
                   onChange={setFilter}
                   options={[
                     { value: "", label: gt`All projects` },
-                    ...projects.map((project) => ({
-                      value: projectKey(project),
-                      label: project.title,
-                    })),
+                    ...projectOptions,
                   ]}
                 />
                 <BoardSelect
@@ -1644,6 +1668,7 @@ export function AgentBoardPage({
       {creating && (
         <CreateTaskModal
           projects={projects}
+          projectOptions={projectOptions}
           providers={providers}
           defaultProjectKey={filter || (projects[0] ? projectKey(projects[0]) : "")}
           priorityLabels={priorityLabels}
@@ -2636,6 +2661,7 @@ function TaskDetails({
 
 function CreateTaskModal({
   projects,
+  projectOptions,
   providers,
   defaultProjectKey,
   priorityLabels,
@@ -2645,6 +2671,7 @@ function CreateTaskModal({
   onSubmit,
 }: {
   projects: readonly EnvironmentProject[];
+  projectOptions: readonly BoardSelectOption[];
   providers: ReadonlyMap<string, readonly ServerProvider[]>;
   defaultProjectKey: string;
   priorityLabels: Record<BoardPriority, string>;
@@ -2842,10 +2869,8 @@ function CreateTaskModal({
                   value={projectKeyValue}
                   onChange={setProjectKeyValue}
                   placeholder={gt`Choose a project`}
-                  options={projects.map((project) => ({
-                    value: scopedKey(project.environmentId, project.id),
-                    label: project.title,
-                  }))}
+                  wrapOptions
+                  options={projectOptions}
                 />
               </div>
 

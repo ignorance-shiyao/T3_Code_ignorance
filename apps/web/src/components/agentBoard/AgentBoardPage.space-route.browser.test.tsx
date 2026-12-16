@@ -11,6 +11,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
+import { environmentSummaries } from "../../state/presentation";
 import { render } from "../../../test/render";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 import { SpacesPage } from "../../workspace/SpacesPage";
@@ -19,7 +20,7 @@ import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
 import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 import type { BoardTask } from "./boardState";
 
-const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
+const { startTurn, scopeLabels } = vi.hoisted(() => ({ startTurn: vi.fn(), scopeLabels: { mode: "normal" } }));
 const alphaEnvironment = EnvironmentId.make("alpha-env");
 const otherEnvironment = EnvironmentId.make("other-env");
 const projectId = ProjectId.make("shared-project-id");
@@ -37,14 +38,14 @@ vi.mock("../../state/entities", () => ({
     {
       id: projectId,
       environmentId: otherEnvironment,
-      title: "Remote space",
+      title: scopeLabels.mode === "normal" ? "Remote space" : "Shared synthesis",
       workspaceRoot: "/fixture-remote",
       defaultModelSelection: { instanceId, model: "fixture" },
     },
     {
       id: projectId,
       environmentId: alphaEnvironment,
-      title: "Alpha space",
+      title: scopeLabels.mode === "normal" ? "Alpha space" : "Shared synthesis",
       workspaceRoot: "/fixture-alpha",
       defaultModelSelection: { instanceId, model: "fixture" },
     },
@@ -57,6 +58,17 @@ vi.mock("../../state/entities", () => ({
     },
   ],
 }));
+vi.mock(import("@effect/atom-react"), async (original) => {
+  const actual=await original();
+  return {
+    ...actual,
+    useAtomValue: ((atom: Parameters<typeof actual.useAtomValue>[0]) =>
+      atom===environmentSummaries.identitiesAtom && scopeLabels.mode!=="normal"
+        ? [{environmentId:otherEnvironment,label:scopeLabels.mode==="unsafe"?"/synthetic/HiddenLabel":"Remote workstation"},
+           {environmentId:alphaEnvironment,label:scopeLabels.mode==="identical"?"Remote workstation":"Local workstation"}]
+        : actual.useAtomValue(atom)) as typeof actual.useAtomValue,
+  };
+});
 vi.mock("../../state/environments", () => ({
   useEnvironments: () => ({ environments: [] }),
   useEnvironmentProviders: () => new Map(),
@@ -399,3 +411,67 @@ it("does not route an unavailable project's Home review to a different accessibl
   expect(localStorage.getItem(boardKey)).toBe(fixture.taskJson);
   expect(startTurn).not.toHaveBeenCalled();
 });
+
+const filterChoices = [
+  { width: 390, theme: "liquid-glass", action: "filter" },
+  { width: 1390, theme: "flat", action: "new task" },
+] as const;
+
+it.each(filterChoices)("disambiguates same-named scoped projects in $action", async ({width,theme,action}) => {
+  using _storage=arrangeStorage();
+  const appearance=getThemeSnapshot().appearanceMode;
+  const prefs=readUiStylePreferences();
+  scopeLabels.mode="duplicate";
+  try {
+    await page.viewport(width,844);
+    setAppearanceMode(theme==="flat"?"light":"dark");
+    updateUiStylePreferences({uiStyle:theme,reducedTransparency:false,reducedMotion:true});
+    const router=makeRouter(`/agent-board?project=${encodeURIComponent(alphaKey)}`);
+    await using screen=await render(<div style={{height:"100dvh",width:"100%"}}><RouterProvider router={router}/></div>,{router:false});
+    const title=action==="filter"?screen:page.getByRole("dialog",{name:"New task",exact:true});
+    if (action==="new task") await screen.getByRole("button",{name:"New task",exact:true}).filter({hasText:"New task"}).click();
+    const trigger=title.getByRole("button",{name:/^Shared synthesis(?: · Local workstation)?$/});
+    await expect.element(trigger).toBeVisible();
+    (trigger.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(()=>document.querySelectorAll('[data-slot="popover-popup"][data-open]').length).toBe(1);
+    const popup=document.querySelector<HTMLElement>('[data-slot="popover-popup"][data-open]');
+    expect(popup).not.toBeNull();
+    const options=[...popup!.querySelectorAll("button")];
+    const labels=options.map((node)=>node.textContent?.trim());
+    expect(labels).toContain("Shared synthesis · Remote workstation");
+    expect(labels).toContain("Shared synthesis · Local workstation");
+    expect(labels).toContain("Sibling space");
+    const target=options.find((node)=>node.textContent?.trim()==="Shared synthesis · Remote workstation")!;
+    target.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(title.getByRole("button",{name:"Shared synthesis · Remote workstation",exact:true})).toBeVisible();
+    if (action==="filter") {
+      await expect.element(screen.getByRole("table").getByText("Remote scope task",{exact:true})).toBeVisible();
+      await expect.element(screen.getByRole("table").getByText("Alpha scope task",{exact:true})).not.toBeInTheDocument();
+      const selected=title.getByRole("button",{name:"Shared synthesis · Remote workstation",exact:true}).element();
+      const priority=screen.getByRole("button",{name:"All priorities",exact:true});
+      await expect.element(priority).toBeVisible();
+      const rect=selected.getBoundingClientRect();
+      const priorityRect=priority.element().getBoundingClientRect();
+      expect(Math.abs(rect.top-priorityRect.top),"Selected project and priority stay on the same 390px row").toBeLessThan(2);
+      expect(rect.right).toBeLessThanOrEqual(priorityRect.left);
+      const scope=[...selected.querySelectorAll('span[aria-hidden="true"] span')].find((el)=>el.textContent==="Remote workstation");
+      expect(scope?.getBoundingClientRect().width,"Visible mobile environment hint").toBeGreaterThan(0);
+      (priority.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByRole("button",{name:/P0 · High/})).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+    } else {
+      await page.getByRole("dialog").getByRole("button",{name:"Cancel",exact:true}).click();
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await expect.element(screen.getByRole("table").getByText("Alpha scope task",{exact:true})).toBeVisible();
+    }
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    scopeLabels.mode="normal";
+    setAppearanceMode(appearance);
+    updateUiStylePreferences(prefs);
+  }
+},20000);
