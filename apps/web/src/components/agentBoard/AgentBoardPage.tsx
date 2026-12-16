@@ -359,10 +359,6 @@ export function AgentBoardPage({
   const [filterOverride, setFilterOverride] = useState<string | null>(
     () => initialProjectFilterOverride ?? null,
   );
-  const setFilter = (next: string) => {
-    setFilterOverride(next);
-    onProjectFilterChange?.(next);
-  };
   // Keep a Space's scope only when it owns the linked task. Standalone or
   // conflicting task links still open the requested inspector on the global board.
   const linkedProject = projects.find(
@@ -492,6 +488,20 @@ export function AgentBoardPage({
       : [];
   });
   const active = tasks?.find((task) => task.id === selected);
+  const setFilter = (next: string) => {
+    // The project chooser changes the task workspace deliberately. Do not leave another
+    // project's controls open, but retain the selection when widening to all projects.
+    if (
+      next !== "" &&
+      next !== filter &&
+      active &&
+      scopedKey(active.environmentId, active.projectId) !== next
+    ) {
+      setSelected(null);
+    }
+    setFilterOverride(next);
+    onProjectFilterChange?.(next);
+  };
   const activeProject =
     active && projectByKey.get(scopedKey(active.environmentId, active.projectId));
   const normalizedQuery = searchQuery.trim().toLowerCase();
