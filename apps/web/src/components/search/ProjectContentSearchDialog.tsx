@@ -172,6 +172,7 @@ function OpenContentSearchDialog(props: {
   const showSearchStatus =
     search.canReadFiles &&
     (search.hasQuery || search.isPending || search.error !== null || search.invalidRegex);
+  const showRegexStatus = showSearchStatus && search.invalidRegex && !search.isPending && !search.error;
 
   return (
     <CommandPaletteContent
@@ -240,7 +241,7 @@ function OpenContentSearchDialog(props: {
       testId="project-content-search"
       value={query}
     >
-      {showSearchStatus ? (
+      {showSearchStatus && !showRegexStatus ? (
         <div className="flex h-9 shrink-0 items-center border-b px-3 text-xs text-muted-foreground">
           {search.isPending ? (
             <span className="flex items-center gap-2">
@@ -248,10 +249,6 @@ function OpenContentSearchDialog(props: {
             </span>
           ) : search.error ? (
             <span className="text-destructive">{search.error}</span>
-          ) : search.invalidRegex ? (
-            <span className="text-destructive">
-              <T>Invalid regular expression</T>
-            </span>
           ) : search.truncated ? (
             gt`${{ results: matches.length.toLocaleString() }}+ results in ${{ files: fileCount.toLocaleString() }} ${plural({ fileCount }, { one: "file", other: "files" })}`
           ) : (
@@ -259,6 +256,20 @@ function OpenContentSearchDialog(props: {
           )}
         </div>
       ) : null}
+
+      <div
+        role="status"
+        aria-atomic="true"
+        className={showRegexStatus
+          ? "flex min-h-9 shrink-0 items-center border-b px-3 py-2 text-xs text-destructive"
+          : "sr-only"}
+      >
+        {showRegexStatus
+          ? matches.length === 0
+            ? <T>Invalid regular expression</T>
+            : <T>Invalid regular expression. Showing literal matches.</T>
+          : null}
+      </div>
 
       {matches.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">

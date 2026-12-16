@@ -26969,6 +26969,7 @@
   "c1e21a2592faaa88": "Type to search across your project.",
   "87cdf1594c1d940e": "Searching…",
   "131f2af2717d2232": "Invalid regular expression",
+  "4a0d2ef997a1273f": "Invalid regular expression. Showing literal matches.",
   "c9da72a875e4c67b": "Clipboard API is unavailable while copying version.",
   "739ae9d3715dd287": "Failed to copy version to the clipboard.",
   "159a22a3fe191ef2": "Could not copy version",

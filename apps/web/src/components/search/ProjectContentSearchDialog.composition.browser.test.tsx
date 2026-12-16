@@ -13,7 +13,13 @@ const threadRef = {
   threadId: ThreadId.make("thread"),
 };
 
-const { search } = vi.hoisted(() => ({
+const { search, literalFixture, fallbackMatches, noFallbackMatches } = vi.hoisted(() => ({
+  fallbackMatches: [
+    { path: "src/literal-first.ts", lineNumber: 41, lineContent: "literal [ bracket", matchRanges: [] },
+    { path: "src/literal-second.ts", lineNumber: 78, lineContent: "literal [ marker", matchRanges: [] },
+  ],
+  noFallbackMatches: [],
+  literalFixture: { current: null as null | "matches" | "empty" },
   search: {
     canReadFiles: true,
     isCheckingAccess: false,
@@ -48,7 +54,14 @@ vi.mock("~/state/session", async (original) => ({
 }));
 vi.mock("~/state/queries", async (original) => ({
   ...(await original<typeof import("~/state/queries")>()),
-  useProjectContentSearch: () => search,
+  useProjectContentSearch: (target: { useRegex: boolean; query: string }) =>
+    literalFixture.current !== null && target.useRegex && target.query === "["
+      ? {
+          ...search,
+          invalidRegex: true,
+          matches: literalFixture.current === "matches" ? fallbackMatches : noFallbackMatches,
+        }
+      : search,
 }));
 
 it("ignores composing keys in the search", async () => {
@@ -170,5 +183,81 @@ it.each([
     root.classList.toggle("dark", oldDark);
     if (oldStyle === null) root.removeAttribute("data-ui-style");
     else root.setAttribute("data-ui-style", oldStyle);
+  }
+});
+
+const regexFallbackCases = [
+  { width: 320, locale: "en", mode: "liquid-glass", regex: "Use regular expression",
+    invalid: "Invalid regular expression", explanation: "Invalid regular expression. Showing literal matches." },
+  { width: 390, locale: "zh", mode: "flat", regex: "使用正则表达式",
+    invalid: "正则表达式无效", explanation: "正则表达式无效。正在显示按原文匹配的结果。" },
+] as const;
+
+it.each(regexFallbackCases)("explains literal search fallback at $width px without changing the selected file", async ({
+  width, locale, mode, regex, explanation,
+}) => {
+  const root = document.documentElement;
+  const oldMode = root.getAttribute("data-ui-style");
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  literalFixture.current = "matches";
+  using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile").mockImplementation(() => {});
+  const onOpenChange = vi.fn();
+  try {
+    await page.viewport(width, 680);
+    root.setAttribute("data-ui-style", mode);
+    await using screen = await render(
+      <div className="flex h-80 min-w-0 flex-col bg-popover text-popover-foreground">
+        <ProjectContentSearchDialog onOpenChange={onOpenChange} />
+      </div>,
+      { locale },
+    );
+    const input = page.getByRole("combobox");
+    await page.getByRole("button", { name: regex, exact: true }).click();
+    await input.fill("[");
+    await expect.element(page.getByText("literal-first.ts", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("literal-second.ts", { exact: true })).toBeVisible();
+    expect(screen.container.textContent, "visible search status must identify literal results").toContain(explanation);
+    const announced = page.getByRole("status");
+    await expect.element(announced).toHaveTextContent(explanation);
+    expect(announced.elements()).toHaveLength(1);
+    expect(announced.element().getAttribute("aria-atomic")).toBe("true");
+    const statusRect = announced.element().getBoundingClientRect();
+    expect(statusRect.width).toBeGreaterThan(100);
+    expect(statusRect.right).toBeLessThanOrEqual(width + 1);
+    expect(announced.element().scrollHeight).toBeLessThanOrEqual(announced.element().clientHeight + 1);
+    expect(announced.element().scrollWidth).toBeLessThanOrEqual(announced.element().clientWidth + 1);
+    expect(openFile).not.toHaveBeenCalled();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "src/literal-second.ts", 78);
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    literalFixture.current = null;
+    if (oldMode === null) root.removeAttribute("data-ui-style");
+    else root.setAttribute("data-ui-style", oldMode);
+    await page.viewport(previous.width, previous.height);
+  }
+});
+
+it("keeps the invalid-regex no-hit message and valid search behavior separate", async () => {
+  literalFixture.current = "empty";
+  using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile").mockImplementation(() => {});
+  const onOpenChange = vi.fn();
+  try {
+    await using _screen = await render(<ProjectContentSearchDialog onOpenChange={onOpenChange} />);
+    const input = page.getByRole("combobox");
+    await page.getByRole("button", { name: "Use regular expression", exact: true }).click();
+    await input.fill("[");
+    await expect.element(page.getByText("Invalid regular expression", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("No results found.", { exact: true })).toBeVisible();
+    expect(page.getByText(/Showing literal matches/).query()).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(openFile).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await input.fill("[a]");
+    await expect.element(page.getByText("Invalid regular expression", { exact: true })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "a.ts", 1);
+  } finally {
+    literalFixture.current = null;
   }
 });
