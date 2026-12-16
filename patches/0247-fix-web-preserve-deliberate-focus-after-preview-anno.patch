@@ -1,0 +1,242 @@
+From 0f1fe09e64b10ec92a0f6dd2efae3a25c0fc148a Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:19:34 +0800
+Subject: [PATCH 247/283] fix(web): preserve deliberate focus after preview
+ annotation
+
+---
+ .../preview/PreviewView.browser.test.tsx      | 145 +++++++++++++++++-
+ .../src/components/preview/PreviewView.tsx    |  23 ++-
+ 2 files changed, 162 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/components/preview/PreviewView.browser.test.tsx b/apps/web/src/components/preview/PreviewView.browser.test.tsx
+index 5271247e3c..fbbb9589c8 100644
+--- a/apps/web/src/components/preview/PreviewView.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewView.browser.test.tsx
+@@ -6,13 +6,14 @@ import {
+   EnvironmentId,
+   FILL_PREVIEW_VIEWPORT,
+   ThreadId,
++  type PreviewAnnotationSubmissionResult,
+ } from "@t3tools/contracts";
+ import { type ComponentProps } from "react";
+ import { describe, expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+-import { render } from "../../../test/render";
++import { act, render } from "../../../test/render";
+ import {
+   closeServerPictureInPicture,
+   openServerPictureInPicture,
+@@ -31,6 +32,7 @@ const mocks = vi.hoisted(() => ({
+   openPictureInPicture: vi.fn(async (_tabId: string): Promise<void> => undefined),
+   closePictureInPicture: vi.fn(async (_tabId: string): Promise<void> => undefined),
+   pickElement: vi.fn(),
++  readComposerImageBytes: vi.fn<(file: File) => Promise<void>>(),
+   addPreviewAnnotation: vi.fn(),
+   addImage: vi.fn(),
+   pictureInPicture: false,
+@@ -194,6 +196,10 @@ vi.mock(import("~/browser/previewRuntime"), async (original) => ({
+ }));
+ 
+ vi.mock(import("~/browser/browserViewportActions"), { spy: true });
++vi.mock(import("../chat/composerAttachmentFiles"), async (original) => ({
++  ...(await original()),
++  readComposerImageBytes: mocks.readComposerImageBytes,
++}));
+ // The real surface opens a preview stream to the server; only its box matters here.
+ vi.mock(import("~/browser/ServerBrowserSurface"), async (original) => ({
+   ...(await original()),
+@@ -235,6 +241,7 @@ function setup() {
+   mocks.readEnvironmentScope.mockReset().mockReturnValue(true);
+   mocks.setAnnotationSendEnabled.mockReset().mockResolvedValue(undefined);
+   mocks.pickElement.mockReset();
++  mocks.readComposerImageBytes.mockReset().mockResolvedValue(undefined);
+   mocks.pictureInPicture = false;
+   mocks.showEmptyState = false;
+   mocks.idleServerTab = false;
+@@ -360,3 +367,139 @@ describe("PreviewView", () => {
+     expect(mocks.readArtifact).toHaveBeenCalledOnce();
+   });
+ });
++
++function deferredPick<T>() {
++  let resolve!: (value: T) => void;
++  const promise = new Promise<T>((finish) => { resolve = finish; });
++  return { promise, resolve };
++}
++
++const samplePreviewPick: PreviewAnnotationSubmissionResult = {
++  annotation: {
++    id: "fixture-selection",
++    pageUrl: "http://example.com/",
++    pageTitle: "Synthetic preview",
++    comment: "Reference selection",
++    elements: [],
++    regions: [{ id: "fixture-region", rect: { x: 2, y: 4, width: 24, height: 28 } }],
++    strokes: [],
++    styleChanges: [],
++    screenshot: null,
++    createdAt: "2026-12-15T08:00:00Z",
++  },
++  submission: "attach",
++};
++
++function previewFocusFixture() {
++  return (
++    <section className="mx-auto flex w-full max-w-4xl flex-col gap-2">
++      {view()}
++      <label>
++        Workspace draft
++        <textarea className="block w-full rounded border border-border p-2 focus-visible:outline-2 focus-visible:outline-ring" />
++      </label>
++      <button type="button" className="rounded border border-border p-2 focus-visible:outline-2 focus-visible:outline-ring">
++        Workspace action
++      </button>
++    </section>
++  );
++}
++
++it.each([
++  { width: 390, target: "draft", accepts: false },
++  { width: 1390, target: "action", accepts: true },
++] as const)("does not reclaim user focus after a delayed preview pick at $width px", async ({ width, target, accepts }) => {
++  setup();
++  const previous = { width: window.innerWidth, height: window.innerHeight };
++  const pick = deferredPick<PreviewAnnotationSubmissionResult | null>();
++  mocks.pickElement.mockReturnValueOnce(pick.promise);
++  try {
++    await page.viewport(width, 760);
++    await using screen = await render(previewFocusFixture());
++    const annotate = screen.getByRole("button", { name: "Annotate preview", exact: true });
++    (annotate.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(1);
++    const focus = target === "draft"
++      ? screen.getByRole("textbox", { name: "Workspace draft" })
++      : screen.getByRole("button", { name: "Workspace action" });
++    await focus.click();
++    if (target === "draft") await userEvent.type(focus, "Synthetic note");
++    await expect.element(focus).toHaveFocus();
++    await act(async () => { pick.resolve(accepts ? samplePreviewPick : null); });
++    await expect.element(annotate).toHaveAttribute("aria-pressed", "false");
++    expect(document.activeElement, "annotation completion cannot take newer focus").toBe(focus.element());
++    if (target === "draft") {
++      await userEvent.keyboard(" stays");
++      await expect.element(focus).toHaveValue("Synthetic note stays");
++    }
++    if (accepts) {
++      expect(mocks.addPreviewAnnotation).toHaveBeenCalledExactlyOnceWith(TEST_THREAD_REF, samplePreviewPick.annotation);
++    } else {
++      expect(mocks.addPreviewAnnotation).not.toHaveBeenCalled();
++    }
++    expect(mocks.addImage).not.toHaveBeenCalled();
++  } finally {
++    await page.viewport(previous.width, previous.height);
++  }
++});
++
++it("restores the origin if cancellation completes with no separate focus target", async () => {
++  setup();
++  const pick = deferredPick<PreviewAnnotationSubmissionResult | null>();
++  mocks.pickElement.mockReturnValueOnce(pick.promise);
++  await using screen = await render(previewFocusFixture());
++  const annotate = screen.getByRole("button", { name: "Annotate preview", exact: true });
++  (annotate.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(1);
++  const cancel = screen.getByRole("button", { name: "Cancel annotation", exact: true });
++  await expect.element(cancel).toHaveFocus();
++  await userEvent.keyboard("{Enter}");
++  expect(mocks.cancelPickElement).toHaveBeenCalledExactlyOnceWith(TEST_RUNTIME_TAB_ID);
++  (cancel.element() as HTMLElement).blur();
++  expect(document.activeElement).toBe(document.body);
++  await act(async () => { pick.resolve(null); });
++  await expect.element(annotate).toHaveFocus();
++  expect(mocks.addPreviewAnnotation).not.toHaveBeenCalled();
++});
++
++it("keeps a newer preview pick active while the previous accepted pick finishes", async () => {
++  setup();
++  const olderPick = deferredPick<PreviewAnnotationSubmissionResult>();
++  const newerPick = deferredPick<PreviewAnnotationSubmissionResult | null>();
++  const olderScreenshot = deferredPick<void>();
++  mocks.pickElement.mockReturnValueOnce(olderPick.promise).mockReturnValueOnce(newerPick.promise);
++  mocks.readComposerImageBytes.mockReturnValueOnce(olderScreenshot.promise);
++  const screenshot = {
++    dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
++    width: 1,
++    height: 1,
++    cropRect: { x: 0, y: 0, width: 1, height: 1 },
++  };
++  const submitted: PreviewAnnotationSubmissionResult = {
++    ...samplePreviewPick,
++    annotation: { ...samplePreviewPick.annotation, screenshot },
++  };
++  await using screen = await render(previewFocusFixture());
++  const annotate = screen.getByRole("button", { name: "Annotate preview", exact: true });
++  (annotate.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(1);
++  await act(async () => { olderPick.resolve(submitted); });
++  await expect.poll(() => mocks.readComposerImageBytes.mock.calls.length).toBe(1);
++  await expect.element(annotate).toBeVisible();
++  (annotate.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.poll(() => mocks.pickElement.mock.calls.length).toBe(2);
++  const secondCancel = screen.getByRole("button", { name: "Cancel annotation", exact: true });
++  (secondCancel.element() as HTMLElement).blur();
++  expect(document.activeElement).toBe(document.body);
++  await act(async () => { olderScreenshot.resolve(undefined); });
++  expect(mocks.addPreviewAnnotation).toHaveBeenCalledExactlyOnceWith(TEST_THREAD_REF, submitted.annotation);
++  expect(mocks.addImage).toHaveBeenCalledTimes(1);
++  await expect.element(secondCancel).toHaveAttribute("aria-pressed", "true");
++  expect(document.activeElement, "the older completion cannot take focus from a newer pick").toBe(document.body);
++  await act(async () => { newerPick.resolve(null); });
++  await expect.element(annotate).toHaveFocus();
++});
+diff --git a/apps/web/src/components/preview/PreviewView.tsx b/apps/web/src/components/preview/PreviewView.tsx
+index 2320e69813..6497149299 100644
+--- a/apps/web/src/components/preview/PreviewView.tsx
++++ b/apps/web/src/components/preview/PreviewView.tsx
+@@ -175,10 +175,22 @@ function ServerTabFileNotShown(props: {
+   );
+ }
+ 
++function previewWebview(runtimeTabId: string, ownerDocument = document): HTMLElement | null {
++  return ownerDocument.querySelector<HTMLElement>(
++    `[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`,
++  );
++}
++
+ function focusPreviewWebview(runtimeTabId: string) {
+-  document
+-    .querySelector<HTMLElement>(`[data-preview-viewport="${CSS.escape(runtimeTabId)}"] webview`)
+-    ?.focus();
++  previewWebview(runtimeTabId)?.focus();
++}
++
++function canRestorePreviewPickFocus(origin: HTMLElement, runtimeTabId: string): boolean {
++  const { activeElement, body } = origin.ownerDocument;
++  return activeElement === null ||
++    activeElement === body ||
++    activeElement === origin ||
++    activeElement === previewWebview(runtimeTabId, origin.ownerDocument);
+ }
+ 
+ function focusPreviewPage(runtimeTabId: string) {
+@@ -807,10 +819,11 @@ export function PreviewView({
+         setAnnotationVoice(null);
+       }
+       if (
+-        (isCurrentPick || submitted) &&
++        (isCurrentPick || (submitted && pickActiveRef.current === null)) &&
+         previouslyFocused &&
+         previouslyFocused.isConnected &&
+-        typeof previouslyFocused.focus === "function"
++        typeof previouslyFocused.focus === "function" &&
++        canRestorePreviewPickFocus(previouslyFocused, runtimeTabId)
+       ) {
+         try {
+           previouslyFocused.focus({ preventScroll: true });

@@ -1,0 +1,135 @@
+From c989e6dfb4dd648db07e9c708179b07b40dbad61 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:22:44 +0800
+Subject: [PATCH 276/283] fix(web): keep shortcut validation messages legible
+
+---
+ .../KeybindingsSettings.browser.test.tsx      | 103 ++++++++++++++++++
+ .../settings/KeybindingsSettings.tsx          |   3 +-
+ 2 files changed, 105 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx b/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx
+index e73879991b..efd59870bd 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx
++++ b/apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx
+@@ -181,3 +181,106 @@ it("matches the shortcut search to the glass control radius without changing Fla
+     else html.setAttribute("data-reduced-transparency", transparency);
+   }
+ }, 25000);
++
++function rgba(color: string): readonly [number, number, number, number] {
++  const canvas = document.createElement("canvas");
++  canvas.width = canvas.height = 1;
++  const ctx = canvas.getContext("2d")!;
++  ctx.fillStyle = color;
++  ctx.fillRect(0, 0, 1, 1);
++  const pixel = ctx.getImageData(0, 0, 1, 1).data;
++  return [pixel[0]!, pixel[1]!, pixel[2]!, pixel[3]!];
++}
++
++function warningSurface(node: Element) {
++  const style = getComputedStyle(node);
++  const background = rgba(style.backgroundColor);
++  const foreground = rgba(style.color);
++  const relativeLuminance = (channels: typeof background) => {
++    const r = channels[0] / 255;
++    const g = channels[1] / 255;
++    const b = channels[2] / 255;
++    const linear = (channel: number) =>
++      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
++    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
++  };
++  const fg = relativeLuminance(foreground);
++  const bg = relativeLuminance(background);
++  return {
++    alpha: background[3],
++    blur: style.backdropFilter,
++    contrast: foreground[3] === 255 && background[3] === 255
++      ? (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
++      : null,
++  };
++}
++
++async function openInvalidWhenWarning(
++  appearance: "flat" | "reduced transparency",
++  capture?: (warning: HTMLElement) => Promise<void>,
++) {
++  const { page } = await import("vite-plus/test/browser");
++  const { act } = await import("../../../test/render");
++  const { readUiStylePreferences, updateUiStylePreferences } = await import("../../workspace/uiStyleStore");
++  const root = document.documentElement;
++  const prefs = readUiStylePreferences();
++  const wasDark = root.classList.contains("dark");
++  const mutate = vi.fn();
++  try {
++    await page.viewport(880, 700);
++    root.classList.toggle("dark", appearance === "reduced transparency");
++    await act(() => updateUiStylePreferences({
++      uiStyle: appearance === "flat" ? "flat" : "liquid-glass",
++      reducedTransparency: appearance === "reduced transparency",
++      reducedMotion: true,
++    }));
++    await vi.mocked(atomCommands.useAtomCommand).withImplementation(
++      () => mutate as never,
++      async () => {
++        await using screen = await render(<RegistryProvider><KeybindingsSettingsPanel /></RegistryProvider>);
++        const when = screen.getByRole("button", { name: "Edit when clause for Terminal: Toggle" });
++        await when.click();
++        const expression = screen.getByRole("textbox", { name: "When expression" });
++        const save = screen.getByRole("button", { name: "Save" });
++        const valid = "terminalFocus && composerFocus && !draftThreadRoute";
++        await expression.fill(valid);
++        await expect.element(save).toBeEnabled();
++        await expression.fill(`${valid} &&`);
++        await expect.element(save).toBeDisabled();
++        const warning = screen.getByText("Fix the expression above to continue editing visually.", { exact: true });
++        await expect.element(warning).toBeVisible();
++        const node = warning.element() as HTMLElement;
++        const editor = node.parentElement?.querySelector<HTMLElement>("[inert]");
++        expect(editor, "the last valid rule chips still exist underneath the real warning").toBeTruthy();
++        expect(editor?.querySelector('[aria-label="Negate terminalFocus"]')).not.toBeNull();
++        expect(editor?.querySelector('[aria-label="Negate composerFocus"]')).not.toBeNull();
++        await expect.element(expression).toHaveFocus();
++
++        if (capture) {
++          await capture(node);
++          expect(mutate).not.toHaveBeenCalled();
++          return;
++        }
++        const actual = warningSurface(node);
++        expect({ alpha: actual.alpha, blur: actual.blur },
++          "blocked editing warning must visually cover the inert controls"
++        ).toEqual({ alpha: 255, blur: "none" });
++        expect(actual.contrast).not.toBeNull();
++        expect(actual.contrast!).toBeGreaterThanOrEqual(4.5);
++        await expression.fill(valid);
++        await expect.element(warning).not.toBeInTheDocument();
++        await expect.element(save).toBeEnabled();
++        await expect.element(expression).toHaveFocus();
++        expect(mutate).not.toHaveBeenCalled();
++      },
++    );
++  } finally {
++    root.classList.toggle("dark", wasDark);
++    await act(() => updateUiStylePreferences(prefs));
++  }
++}
++
++it.each(["flat", "reduced transparency"] as const)(
++  "keeps the invalid shortcut rule warning legible over disabled controls in %s",
++  (appearance) => openInvalidWhenWarning(appearance),
++);
+diff --git a/apps/web/src/components/settings/KeybindingsSettings.tsx b/apps/web/src/components/settings/KeybindingsSettings.tsx
+index 58b369a64f..164c636c15 100644
+--- a/apps/web/src/components/settings/KeybindingsSettings.tsx
++++ b/apps/web/src/components/settings/KeybindingsSettings.tsx
+@@ -731,7 +731,8 @@ function WhenExpressionBuilder({
+           )}
+         </div>
+         {parseError ? (
+-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border border-destructive/30 bg-background/75 p-4 text-center text-xs text-destructive backdrop-blur-xs">
++          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 rounded-lg border border-destructive/30 bg-background p-4 text-center text-xs text-foreground">
++            <CircleXIcon aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+             <T>Fix the expression above to continue editing visually.</T>
+           </div>
+         ) : null}

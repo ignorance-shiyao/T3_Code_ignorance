@@ -1,0 +1,124 @@
+From 13ebe5741a7f21559f55ed52cc55b65b825dab10 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:22:45 +0800
+Subject: [PATCH 278/283] fix(web): prevent held Enter from opening a different
+ preview URL
+
+---
+ ...PreviewEmptyState.history.browser.test.tsx | 47 ++++++++++++++++++-
+ .../preview/PreviewRecentUrlCard.tsx          |  4 ++
+ apps/web/test/browserSetup.ts                 |  2 +
+ apps/web/vite.config.ts                       | 10 ++++
+ 4 files changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx b/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx
+index aa5414d293..eb64851701 100644
+--- a/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewEmptyState.history.browser.test.tsx
+@@ -2,7 +2,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+ import { useState } from "react";
+ import "~/index.css";
+ import { expect, it, vi } from "vite-plus/test";
+-import { page, userEvent } from "vite-plus/test/browser";
++import { commands, page, userEvent } from "vite-plus/test/browser";
+ import { render } from "../../../test/render";
+ import { PreviewEmptyState } from "./PreviewEmptyState";
+ 
+@@ -61,3 +61,48 @@ it("moves keyboard focus to the next preview, the previous row, then the empty s
+     else html.setAttribute("data-ui-style", style);
+   }
+ }, 25000);
++
++it("does not use the held removal key to open a neighboring recent preview", async () => {
++  const open = vi.fn();
++  const presses: Array<{ key: string; repeat: boolean; trusted: boolean; target: string|null }> = [];
++  function Fixture() {
++    const [items, setItems] = useState([first, second, third]);
++    return (
++      <div className="h-[480px] w-[400px] overflow-hidden bg-background" data-r229-view=""
++        onKeyDownCapture={(event) => {
++          if (event.key !== "Enter") return;
++          presses.push({
++            key: event.key,
++            repeat: event.repeat,
++            trusted: event.nativeEvent.isTrusted,
++            target: (event.target as HTMLElement).closest("button")?.getAttributeNames().find((name) => name.startsWith("data-preview-history-")) ?? null,
++          });
++        }}
++      >
++        <PreviewEmptyState
++          threadRef={{ environmentId: "fixture", threadId: "fixture" } as ScopedThreadRef}
++          environmentId={"fixture" as EnvironmentId}
++          recentEntries={items}
++          onRemoveRecent={(url) => setItems((current) => current.filter((item) => item.url !== url))}
++          onOpenUrl={open}
++        />
++      </div>
++    );
++  }
++  await page.viewport(440, 540);
++  await using screen = await render(<Fixture />, { router: false });
++  const remove = screen.getByRole("button", { name: /Remove example\.test\/two from history/ });
++  const neighbor = screen.getByRole("button", { name: /Third preview/ });
++  (remove.element() as HTMLButtonElement).focus();
++  await expect.element(remove).toHaveFocus();
++  await commands.repeatEnterAcrossFrames();
++  await expect.element(remove).not.toBeInTheDocument();
++  await expect.element(neighbor).toHaveFocus();
++  expect(presses).toEqual([
++    { key: "Enter", repeat: false, trusted: true, target: "data-preview-history-remove" },
++    { key: "Enter", repeat: true, trusted: true, target: "data-preview-history-open" },
++  ]);
++  expect(open, "The repeated removal keystroke must not open a neighboring URL").not.toHaveBeenCalled();
++  await userEvent.keyboard("{Enter}");
++  expect(open).toHaveBeenCalledExactlyOnceWith(third.url);
++});
+diff --git a/apps/web/src/components/preview/PreviewRecentUrlCard.tsx b/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
+index 82c96c8d74..71fe475666 100644
+--- a/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
++++ b/apps/web/src/components/preview/PreviewRecentUrlCard.tsx
+@@ -27,6 +27,10 @@ export function PreviewRecentUrlCard({ threadRef, entry, onOpen, onRemove }: Pro
+       <button
+         type="button"
+         onClick={onOpen}
++        onKeyDown={(event) => {
++          // Holding Enter to remove a history entry must not activate the new focus target.
++          if (event.key === "Enter" && event.repeat) event.preventDefault();
++        }}
+         data-preview-history-open=""
+         className="flex w-full items-center gap-3 px-3 py-3 pr-12 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+       >
+diff --git a/apps/web/test/browserSetup.ts b/apps/web/test/browserSetup.ts
+index f6338eb8fa..94789b04c6 100644
+--- a/apps/web/test/browserSetup.ts
++++ b/apps/web/test/browserSetup.ts
+@@ -11,6 +11,8 @@ declare module "vite-plus/test/browser" {
+     pointerDown: () => Promise<void>;
+     /** Defined in vite.config.ts. Releases the primary button. */
+     pointerUp: () => Promise<void>;
++    /** Defined in vite.config.ts. Presses Enter then repeats it before releasing. */
++    repeatEnterAcrossFrames: () => Promise<void>;
+   }
+ }
+ 
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 50424751ea..00650a0033 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -176,6 +176,16 @@ const browserTestProject = {
+         pointerUp: async ({ page }) => {
+           await page.mouse.up();
+         },
++        // Dispatch a trusted Chromium repeat after the first keydown can update the view.
++        repeatEnterAcrossFrames: async ({ page }) => {
++          await page.keyboard.down("Enter");
++          try {
++            await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
++            await page.keyboard.down("Enter");
++          } finally {
++            await page.keyboard.up("Enter");
++          }
++        },
+       },
+     },
+   },

@@ -1,0 +1,207 @@
+From e664a5d6e36f050082fd0630b004c0e34b53e31e Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:21:41 +0800
+Subject: [PATCH 266/283] fix(web): restore board project scope when returning
+ from a conversation
+
+---
+ ...ntBoardPage.conversations.browser.test.tsx | 81 +++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  | 21 ++++-
+ apps/web/src/routes/_chat.agent-board.tsx     | 34 +++++++-
+ 3 files changed, 131 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+index 1b7c94a08c..7315f08ff3 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+@@ -628,3 +628,84 @@ it.each(scopedDeviceSearchCases)(
+   "keeps a device-name conversation match when choosing its project at $width px",
+   (options) => selectProjectWhileSearchingDevice(options),
+ );
++
++async function chooseHistoryProject(screen: Awaited<ReturnType<typeof render>>, before: string, after: string) {
++  const match = screen.getByRole("button", { name: before, exact: true });
++  await expect.element(match).toBeVisible();
++  const trigger = match.elements()
++    .find((node) => node.getAttribute("data-slot") === "popover-trigger");
++  if (!(trigger instanceof HTMLElement)) throw new Error("Missing board project trigger");
++  await page.elementLocator(trigger).click();
++  await page.getByRole("button", { name: after, exact: true }).click();
++  await expect.element(screen.getByRole("button", { name: after, exact: true })).toBeVisible();
++}
++
++it("restores the prior project's task scope when returning from a board conversation", async () => {
++  using _storage = arrangeStorage();
++  await page.viewport(960, 720);
++  const router = makeRouter();
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const originalIndex = router.state.location.state.__TSR_index;
++  await chooseHistoryProject(screen, "All projects", "Beta project");
++  expect(router.state.location.href).toBe("/agent-board");
++  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
++  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).not.toBeInTheDocument();
++  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
++  await screen.getByRole("button", { name: /^Threads 1$/ }).click();
++  const remoteLink = screen.getByRole("link", { name: new RegExp(remoteTitle) });
++  await expect.element(remoteLink).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
++  (remoteLink.element() as HTMLAnchorElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++  expect(router.state.location.href).toBe("/beta-fixture/same-fixture-thread");
++  expect(router.state.location.state.__TSR_index).toBe(originalIndex + 1);
++
++  router.history.back();
++  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
++  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
++  expect(router.state.location.href).toBe("/agent-board");
++  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
++  const trigger = screen.container.querySelector('[data-workspace-filters] [data-slot="popover-trigger"]');
++  expect(trigger?.textContent, "return restores the project filter on this history entry").toBe("Beta project");
++  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).not.toBeInTheDocument();
++  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
++
++  await router.navigate({ to: "/$environmentId/$threadId", params: { environmentId: alpha, threadId: sharedThread } });
++  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++  await router.navigate({ to: "/agent-board" });
++  await expect.element(screen.getByRole("button", { name: "All projects", exact: true })).toBeVisible();
++  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
++  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++});
++
++it("keeps a deep-link project on fresh entry but remembers an explicit clear on that entry", async () => {
++  using _storage = arrangeStorage();
++  await page.viewport(960, 720);
++  const query = new URLSearchParams({ project: `${beta}:${sharedProject}` });
++  const originalHref = `/agent-board?${query}`;
++  const router = makeRouter(originalHref);
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const originalIndex = router.state.location.state.__TSR_index;
++  await expect.element(screen.getByRole("button", { name: "Beta project", exact: true })).toBeVisible();
++  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).not.toBeInTheDocument();
++  await screen.getByRole("button", { name: "Clear filters", exact: true }).click();
++  await expect.element(screen.getByRole("button", { name: "All projects", exact: true })).toBeVisible();
++  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toHaveFocus();
++  expect(router.state.location.href).toBe(originalHref);
++  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
++  await screen.getByRole("button", { name: /^Threads 15$/ }).click();
++  await screen.getByRole("link", { name: new RegExp(linkedTitle) }).click();
++  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++  router.history.back();
++  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
++  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
++  expect(router.state.location.href).toBe(originalHref);
++  const trigger = screen.container.querySelector('[data-workspace-filters] [data-slot="popover-trigger"]');
++  expect(trigger?.textContent, "return preserves an explicitly cleared project override").toBe("All projects");
++  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
++  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index e6ac7e7e6b..5b907213bb 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -336,9 +336,13 @@ const PRIORITY_RANK: Record<BoardPriority, number> = {
+ export function AgentBoardPage({
+   initialTaskId,
+   initialProjectKey,
++  initialProjectFilterOverride,
++  onProjectFilterChange,
+ }: {
+   readonly initialTaskId?: string | undefined;
+   readonly initialProjectKey?: string | undefined;
++  readonly initialProjectFilterOverride?: string | undefined;
++  readonly onProjectFilterChange?: ((key: string) => void) | undefined;
+ } = {}) {
+   const webglGlassActive = useWebGL2GlassActive();
+   const gt = useGT();
+@@ -352,7 +356,13 @@ export function AgentBoardPage({
+   const threads = new Map(
+     [...quiet, ...live].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
+   );
+-  const [filterOverride, setFilter] = useState<string | null>(null);
++  const [filterOverride, setFilterOverride] = useState<string | null>(
++    () => initialProjectFilterOverride ?? null,
++  );
++  const setFilter = (next: string) => {
++    setFilterOverride(next);
++    onProjectFilterChange?.(next);
++  };
+   // Keep a Space's scope only when it owns the linked task. Standalone or
+   // conflicting task links still open the requested inspector on the global board.
+   const linkedProject = projects.find(
+@@ -361,7 +371,12 @@ export function AgentBoardPage({
+       (!entryTask ||
+         (entryTask.environmentId === project.environmentId && entryTask.projectId === project.id)),
+   );
+-  const filter = filterOverride ?? (linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "");
++  const hasProjectOverride =
++    filterOverride === "" ||
++    projects.some((project) => scopedKey(project.environmentId, project.id) === filterOverride);
++  const filter = hasProjectOverride && filterOverride !== null
++    ? filterOverride
++    : linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "";
+   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
+   const [searchQuery, setSearchQuery] = useState("");
+   const searchInputRef = useRef<HTMLInputElement>(null);
+@@ -555,7 +570,7 @@ export function AgentBoardPage({
+       createOpener.current = null;
+       setCreating(false);
+       if (filter !== "" && filter !== projectKey(project)) {
+-        setFilter(projectKey(project));
++        setFilterOverride(projectKey(project));
+       }
+       setNarrowStatus("todo");
+       setSelected(task.id);
+diff --git a/apps/web/src/routes/_chat.agent-board.tsx b/apps/web/src/routes/_chat.agent-board.tsx
+index fc2ef0138e..4f087e312d 100644
+--- a/apps/web/src/routes/_chat.agent-board.tsx
++++ b/apps/web/src/routes/_chat.agent-board.tsx
+@@ -1,7 +1,13 @@
+-import { createFileRoute } from "@tanstack/react-router";
++import { createFileRoute, useLocation } from "@tanstack/react-router";
+ 
+ import { AgentBoardPage } from "../components/agentBoard/AgentBoardPage";
+ 
++declare module "@tanstack/react-router" {
++  interface HistoryState {
++    agentBoardProjectFilter?: string;
++  }
++}
++
+ export const Route = createFileRoute("/_chat/agent-board")({
+   validateSearch: (raw: Record<string, unknown>): {
+     readonly task?: string;
+@@ -22,5 +28,29 @@ export const Route = createFileRoute("/_chat/agent-board")({
+ 
+ function AgentBoardRoute() {
+   const { task, project } = Route.useSearch();
+-  return <AgentBoardPage key={JSON.stringify([task, project])} initialTaskId={task} initialProjectKey={project} />;
++  const filterOverride = useLocation({
++    select: (location) => location.state.agentBoardProjectFilter,
++  });
++  const navigate = Route.useNavigate();
++  return (
++    <AgentBoardPage
++      key={JSON.stringify([task, project])}
++      initialTaskId={task}
++      initialProjectKey={project}
++      initialProjectFilterOverride={filterOverride}
++      onProjectFilterChange={(next) => {
++        if (next === filterOverride) return;
++        // Restoring this entry must not add a navigation step, change its URL, or scroll it.
++        void navigate({
++          to: "/agent-board",
++          search: true,
++          hash: true,
++          replace: true,
++          resetScroll: false,
++          hashScrollIntoView: false,
++          state: (previous) => ({ ...previous, agentBoardProjectFilter: next }),
++        });
++      }}
++    />
++  );
+ }

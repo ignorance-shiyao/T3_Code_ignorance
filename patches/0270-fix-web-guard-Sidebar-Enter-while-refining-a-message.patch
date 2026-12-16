@@ -1,0 +1,334 @@
+From a38c691eee9b64897f633de8ef261420ac699c6d Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:21:42 +0800
+Subject: [PATCH 270/283] fix(web): guard Sidebar Enter while refining a
+ message search
+
+---
+ .../Sidebar.refined-search.browser.test.tsx   | 197 ++++++++++++++++++
+ apps/web/src/components/Sidebar.tsx           |  16 +-
+ apps/web/src/state/queries.ts                 |   7 +-
+ apps/web/test/fakeEnvironment.ts              |  12 ++
+ 4 files changed, 229 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/components/Sidebar.refined-search.browser.test.tsx
+
+diff --git a/apps/web/src/components/Sidebar.refined-search.browser.test.tsx b/apps/web/src/components/Sidebar.refined-search.browser.test.tsx
+new file mode 100644
+index 0000000000..90c41e2c2a
+--- /dev/null
++++ b/apps/web/src/components/Sidebar.refined-search.browser.test.tsx
+@@ -0,0 +1,197 @@
++import { createMemoryHistory } from "@tanstack/react-router";
++import { MessageId } from "@t3tools/contracts";
++import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
++import type * as Context from "effect/Context";
++import * as Effect from "effect/Effect";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++
++import { AppRoot } from "~/AppRoot";
++import { CLOSED_THREAD_FIND, useThreadFindStore } from "~/components/chat/threadFindStore";
++import { __setClientSettingsForTests } from "~/hooks/useSettings";
++import * as primaryAuth from "~/environments/primary/auth";
++import { getRouter } from "~/router";
++import {
++  ENVIRONMENT_ID,
++  PROJECT_ID,
++  dispatchedCommands,
++  installFakeEnvironment,
++  threadWithHistory,
++  type FakeDriver,
++} from "../../test/fakeEnvironment";
++import { render } from "../../test/render";
++
++vi.mock("~/environments/primary/auth", { spy: true });
++vi.mock("~/components/ThreadRouteView", () => ({ ThreadRouteView: () => null }));
++
++vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
++  const [actual, { fakeDriver }, Layer] = await Promise.all([
++    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++    import("../../test/fakeEnvironment"),
++    import("effect/Layer"),
++  ]);
++  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++});
++
++async function renderRefiningThreadSearch() {
++  const current = threadWithHistory("current-thread", 1);
++  const broad = threadWithHistory("unrelated-alpha", 1);
++  const exact = threadWithHistory("unrelated-beta", 1);
++  const title = { ...threadWithHistory("title-match", 1), title: "deploy screens" };
++  const broadMessageId = MessageId.make("synthetic-broad-hit");
++  const exactMessageId = MessageId.make("synthetic-exact-hit");
++  const pendingRefinement = Promise.withResolvers<void>();
++  const requestedQueries: Array<string> = [];
++  const environment = installFakeEnvironment([current, broad, exact, title], {
++    searchThreads: (input) =>
++      Effect.sync(() => requestedQueries.push(input.query)).pipe(
++        Effect.flatMap(() => {
++          if (input.query === "deploy") {
++            return Effect.succeed({
++              matches: [
++                {
++                  threadId: broad.id,
++                  projectId: PROJECT_ID,
++                  source: "assistant" as const,
++                  snippet: "We deploy a sample service.",
++                  messageCreatedAt: null,
++                  messageId: broadMessageId,
++                },
++              ],
++            });
++          }
++          if (input.query === "deploy tracer") {
++            return Effect.promise(() => pendingRefinement.promise).pipe(
++              Effect.as({
++                matches: [
++                  {
++                    threadId: exact.id,
++                    projectId: PROJECT_ID,
++                    source: "assistant" as const,
++                    snippet: "We deploy tracer to the sample service.",
++                    messageCreatedAt: null,
++                    messageId: exactMessageId,
++                  },
++                ],
++              }),
++            );
++          }
++          return Effect.never;
++        }),
++      ),
++  });
++  const auth = vi
++    .spyOn(primaryAuth, "resolveInitialServerAuthGateState")
++    .mockResolvedValue({ status: "authenticated" });
++  const cleanup = () => {
++    pendingRefinement.resolve();
++    useThreadFindStore.setState(CLOSED_THREAD_FIND);
++    auth.mockRestore();
++    environment[Symbol.dispose]();
++  };
++  try {
++    __setClientSettingsForTests({
++      ...DEFAULT_CLIENT_SETTINGS,
++      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++    });
++    useThreadFindStore.setState(CLOSED_THREAD_FIND);
++    await page.viewport(1120, 720);
++    const path = (id: typeof current.id) => `/${ENVIRONMENT_ID}/${id}`;
++    const history = createMemoryHistory({ initialEntries: [path(current.id)] });
++    const router = getRouter(history);
++    await router.load();
++    const screen = await render(<AppRoot router={router} />, { router: false });
++    return {
++      screen,
++      router,
++      history,
++      path,
++      current,
++      broad,
++      exact,
++      title,
++      broadMessageId,
++      exactMessageId,
++      requestedQueries,
++      pendingRefinement,
++      cleanup,
++    };
++  } catch (error) {
++    cleanup();
++    throw error;
++  }
++}
++
++it("does not open an old message match when Enter confirms a refined thread query", async () => {
++  const fixture = await renderRefiningThreadSearch();
++  using _cleanup = { [Symbol.dispose]: fixture.cleanup };
++  await using screen = fixture.screen;
++  const search = screen.getByRole("combobox", { name: "Search threads" });
++  const results = screen.getByRole("listbox", { name: "Thread search results" });
++  await userEvent.fill(search, "deploy");
++  const oldResult = results.getByRole("option", { name: new RegExp(fixture.broad.title) });
++  await expect.element(oldResult).toBeVisible();
++  await userEvent.fill(search, "deploy tracer");
++  await vi.waitFor(() => expect(fixture.requestedQueries).toContain("deploy tracer"));
++  await expect.element(oldResult).toHaveAttribute("aria-selected", "true");
++  await expect.element(search).toHaveFocus();
++
++  await userEvent.keyboard("{Enter}");
++
++  expect(
++    useThreadFindStore.getState().threadKey,
++    "Enter must not open find on the old hit",
++  ).toBeNull();
++  expect(fixture.history.location.pathname).toBe(fixture.path(fixture.current.id));
++  expect(dispatchedCommands()).toEqual([]);
++  await expect.element(search).toHaveValue("deploy tracer");
++  await expect.element(search).toHaveFocus();
++
++  fixture.pendingRefinement.resolve();
++  const newResult = results.getByRole("option", { name: new RegExp(fixture.exact.title) });
++  await expect.element(newResult).toHaveAttribute("aria-selected", "true");
++  await expect.element(oldResult).not.toBeInTheDocument();
++  await userEvent.keyboard("{Enter}");
++  await vi.waitFor(() =>
++    expect(fixture.router.state.location.pathname).toBe(fixture.path(fixture.exact.id)),
++  );
++  expect(useThreadFindStore.getState()).toMatchObject({
++    query: "deploy tracer",
++    start: { entryId: fixture.exactMessageId },
++  });
++  expect(dispatchedCommands()).toEqual([]);
++});
++
++it("keeps immediate title confirmation and explicit visible message clicking", async () => {
++  const fixture = await renderRefiningThreadSearch();
++  using _cleanup = { [Symbol.dispose]: fixture.cleanup };
++  await using screen = fixture.screen;
++  const search = screen.getByRole("combobox", { name: "Search threads" });
++  const results = screen.getByRole("listbox", { name: "Thread search results" });
++  await userEvent.fill(search, "deploy");
++  const oldResult = results.getByRole("option", { name: new RegExp(fixture.broad.title) });
++  await expect.element(oldResult).toBeVisible();
++
++  await userEvent.fill(search, "deploy screens");
++  const titleResult = results.getByRole("option", { name: /deploy screens/ });
++  await expect.element(titleResult).toHaveAttribute("aria-selected", "true");
++  await userEvent.keyboard("{Enter}");
++  await vi.waitFor(() =>
++    expect(fixture.router.state.location.pathname).toBe(fixture.path(fixture.title.id)),
++  );
++  expect(useThreadFindStore.getState().threadKey).toBeNull();
++
++  await userEvent.fill(search, "deploy tracer");
++  await vi.waitFor(() => expect(fixture.requestedQueries).toContain("deploy tracer"));
++  await oldResult.click();
++  await vi.waitFor(() =>
++    expect(fixture.router.state.location.pathname).toBe(fixture.path(fixture.broad.id)),
++  );
++  expect(useThreadFindStore.getState()).toMatchObject({
++    query: "deploy",
++    start: { entryId: fixture.broadMessageId },
++  });
++  expect(dispatchedCommands()).toEqual([]);
++});
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index bc8739e230..182fe20e91 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -177,7 +177,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
+ import { environmentProjects } from "../state/projects";
+ import { threadEnvironment } from "../state/threads";
+ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
+-import { useThreadSearch } from "../state/queries";
++import { normalizeThreadSearchQuery, useThreadSearch } from "../state/queries";
+ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
+ import {
+   readEnvironmentScope,
+@@ -1773,7 +1773,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     if (event.key === "Enter") {
+       event.preventDefault();
+       const result = threadSearchResults[activeSearchResultIndex];
+-      if (result) selectThreadSearchResult(result);
++      if (!result) return;
++      // Keep previous message rows on screen while typing, but Enter confirms the current query.
++      if (
++        threadSearch.query !== normalizeThreadSearchQuery(threadSearchQuery) &&
++        threadSearchMatchByKey.has(
++          threadSearchMatchKey({
++            environmentId: result.environmentId,
++            threadId: result.id,
++          }),
++        )
++      )
++        return;
++      selectThreadSearchResult(result);
+     }
+   };
+ 
+diff --git a/apps/web/src/state/queries.ts b/apps/web/src/state/queries.ts
+index 985bf5ba3a..88bad98dd0 100644
+--- a/apps/web/src/state/queries.ts
++++ b/apps/web/src/state/queries.ts
+@@ -113,6 +113,11 @@ export function useDebouncedValue<A>(value: A, delayMs: number): A {
+  * threads out of the shell, the rows of the best older matches, mounted into the thread list while
+  * they show so the caller's own ranking finds them.
+  */
++/** Normalize the user's input exactly as the message search request does. */
++export function normalizeThreadSearchQuery(query: string): string {
++  return query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
++}
++
+ export function useThreadSearch(
+   environmentIds: ReadonlyArray<EnvironmentId>,
+   query: string,
+@@ -127,7 +132,7 @@ export function useThreadSearch(
+   readonly failed: boolean;
+ } {
+   // A pasted wall of text searches by its start rather than failing the request.
+-  const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
++  const normalizedQuery = normalizeThreadSearchQuery(query);
+   const scopedEnvironmentIds =
+     scope.projectIdsByEnvironment === undefined
+       ? environmentIds
+diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
+index 9f3d33b78a..4fc7979da3 100644
+--- a/apps/web/test/fakeEnvironment.ts
++++ b/apps/web/test/fakeEnvironment.ts
+@@ -24,6 +24,8 @@ import {
+   type OrchestrationV2ProjectedTurnItem,
+   type OrchestrationV2ProviderThread,
+   type OrchestrationV2Run,
++  type OrchestrationV2SearchThreadsInput,
++  type OrchestrationV2SearchThreadsResult,
+   type OrchestrationV2ShellStreamItem,
+   type OrchestrationV2ThreadProjection,
+   type OrchestrationV2ThreadShell,
+@@ -402,6 +404,11 @@ let threads: ReadonlyArray<FakeThread> = [];
+ let dispatched: OrchestrationV2Command[] = [];
+ let acceptCommands = false;
+ let projects: ReadonlyArray<OrchestrationProjectShell> = [project];
++type FakeThreadSearch = (
++  input: OrchestrationV2SearchThreadsInput,
++) => Effect.Effect<OrchestrationV2SearchThreadsResult>;
++
++let searchThreads: FakeThreadSearch | undefined;
+ let holdCommand: (command: OrchestrationV2Command) => boolean = () => false;
+ let pendingDispatches: Array<{
+   readonly command: OrchestrationV2Command;
+@@ -529,6 +536,8 @@ const handlers: Record<string, (input: never) => unknown> = {
+         : [],
+     });
+   },
++  [ORCHESTRATION_V2_WS_METHODS.searchThreads]: (input: OrchestrationV2SearchThreadsInput) =>
++    searchThreads?.(input) ?? Effect.never,
+   [WS_METHODS.subscribeVcsStatus]: () =>
+     subscribe<VcsStatusStreamEvent>([], (queue) => {
+       vcsStatusSubscriber = queue;
+@@ -609,6 +618,7 @@ export function installFakeEnvironment(
+     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
+     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
+     readonly providers?: ReadonlyArray<unknown>;
++    readonly searchThreads?: FakeThreadSearch;
+     readonly settings?: Record<string, unknown>;
+     readonly scratchWorkspaceRoot?: string;
+   },
+@@ -634,6 +644,7 @@ export function installFakeEnvironment(
+     })),
+   ];
+   publishSnapshots();
++  searchThreads = options?.searchThreads;
+   holdCommand = options?.holdCommand ?? (() => false);
+   globalThis.fetch = async (input, init) => {
+     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
+@@ -661,6 +672,7 @@ export function installFakeEnvironment(
+       dispatched = [];
+       acceptCommands = false;
+       projects = [project];
++      searchThreads = undefined;
+       holdCommand = () => false;
+       pendingDispatches = [];
+       publishSnapshots();

@@ -1,0 +1,82 @@
+From 80e8075f8933fa2e71b38c42f2d736d1ba7d4877 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:21:41 +0800
+Subject: [PATCH 269/283] fix(web): link Spaces handoff titles to their scoped
+ tasks
+
+---
+ ...gentBoardPage.space-route.browser.test.tsx | 43 +++++++++++++++++++
+ apps/web/src/workspace/SpacesPage.tsx         |  9 +++-
+ 2 files changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+index bb46dfba82..5347b0cfd6 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+@@ -167,3 +167,46 @@ it.each([
+   expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+   expect(startTurn).not.toHaveBeenCalled();
+ }, 20000);
++
++const handoffText = "Fixture handoff: verify the pending inventory check.";
++const remoteHandoffText = "Fixture handoff from the separate remote project.";
++const handoffFixture = JSON.stringify(JSON.parse(boardFixture).map((task: { id: string }) => ({
++  ...task,
++  ...(task.id === alphaTask ? { handoffSummary: handoffText } : {}),
++  ...(task.id === "task-remote" ? { handoffSummary: remoteHandoffText } : {}),
++})));
++
++it("opens a handoff task from its own Space summary without dispatching", async () => {
++  using _storage = arrangeStorage();
++  localStorage.setItem(boardKey, handoffFixture);
++  const initialSpacesState = localStorage.getItem("t3code:spaces:v1");
++  const router = makeRouter("/spaces");
++  await page.viewport(1280, 820);
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  await screen.getByRole("button", { name: /^Alpha space/ }).click();
++
++  const summary = screen.getByText(handoffText, { exact: true });
++  await expect.element(summary).toBeVisible();
++  await expect.element(screen.getByText(remoteHandoffText, { exact: true })).not.toBeInTheDocument();
++  const handoffCard = summary.element().parentElement!;
++  const title = page.elementLocator(handoffCard).getByRole("link", { name: "Alpha scope task", exact: true });
++  expect(title.query(), "the displayed handoff needs its own exact task link").not.toBeNull();
++  expect(new URL((title.element() as HTMLAnchorElement).href).searchParams.get("task")).toBe(alphaTask);
++  expect(new URL((title.element() as HTMLAnchorElement).href).searchParams.get("project")).toBe(alphaKey);
++
++  const note = screen.getByRole("textbox", { name: "Record an architectural decision or handoff note for this space..." });
++  (note.element() as HTMLInputElement).focus({ preventScroll: true });
++  await userEvent.tab();
++  await expect.element(title).toHaveFocus();
++  await userEvent.keyboard("{Enter}");
++  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
++  const inspector = screen.getByRole("complementary", { name: "Task details" });
++  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
++  expect(router.state.location.search).toEqual({ task: alphaTask, project: alphaKey });
++  const table = screen.getByRole("table");
++  await expect.element(table.getByText("Alpha scope task", { exact: true })).toBeVisible();
++  await expect.element(table.getByText("Remote scope task", { exact: true })).not.toBeInTheDocument();
++  expect(localStorage.getItem(boardKey)).toBe(handoffFixture);
++  expect(localStorage.getItem("t3code:spaces:v1")).toBe(initialSpacesState);
++  expect(startTurn).not.toHaveBeenCalled();
++});
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index a2e09a32ed..d30cb34ff2 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -613,7 +613,14 @@ export function SpacesPage() {
+                         className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs"
+                       >
+                         <div className="text-2xs font-medium text-muted-foreground">
+-                          {entry.taskTitle} · {entry.stage}
++                          <Link
++                            to="/agent-board"
++                            search={{ task: entry.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
++                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
++                          >
++                            {entry.taskTitle}
++                          </Link>
++                          {" · "}{entry.stage}
+                         </div>
+                         <p className="mt-1 whitespace-pre-wrap text-foreground">{entry.summary}</p>
+                       </div>

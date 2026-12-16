@@ -1,0 +1,489 @@
+From 0dfdc18e14a8e6b9bf3d1aae59e2c86ea3ad1bcc Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:18:18 +0800
+Subject: [PATCH 236/283] fix(web): show existing conversations in the task
+ board
+
+---
+ ...ntBoardPage.conversations.browser.test.tsx | 266 ++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  |  16 ++
+ .../agentBoard/BoardConversations.tsx         | 142 ++++++++++
+ 3 files changed, 424 insertions(+)
+ create mode 100644 apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+ create mode 100644 apps/web/src/components/agentBoard/BoardConversations.tsx
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+new file mode 100644
+index 0000000000..71683f1c2f
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+@@ -0,0 +1,266 @@
++import "~/index.css";
++
++import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
++import {
++  createMemoryHistory,
++  createRootRoute,
++  createRoute,
++  createRouter,
++  Outlet,
++  RouterProvider,
++} from "@tanstack/react-router";
++import { AsyncResult, Atom } from "effect/reactivity";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { act, render } from "../../../test/render";
++import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
++import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
++
++const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
++const alpha = EnvironmentId.make("alpha-fixture");
++const beta = EnvironmentId.make("beta-fixture");
++const sharedProject = ProjectId.make("shared-fixture-project");
++const sharedThread = ThreadId.make("same-fixture-thread");
++const alphaThread = ThreadId.make("alpha-only");
++const provider = ProviderInstanceId.make("fixture-provider");
++const activeTime = "2026-12-14T09:15:00Z";
++const linkedTitle = "Linked task conversation";
++const independentTitle = "Independent alpha conversation";
++const remoteTitle = "Independent beta conversation";
++const staleTitle = "Previous quiet title";
++const archivedTitle = "Archived conversation";
++const deletedTitle = "Deleted conversation";
++const orphanTitle = "Unknown project conversation";
++const taskTitle = "Fixture implementation task";
++const remoteTaskTitle = "Fixture beta task";
++
++function conversation(
++  environmentId: EnvironmentId,
++  id: ThreadId,
++  title: string,
++  updatedAt: string,
++  overrides: Record<string, unknown> = {},
++) {
++  return {
++    environmentId, id, projectId: sharedProject, title, updatedAt, latestRun: null, runtime: null,
++    archivedAt: null, deletedAt: null, hasPendingUserInput: false, hasPendingApprovals: false,
++    hasActionableProposedPlan: false, worktreePath: "/synthetic-not-for-display",
++    pendingBackgroundTasks: [],
++    ...overrides,
++  };
++}
++
++vi.mock("../../state/entities", () => ({
++  useThreadProjection: () => undefined,
++  useProjects: () => [
++    { id: ProjectId.make("no-threads"), environmentId: alpha, title: "Empty project",
++      workspaceRoot: "/synthetic-empty", defaultModelSelection: { instanceId: provider, model: "fixture" } },
++    {
++      id: sharedProject, environmentId: alpha, title: "Alpha project",
++      workspaceRoot: "/synthetic-alpha",
++      defaultModelSelection: { instanceId: provider, model: "fixture" },
++    },
++    {
++      id: sharedProject, environmentId: beta, title: "Beta project",
++      workspaceRoot: "/synthetic-beta",
++      defaultModelSelection: { instanceId: provider, model: "fixture" },
++    },
++  ],
++}));
++vi.mock("../../state/environments", () => ({
++  useEnvironments: () => ({ environments: [] }),
++  useEnvironmentProviders: () => new Map(),
++}));
++vi.mock("../../state/threads", () => ({
++  environmentThreadShells: {
++    threadShellsAtom: Atom.make([
++      conversation(alpha, sharedThread, linkedTitle, activeTime, { hasPendingUserInput: true }),
++      conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z"),
++      conversation(alpha, ThreadId.make("archived"), archivedTitle, activeTime, { archivedAt: activeTime }),
++      conversation(alpha, ThreadId.make("deleted"), deletedTitle, activeTime, { deletedAt: activeTime }),
++      conversation(alpha, ThreadId.make("orphan"), orphanTitle, activeTime, { projectId: ProjectId.make("unlisted") }),
++    ]),
++    quietThreadShellsAtom: Atom.make([
++      conversation(alpha, sharedThread, staleTitle, "2026-12-13T09:15:00Z"),
++      conversation(alpha, alphaThread, independentTitle, "2026-12-13T09:14:00Z"),
++      ...Array.from({ length: 12 }, (_, index) =>
++        conversation(alpha, ThreadId.make(`older-${index}`), `Older synthetic thread ${index + 1}`,
++          `2026-11-${String(index + 1).padStart(2, "0")}T09:15:00Z`),
++      ),
++    ]),
++  },
++  environmentThreadStateAtom: () => Atom.make(AsyncResult.initial()),
++  threadEnvironment: { startTurn: undefined },
++}));
++vi.mock("../../state/use-orchestration-command", () => ({
++  useOrchestrationCommand: () => startTurn,
++}));
++
++const boardKey = "t3.agent-board.v1";
++const storageKeys = [boardKey, "t3.agent-board.surface-tab.v1", "t3.agent-board.task-layout.v1"];
++const boardFixture = JSON.stringify([
++  {
++    id: "linked-task", environmentId: alpha, projectId: sharedProject, title: taskTitle, decision: "returned",
++    goal: "A synthetic goal", acceptance: "A synthetic check",
++    attempts: [
++      {
++        threadId: sharedThread, commandId: "fixture-command", messageId: "fixture-message",
++        model: { instanceId: provider, model: "fixture" }, role: "implementation",
++        text: "A synthetic attempt", worktree: false, createdAt: activeTime, launch: "accepted",
++      },
++    ],
++  },
++  {
++    id: "remote-task", environmentId: beta, projectId: sharedProject, title: remoteTaskTitle, decision: "open",
++    goal: "A synthetic goal", acceptance: "A synthetic check", attempts: [],
++  },
++]);
++
++function arrangeStorage() {
++  const previous = storageKeys.map((key) => localStorage.getItem(key));
++  localStorage.setItem(boardKey, boardFixture);
++  localStorage.setItem(storageKeys[1]!, "board");
++  localStorage.setItem(storageKeys[2]!, "board");
++  startTurn.mockClear();
++  return {
++    [Symbol.dispose]() {
++      storageKeys.forEach((key, index) => {
++        const value = previous[index];
++        if (value == null) localStorage.removeItem(key);
++        else localStorage.setItem(key, value);
++      });
++    },
++  };
++}
++
++function makeRouter(entry = "/agent-board") {
++  const root = createRootRoute({ component: Outlet });
++  const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
++  const { validateSearch, component } = agentBoardFileRoute.options;
++  if (!validateSearch || !component) throw new Error("Missing Agent Board route");
++  const board = createRoute({ getParentRoute: () => shell, path: "/agent-board", validateSearch, component });
++  const thread = createRoute({
++    getParentRoute: () => shell,
++    path: "/$environmentId/$threadId",
++    component: () => <p>Synthetic conversation destination</p>,
++  });
++  return createRouter({
++    routeTree: root.addChildren([shell.addChildren([board, thread])]),
++    history: createMemoryHistory({ initialEntries: [entry] }),
++    disableGlobalCatchBoundary: true,
++  });
++}
++
++it("shows real project threads separately from tasks and routes compound thread identities", async () => {
++  using _storage = arrangeStorage();
++  const router = makeRouter();
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const toggle = screen.getByRole("button", { name: /^Threads 15$/ });
++  await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
++  await expect.element(screen.getByRole("link", { name: new RegExp(independentTitle) })).not.toBeInTheDocument();
++  const task = screen.getByRole("button", { name: new RegExp(taskTitle) });
++  await expect.element(task.getByText(linkedTitle, { exact: true })).toBeVisible();
++  expect(task.element().closest("li")?.getAttribute("draggable")).toBe("true");
++  expect(task.element().querySelector("a, button")).toBeNull();
++  await screen.getByRole("button", { name: "List view", exact: true }).click();
++  const listTask = screen.getByRole("row").filter({ hasText: taskTitle });
++  await expect.element(listTask.getByText(linkedTitle, { exact: true })).toBeVisible();
++  expect(listTask.getByRole("link").query()).toBeNull();
++  await screen.getByRole("button", { name: "Board view", exact: true }).click();
++  const taskSearch = screen.getByRole("searchbox", { name: "Search tasks" });
++  const total = screen.getByText("Total", { exact: true }).element().parentElement?.parentElement;
++  expect(total?.textContent).toBe("Total2");
++  await toggle.click();
++  const threads = screen.getByRole("region", { name: "Threads", exact: true });
++  const list = threads.getByRole("list").element();
++  expect(list.firstElementChild?.textContent).toContain(linkedTitle);
++  const linked = threads.getByRole("link", { name: new RegExp(linkedTitle) });
++  await expect.element(linked).toHaveAttribute("href", "/alpha-fixture/same-fixture-thread");
++  expect(linked.element().textContent).toContain("Awaiting Input");
++  expect(linked.element().querySelector("time")?.getAttribute("datetime")).toBe(activeTime);
++  expect(threads.element().textContent).not.toMatch(/Previous quiet|Archived conversation|Deleted conversation|Unknown project conversation|synthetic-not-for-display/);
++  await expect.element(threads.getByRole("link", { name: new RegExp(independentTitle) })).toBeVisible();
++  const threadSearch = threads.getByRole("searchbox", { name: "Search threads" });
++  await threadSearch.fill("beta");
++  await expect.element(linked).not.toBeInTheDocument();
++  const betaLink = threads.getByRole("link", { name: new RegExp(remoteTitle) });
++  await expect.element(betaLink).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
++  await expect.element(taskSearch).toHaveValue("");
++  await expect.element(task).toBeVisible();
++  expect(total?.textContent).toBe("Total2");
++  await screen.getByRole("button", { name: "All projects", exact: true }).click();
++  await page.getByRole("button", { name: "Empty project", exact: true }).click();
++  await expect.element(threads.getByRole("button", { name: /^Threads 0$/ })).toHaveAttribute("aria-expanded", "true");
++  await expect.element(threads.getByText("No threads found", { exact: true })).toBeVisible();
++  await expect.element(threadSearch).toHaveValue("beta");
++  const emptyTrigger = screen.getByRole("button", { name: "Empty project", exact: true })
++    .elements().find((node) => node.getAttribute("data-slot") === "popover-trigger");
++  if (!emptyTrigger) throw new Error("Missing existing project filter trigger");
++  await page.elementLocator(emptyTrigger).click();
++  await page.getByRole("button", { name: "Beta project", exact: true }).click();
++  await expect.element(threads.getByRole("button", { name: /^Threads 1$/ })).toHaveAttribute("aria-expanded", "true");
++  await expect.element(task).not.toBeInTheDocument();
++  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
++  (betaLink.element() as HTMLElement).focus();
++  await userEvent.keyboard("{Enter}");
++  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++  expect(router.state.location.pathname).toBe("/beta-fixture/same-fixture-thread");
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++});
++
++it.each([
++  { width: 320, height: 620, locale: "zh", uiStyle: "liquid-glass" },
++  { width: 1390, height: 850, locale: "en", uiStyle: "flat" },
++] as const)("keeps scoped conversations usable without changing board tasks at $width px ($locale)", async ({
++  width, height, locale, uiStyle,
++}) => {
++  using _storage = arrangeStorage();
++  const oldStyle = readUiStylePreferences();
++  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
++  const scope = new URLSearchParams({ project: `${alpha}:${sharedProject}` });
++  const router = makeRouter(`/agent-board?${scope}`);
++  const labels = locale === "zh" ? { threads: "会话", search: "搜索会话" } : { threads: "Threads", search: "Search threads" };
++  try {
++    await page.viewport(width, height);
++    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }));
++    await using screen = await render(<RouterProvider router={router} />, { router: false, locale });
++    const region = screen.getByRole("region", { name: labels.threads, exact: true });
++    const toggle = region.getByRole("button", { name: new RegExp(`^${labels.threads} 14$`) });
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
++    (toggle.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
++    await userEvent.keyboard("{Tab}");
++    const search = region.getByRole("searchbox", { name: labels.search, exact: true });
++    await expect.element(search).toHaveFocus();
++    const list = region.getByRole("list").element() as HTMLElement;
++    const outline = region.element().getBoundingClientRect();
++    expect(outline.right).toBeLessThanOrEqual(width + 1);
++    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
++    expect(list.clientHeight).toBeLessThanOrEqual(Math.min(208, height * 0.27) + 1);
++    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
++    if (locale === "zh") {
++      const time = region.getByRole("link", { name: new RegExp(linkedTitle) }).element().querySelector("time");
++      expect(time?.getAttribute("datetime")).toBe(activeTime);
++      expect(time?.textContent).toMatch(/2026年\s*12月\s*14日/);
++    }
++    await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
++    expect(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) }).query()).toBeNull();
++    await search.fill("beta");
++    expect(region.getByRole("link").query()).toBeNull();
++    await search.fill("Independent alpha");
++    const independent = region.getByRole("link", { name: new RegExp(independentTitle) });
++    await expect.element(independent).toHaveAttribute("href", "/alpha-fixture/alpha-only");
++    await userEvent.keyboard("{Tab}");
++    await expect.element(independent).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++    expect(router.state.location.pathname).toBe("/alpha-fixture/alpha-only");
++    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++    expect(startTurn).not.toHaveBeenCalled();
++  } finally {
++    await act(() => updateUiStylePreferences(oldStyle));
++    await page.viewport(previousViewport.width, previousViewport.height);
++  }
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index ff80c97ba5..3dcb755126 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -64,6 +64,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+ import { Button } from "../ui/button";
+ import { Input } from "../ui/input";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
++import { BoardConversations, BoardLinkedThreadLabel } from "./BoardConversations";
+ import { BoardDatePicker, todayIsoDate } from "./BoardDatePicker";
+ import { BoardModelChip, BoardModelPicker } from "./BoardModelPicker";
+ import { EmbeddedRunHistory } from "./EmbeddedRunHistory";
+@@ -463,6 +464,13 @@ export function AgentBoardPage({
+   }
+   const statuses = useAtomValue(boardRunStatusesAtom);
+   const projectByKey = new Map(projects.map((project) => [projectKey(project), project]));
++  const boardConversations = [...threads.entries()].flatMap(([key, thread]) => {
++    const ownerKey = scopedKey(thread.environmentId, thread.projectId);
++    const project = projectByKey.get(ownerKey);
++    return project && thread.archivedAt == null && thread.deletedAt == null
++      ? [{ key, ownerKey, projectTitle: project.title, thread }]
++      : [];
++  });
+   const active = tasks?.find((task) => task.id === selected);
+   const activeProject =
+     active && projectByKey.get(scopedKey(active.environmentId, active.projectId));
+@@ -1191,6 +1199,12 @@ export function AgentBoardPage({
+               </div>
+             </div>
+ 
++            {boardConversations.length > 0 ? (
++              <BoardConversations
++                entries={filter === "" ? boardConversations : boardConversations.filter(({ ownerKey }) => ownerKey === filter)}
++              />
++            ) : null}
++
+             {viewMode === "list" ? (
+               <div className="overflow-x-auto rounded-xl border border-border/80 bg-card shadow-xs">
+                 <table className="w-full border-collapse text-left text-xs max-sm:table-fixed">
+@@ -1252,6 +1266,7 @@ export function AgentBoardPage({
+                               >
+                                 {task.title}
+                               </button>
++                              <BoardLinkedThreadLabel thread={shell(task)} />
+                               <dl className="mt-1 min-w-0 font-normal text-muted-foreground sm:hidden">
+                                 <dt className="sr-only">{gt`Project`}</dt>
+                                 <dd className="wrap-anywhere">{projectTitle}</dd>
+@@ -1448,6 +1463,7 @@ export function AgentBoardPage({
+                                         </span>
+                                       )}
+                                     </div>
++                                    <BoardLinkedThreadLabel thread={taskShell} />
+                                     {status === "todo" && task.goal && (
+                                       <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
+                                         {task.goal}
+diff --git a/apps/web/src/components/agentBoard/BoardConversations.tsx b/apps/web/src/components/agentBoard/BoardConversations.tsx
+new file mode 100644
+index 0000000000..1fee3e1a13
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/BoardConversations.tsx
+@@ -0,0 +1,142 @@
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import { Link } from "@tanstack/react-router";
++import { useGT, useLocale, useMessages } from "gt-react";
++import { ArrowUpRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";
++import { useId, useMemo, useState } from "react";
++
++import { cn } from "../../lib/utils";
++import { resolveThreadStatusPill } from "../Sidebar.logic";
++import { Button } from "../ui/button";
++import { Input } from "../ui/input";
++
++const threadPageSize = 12;
++
++export function BoardLinkedThreadLabel({ thread }: { readonly thread: EnvironmentThreadShell | undefined }) {
++  const gt = useGT();
++  if (!thread || thread.deletedAt != null || thread.archivedAt != null) return null;
++  return (
++    <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-2xs font-normal text-muted-foreground">
++      <MessageSquareIcon aria-hidden="true" className="size-3 shrink-0" />
++      <span className="sr-only">{gt`Thread`}: </span>
++      <span className="truncate" title={thread.title}>{thread.title || gt`Untitled thread`}</span>
++    </span>
++  );
++}
++
++export interface BoardConversation {
++  readonly key: string;
++  readonly projectTitle: string;
++  readonly thread: EnvironmentThreadShell;
++}
++
++export function BoardConversations({ entries }: { readonly entries: readonly BoardConversation[] }) {
++  const gt = useGT();
++  const m = useMessages();
++  const locale = useLocale();
++  const formatActivity = useMemo(
++    () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
++    [locale],
++  );
++  const panelId = useId();
++  const [expanded, setExpanded] = useState(false);
++  const [search, setSearch] = useState("");
++  const [limit, setLimit] = useState(threadPageSize);
++  const query = search.trim().toLocaleLowerCase();
++  const visible = expanded
++    ? entries
++        .filter(({ thread, projectTitle }) =>
++          [thread.title, projectTitle].some((name) => name.toLocaleLowerCase().includes(query)),
++        )
++        .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt) || a.key.localeCompare(b.key))
++    : [];
++
++  return (
++    <section aria-label={gt`Threads`} className="ade-glass-surface mb-4 min-w-0 rounded-xl border border-border/65 bg-card shadow-xs">
++      <button
++        type="button"
++        aria-expanded={expanded}
++        aria-controls={panelId}
++        onClick={() => setExpanded((value) => !value)}
++        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
++      >
++        <MessageSquareIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
++        <span>{gt`Threads`}</span>
++        <span className="rounded-full bg-muted px-1.5 py-0.5 text-2xs tabular-nums text-muted-foreground">{entries.length}</span>
++        <ChevronDownIcon
++          aria-hidden="true"
++          className={cn("ms-auto size-3.5 shrink-0 text-muted-foreground", expanded && "rotate-180")}
++        />
++      </button>
++      <div id={panelId} hidden={!expanded} className="min-w-0 border-t border-border/55 px-3 py-2.5">
++        {expanded ? (
++          <>
++            <Input
++              type="search"
++              size="sm"
++              aria-label={gt`Search threads`}
++              placeholder={gt`Search threads`}
++              value={search}
++              onChange={(event) => {
++                setSearch(event.target.value);
++                setLimit(threadPageSize);
++              }}
++              className="mb-2 max-w-80"
++            />
++            {visible.length === 0 ? (
++              <p className="py-2 text-xs text-muted-foreground">{gt`No threads found`}</p>
++            ) : (
++              <ul className="max-h-[min(13rem,27dvh)] min-w-0 space-y-1 overflow-y-auto py-0.5">
++                {visible.slice(0, limit).map(({ key, projectTitle, thread }) => {
++                  const badge = resolveThreadStatusPill({ thread });
++                  const updatedAt = Date.parse(thread.updatedAt);
++                  const timestamp = Number.isFinite(updatedAt) ? formatActivity.format(updatedAt) : "";
++                  return (
++                    <li key={key} className="min-w-0">
++                      <Link
++                        to="/$environmentId/$threadId"
++                        params={{ environmentId: thread.environmentId, threadId: thread.id }}
++                        className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
++                      >
++                        <div className="min-w-0 flex-1">
++                          <div className="truncate font-medium text-foreground" title={thread.title}>
++                            {thread.title || gt`Untitled thread`}
++                          </div>
++                          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
++                            <span className="max-w-full truncate" title={projectTitle}>{projectTitle}</span>
++                            {badge ? (
++                              <span className={cn("inline-flex items-center gap-1", badge.colorClass)}>
++                                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)} />
++                                {m(badge.label)}
++                              </span>
++                            ) : null}
++                            {timestamp ? (
++                              <time className="tabular-nums" dateTime={thread.updatedAt}>
++                                <span className="sr-only">{gt`Updated`} </span>{timestamp}
++                              </time>
++                            ) : null}
++                          </div>
++                        </div>
++                        <ArrowUpRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
++                      </Link>
++                    </li>
++                  );
++                })}
++              </ul>
++            )}
++            {visible.length > limit || (limit > threadPageSize && visible.length > threadPageSize) ? (
++              <Button
++                type="button"
++                size="xs"
++                variant="ghost"
++                className="mt-1"
++                onClick={() => setLimit(visible.length > limit ? limit + threadPageSize : threadPageSize)}
++              >
++                {visible.length > limit ? gt`Show more` : gt`Show fewer`}
++              </Button>
++            ) : null}
++          </>
++        ) : null}
++      </div>
++    </section>
++  );
++}

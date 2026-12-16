@@ -1,0 +1,97 @@
+From cd5ed8d9621867d45b8c934837f74d455886eda7 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:18:17 +0800
+Subject: [PATCH 230/283] fix(web): wrap message actions in narrow chat lanes
+
+---
+ .../chat/MessagesTimeline.browser.test.tsx    | 64 +++++++++++++++++++
+ .../chat/TimelineUserMessageRow.tsx           |  4 +-
+ 2 files changed, 66 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index 7dd9f8f077..665c93c014 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -2362,3 +2362,67 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
+     expect(row?.textContent).toContain("git status");
+   });
+ });
++
++it.each([
++  { laneWidth: 208, viewportWidth: 390, uiStyle: "flat" },
++  { laneWidth: 208, viewportWidth: 390, uiStyle: "liquid-glass" },
++  { laneWidth: 900, viewportWidth: 1390, uiStyle: "liquid-glass" },
++])("keeps expanded agent-message actions within a $laneWidth px chat lane ($uiStyle)", async ({
++  laneWidth, viewportWidth, uiStyle,
++}) => {
++  setup();
++  const onOpenThread = vi.fn();
++  const root = document.documentElement;
++  const previousStyle = root.getAttribute("data-ui-style");
++  const previousReduced = root.getAttribute("data-reduced-transparency");
++  try {
++    root.setAttribute("data-ui-style", uiStyle);
++    root.setAttribute("data-reduced-transparency", "true");
++    await page.viewport(viewportWidth, 730);
++    await using screen = await renderTimeline(
++      [message(AGENT_MESSAGE, { createdBy: "agent", senderThreadId: SENDER_THREAD_ID })],
++      { onOpenThread },
++    );
++    screen.container.style.width = `${laneWidth}px`;
++    screen.container.style.height = "690px";
++    const fold = screen.getByRole("button", { name: /^Agent/ });
++    await fold.click();
++    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
++    const open = screen.getByRole("button", { name: "Open thread", exact: true });
++    const copy = screen.getByRole("button", { name: "Copy message", exact: true });
++    const copyLink = screen.getByRole("button", { name: "Copy prompt link", exact: true });
++    await expect.element(copyLink).toBeVisible();
++    await document.fonts.ready;
++
++    const outer = open.element().parentElement?.parentElement;
++    if (!outer) throw new Error("Missing inline message-action bounds");
++    const bounds = outer.getBoundingClientRect();
++    for (const control of [open, copy, copyLink]) {
++      const node = control.element();
++      const box = node.getBoundingClientRect();
++      expect(box.left, `${node.textContent || node.getAttribute("aria-label")} left`).toBeGreaterThanOrEqual(bounds.left - 1);
++      expect(box.right).toBeLessThanOrEqual(bounds.right + 1);
++      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
++      expect(hit instanceof Node && node.contains(hit)).toBe(true);
++    }
++    if (laneWidth >= 900) {
++      const left = open.element().getBoundingClientRect();
++      const right = copyLink.element().getBoundingClientRect();
++      expect(Math.abs(left.top + left.height / 2 - right.top - right.height / 2)).toBeLessThan(2);
++    }
++
++    await userEvent.keyboard("{Tab}");
++    await expect.element(open).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(SENDER_THREAD_ID, ENVIRONMENT_ID);
++    await userEvent.keyboard("{Tab}");
++    await expect.element(copy).toHaveFocus();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(copyLink).toHaveFocus();
++  } finally {
++    if (previousStyle === null) root.removeAttribute("data-ui-style");
++    else root.setAttribute("data-ui-style", previousStyle);
++    if (previousReduced === null) root.removeAttribute("data-reduced-transparency");
++    else root.setAttribute("data-reduced-transparency", previousReduced);
++  }
++});
+diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+index be040843f9..dae322a09c 100644
+--- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
++++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+@@ -906,8 +906,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message"
+   const messageActions = (
+     <div
+       className={cn(
+-        "flex items-center justify-end gap-x-2 gap-y-0.5",
+-        floatActions ? "flex-wrap" : "shrink-0",
++        "flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5",
++        !floatActions && "min-w-0",
+       )}
+     >
+       {folded && senderRef && canOpenSender ? (

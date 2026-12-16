@@ -1,0 +1,103 @@
+From c9aa41954f1a198a51f2facca4914db3f5275649 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:22:44 +0800
+Subject: [PATCH 274/283] fix(web): reveal the first Board conversation after
+ refining search
+
+---
+ ...ntBoardPage.conversations.browser.test.tsx | 49 +++++++++++++++++++
+ .../agentBoard/BoardConversations.tsx         | 18 +++++--
+ 2 files changed, 62 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+index 7315f08ff3..01d41eb2af 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+@@ -709,3 +709,52 @@ it("keeps a deep-link project on fresh entry but remembers an explicit clear on
+   expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+   expect(startTurn).not.toHaveBeenCalled();
+ });
++
++async function refineConversationList(width: number, height: number, capture?: (region: Element) => Promise<void>) {
++  using _storage = arrangeStorage();
++  const previousStyle = readUiStylePreferences();
++  try {
++    await page.viewport(width, height);
++    await act(() => updateUiStylePreferences({ uiStyle: "liquid-glass", reducedMotion: true, reducedTransparency: false }));
++    const router = makeRouter();
++    await using screen = await renderIsolatedBoard(router, "en");
++    const region = screen.getByRole("region", { name: "Threads", exact: true });
++    await region.getByRole("button", { name: /^Threads 15$/ }).click();
++    const search = region.getByRole("searchbox", { name: "Search threads" });
++    const list = region.getByRole("list");
++    const listElement = list.element() as HTMLUListElement;
++    await expect.element(list.getByRole("listitem")).toHaveLength(12);
++    (search.element() as HTMLInputElement).focus();
++    listElement.scrollTop = listElement.scrollHeight;
++    await expect.poll(() => listElement.scrollTop).toBeGreaterThan(100);
++    await search.fill("Older synthetic");
++    await expect.element(list.getByRole("listitem")).toHaveLength(12);
++    const first = list.getByRole("link", { name: /^Older synthetic thread 12 / });
++    await expect.element(first).toBeInTheDocument();
++    expect(listElement.firstElementChild?.contains(first.element())).toBe(true);
++    if (capture) {
++      await capture(region.element());
++      return;
++    }
++    const firstBox = first.element().getBoundingClientRect();
++    const firstOffset = Math.round(firstBox.top - listElement.getBoundingClientRect().top);
++    expect(listElement.scrollTop, `refining the conversation query must reveal its first result (first row offset ${firstOffset}px)`).toBe(0);
++    expect(firstBox.top).toBeGreaterThanOrEqual(listElement.getBoundingClientRect().top);
++    await expect.element(search).toHaveFocus();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(first).toHaveFocus();
++    expect(first.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(listElement.getBoundingClientRect().top);
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++    expect(router.state.location.pathname).toBe("/alpha-fixture/older-11");
++    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++    expect(startTurn).not.toHaveBeenCalled();
++  } finally {
++    await act(() => updateUiStylePreferences(previousStyle));
++  }
++}
++
++it.each([{ width: 390, height: 620 }, { width: 1024, height: 720 }])(
++  "reveals the first refined conversation result at $width px",
++  ({ width, height }) => refineConversationList(width, height),
++);
+diff --git a/apps/web/src/components/agentBoard/BoardConversations.tsx b/apps/web/src/components/agentBoard/BoardConversations.tsx
+index 11a66a6f91..5414053484 100644
+--- a/apps/web/src/components/agentBoard/BoardConversations.tsx
++++ b/apps/web/src/components/agentBoard/BoardConversations.tsx
+@@ -46,17 +46,25 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
+   const [expanded, setExpanded] = useState(false);
+   const [search, setSearch] = useState("");
+   const [limit, setLimit] = useState(threadPageSize);
++  const query = search.trim().toLocaleLowerCase();
++  const previousQuery = useRef(query);
+   useLayoutEffect(() => {
++    const queryChanged = previousQuery.current !== query;
++    previousQuery.current = query;
+     const index = paginationReveal.current;
+     paginationReveal.current = null;
+     const list = listRef.current;
+-    const row = index === null ? undefined : list?.children[index];
+-    if (list && row) {
++    if (!list) return;
++    // A refined query starts at its first match, even when the page limit does not change.
++    if (queryChanged) {
++      list.scrollTop = 0;
++      return;
++    }
++    const row = index === null ? undefined : list.children[index];
++    if (row) {
+       list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+     }
+-  }, [limit]);
+-
+-  const query = search.trim().toLocaleLowerCase();
++  }, [limit, query]);
+   const showEnvironment = new Set(entries.map(({ thread }) => thread.environmentId)).size > 1;
+   const labelsByEnvironment = new Map(
+     environments.map(({ environmentId, label }) => [environmentId, label.trim()] as const),

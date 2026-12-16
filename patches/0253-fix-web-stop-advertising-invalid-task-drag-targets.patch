@@ -1,0 +1,147 @@
+From 682a39d1d4283c6fed0f762280636e59310b94ff Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:19:36 +0800
+Subject: [PATCH 253/283] fix(web): stop advertising invalid task drag targets
+
+---
+ .../AgentBoardPage.browser.test.tsx           | 95 +++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  | 10 +-
+ 2 files changed, 103 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+index 106d880512..5bd585588a 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
+@@ -709,3 +709,98 @@ it.each(newTaskModalCases)("contains keyboard focus in the New task dialog at $w
+     await page.viewport(previous.width, previous.height);
+   }
+ });
++
++function seedDropTargetFixture() {
++  const saved = keepNewTaskFixture();
++  const shell = {
++    environmentId,
++    projectId,
++    goal: "Synthetic ordering fixture",
++    acceptance: "No actions are dispatched",
++    createdAt: "2026-04-01T00:00:00Z",
++  };
++  const snapshot = JSON.stringify([
++    { ...shell, id: "done-source", title: "Finished source", decision: "done", attempts: [] },
++    { ...shell, id: "done-peer", title: "Finished peer", decision: "done", attempts: [] },
++    { ...shell, id: "todo-target", title: "Queued target", decision: "open", attempts: [] },
++    {
++      ...shell,
++      id: "running-target",
++      title: "Running target",
++      decision: "open",
++      attempts: [{
++        role: "implementation",
++        threadId: "fixture-running-thread",
++        commandId: "fixture-running-command",
++        messageId: "fixture-running-message",
++        text: "Synthetic task",
++        createdAt: shell.createdAt,
++        launch: "accepted",
++        worktree: false,
++        model: { instanceId, model: "fixture" },
++      }],
++    },
++  ]);
++  localStorage.setItem(saved.boardKey, snapshot);
++  return { saved, snapshot };
++}
++
++async function boardDrag(
++  element: Element,
++  kind: "dragstart" | "dragover" | "drop" | "dragend",
++  transfer: DataTransfer,
++) {
++  const event = new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: transfer });
++  await act(() => { element.dispatchEvent(event); });
++  return event;
++}
++
++function boardCard(root: HTMLElement, title: string) {
++  const button = Array.from(root.querySelectorAll<HTMLButtonElement>('li[draggable] > button'))
++    .find((candidate) => candidate.textContent?.includes(title));
++  if (!button?.parentElement) throw new Error(`Missing visible task card: ${title}`);
++  return { button, item: button.parentElement };
++}
++
++it("does not advertise an invalid drop on another task card", async () => {
++  const fixture = seedDropTargetFixture();
++  using _storage = fixture.saved;
++  const previous = { width: window.innerWidth, height: window.innerHeight };
++  try {
++    await page.viewport(1390, 850);
++    await using screen = await render(
++      <RouterProvider router={newTaskRouteFixture()} />,
++      { router: false, locale: "en" },
++    );
++    await expect.element(screen.getByRole("button", { name: /Finished source/ })).toBeVisible();
++    const source = boardCard(screen.container, "Finished source");
++    const validSameColumn = boardCard(screen.container, "Finished peer");
++    const validOtherColumn = boardCard(screen.container, "Queued target");
++    const invalidOtherColumn = boardCard(screen.container, "Running target");
++    const transfer = new DataTransfer();
++
++    await boardDrag(source.button, "dragstart", transfer);
++    expect(transfer.getData("text/plain")).toBe("done-source");
++    const same = await boardDrag(validSameColumn.button, "dragover", transfer);
++    expect(same.defaultPrevented).toBe(true);
++    expect(validSameColumn.item.classList.contains("ring-primary/60")).toBe(true);
++    const legitimate = await boardDrag(validOtherColumn.button, "dragover", transfer);
++    expect(legitimate.defaultPrevented).toBe(true);
++    expect(validOtherColumn.item.classList.contains("ring-primary/60")).toBe(true);
++    expect(validSameColumn.item.classList.contains("ring-primary/60")).toBe(false);
++
++    const invalid = await boardDrag(invalidOtherColumn.button, "dragover", transfer);
++    expect(invalid.defaultPrevented, "invalid target card must not claim browser drop acceptance").toBe(false);
++    expect(invalidOtherColumn.item.classList.contains("ring-primary/60")).toBe(false);
++    expect(validOtherColumn.item.classList.contains("ring-primary/60")).toBe(false);
++    const rejected = await boardDrag(invalidOtherColumn.button, "drop", transfer);
++    expect(rejected.defaultPrevented).toBe(false);
++    expect(boardSnapshot()).toBe(fixture.snapshot);
++    expect(startTurn).not.toHaveBeenCalled();
++
++    await boardDrag(source.button, "dragend", transfer);
++    expect(source.button.classList.contains("opacity-50")).toBe(false);
++  } finally {
++    await page.viewport(previous.width, previous.height);
++  }
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 5ed43af0e2..e6ac7e7e6b 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -1342,7 +1342,12 @@ export function AgentBoardPage({
+                           key={status}
+                           aria-label={labels[status]}
+                           onDragOver={(event) => {
+-                            if (!draggingId || !canDropHere) return;
++                            if (!draggingId) return;
++                            if (dragOverTaskId !== null) setDragOverTaskId(null);
++                            if (!canDropHere) {
++                              if (dragOverStatus !== null) setDragOverStatus(null);
++                              return;
++                            }
+                             event.preventDefault();
+                             if (dragOverStatus !== status) setDragOverStatus(status);
+                           }}
+@@ -1413,13 +1418,14 @@ export function AgentBoardPage({
+                                     setDragOverTaskId(null);
+                                   }}
+                                   onDragOver={(event) => {
+-                                    if (!draggingId || draggingId === task.id) return;
++                                    if (!draggingId || !canDropHere || draggingId === task.id) return;
+                                     event.preventDefault();
+                                     event.stopPropagation();
+                                     if (dragOverStatus !== status) setDragOverStatus(status);
+                                     if (dragOverTaskId !== task.id) setDragOverTaskId(task.id);
+                                   }}
+                                   onDrop={(event) => {
++                                    if (!canDropHere) return;
+                                     event.preventDefault();
+                                     event.stopPropagation();
+                                     void handleDrop(status, task.id);

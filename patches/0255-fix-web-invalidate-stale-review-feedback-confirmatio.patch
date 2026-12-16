@@ -1,0 +1,140 @@
+From ccf24e4232ff9750c876998ef3456064227d256a Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:20:48 +0800
+Subject: [PATCH 255/283] fix(web): invalidate stale review feedback
+ confirmation
+
+---
+ .../ReviewCenterPage.browser.test.tsx         | 74 +++++++++++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   | 16 ++--
+ 2 files changed, 84 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+index 9a48d9f8d7..8fb379c492 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.browser.test.tsx
+@@ -10,6 +10,7 @@ import { ReviewCenterPage } from "./ReviewCenterPage";
+ const fixture = vi.hoisted(() => ({
+   navigate: vi.fn(async () => {}),
+   addReviewItem: vi.fn(),
++  withAlternateFeedback: false,
+   environmentId: "review-fixture-environment",
+ }));
+ vi.mock(import("@tanstack/react-router"), async (original) => ({
+@@ -52,6 +53,15 @@ vi.mock(import("./reviewCenterStore"), async (original) => ({
+       createdAt: "",
+       updatedAt: "",
+     },
++    ...(fixture.withAlternateFeedback ? [{
++      id: "alternate-review-item",
++      kind: "code_diff" as const,
++      status: "in_progress" as const,
++      title: "Check only the current synthetic feedback",
++      detail: "Keep this in scope",
++      createdAt: "",
++      updatedAt: "",
++    }] : []),
+   ],
+ }));
+ 
+@@ -288,3 +298,67 @@ it("keeps Review Center's native select controls consistent across glass modes",
+     applyUiStyleToDocument(settings);
+   }
+ });
++
++it("withdraws feedback confirmation when the status filter leaves nothing actionable", async () => {
++  fixture.navigate.mockClear();
++  store().setPrompt(a, "Original synthetic draft");
++  try {
++    await using screen = await render(<ReviewCenterPage />, { locale: "en" });
++    const send = screen.getByRole("button", { name: /^Send to composer/ });
++    const replace = screen.getByRole("button", { name: "Replace draft" });
++    const status = screen.getByRole("combobox", { name: "Filter by status" });
++    await send.click();
++    await expect.element(replace).toBeVisible();
++
++    await status.selectOptions("resolved");
++    await expect.element(send).toBeDisabled();
++    await expect.element(screen.getByText("No review items match the current filter")).toBeVisible();
++    await expect.element(replace, { timeout: 1_000 }).not.toBeInTheDocument();
++    await expect.element(screen.getByRole("button", { name: "Append to draft" })).not.toBeInTheDocument();
++    expect(store().getComposerDraft(a)?.prompt).toBe("Original synthetic draft");
++    expect(fixture.navigate).not.toHaveBeenCalled();
++
++    await status.selectOptions("pending");
++    await expect.element(send).toBeEnabled();
++    await expect.element(replace).not.toBeInTheDocument();
++  } finally {
++    store().setPrompt(a, "");
++  }
++});
++
++it("requires fresh confirmation when a different feedback item keeps the same count", async () => {
++  fixture.withAlternateFeedback = true;
++  fixture.navigate.mockClear();
++  store().setPrompt(a, "Keep the earlier synthetic draft");
++  try {
++    await using screen = await render(<ReviewCenterPage />, { locale: "en" });
++    const send = screen.getByRole("button", { name: "Send to composer (1)", exact: true });
++    const replace = screen.getByRole("button", { name: "Replace draft" });
++    const status = screen.getByRole("combobox", { name: "Filter by status" });
++    await status.selectOptions("pending");
++    await send.click();
++    await expect.element(replace).toBeVisible();
++
++    await status.selectOptions("in_progress");
++    await expect.element(send).toBeEnabled();
++    await expect.element(screen.getByText("Check only the current synthetic feedback")).toBeVisible();
++    await expect.element(replace, { timeout: 1_000 }).not.toBeInTheDocument();
++    expect(store().getComposerDraft(a)?.prompt).toBe("Keep the earlier synthetic draft");
++    expect(fixture.navigate).not.toHaveBeenCalled();
++
++    await send.click();
++    await expect.element(replace).toBeVisible();
++    await screen.getByRole("button", { name: "Append to draft" }).click();
++    const draft = store().getComposerDraft(a)?.prompt;
++    expect(draft).toMatch(/^Keep the earlier synthetic draft\n\nPlease address/);
++    expect(draft).toContain("Check only the current synthetic feedback");
++    expect(draft).not.toContain("Check the result");
++    expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
++      to: "/$environmentId/$threadId",
++      params: a,
++    });
++  } finally {
++    fixture.withAlternateFeedback = false;
++    store().setPrompt(a, "");
++  }
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index b78e827b67..fd09463d59 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -107,18 +107,22 @@ export function ReviewCenterPage() {
+     threadOptions[19] = selectedThread;
+   }
+ 
+-  const activeConflict =
+-    draftConflict?.target.environmentId === selectedThread?.environmentId &&
+-    draftConflict?.target.threadId === selectedThread?.id
+-      ? draftConflict
+-      : null;
+-
+   const visibleItems = items.filter((item) => {
+     if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+     if (statusFilter !== "all" && item.status !== statusFilter) return false;
+     return true;
+   });
+ 
++  const activeConflict =
++    draftConflict &&
++    draftConflict.target.environmentId === selectedThread?.environmentId &&
++    draftConflict.target.threadId === selectedThread?.id &&
++    draftConflict.feedbackPrompt === buildStructuredFeedbackPrompt(visibleItems)
++      ? draftConflict
++      : null;
++  // The confirmation approves one payload for one thread, not later filter results.
++  if (draftConflict && !activeConflict) setDraftConflict(null);
++
+   const changeStatus = (
+     event: MouseEvent<HTMLButtonElement>,
+     id: string,

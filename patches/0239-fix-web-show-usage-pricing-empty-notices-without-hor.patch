@@ -1,0 +1,148 @@
+From 4c45ce510a4c658a5a8dcff8870c47ee887c22cc Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:18:54 +0800
+Subject: [PATCH 239/283] fix(web): show usage pricing empty notices without
+ horizontal scrolling
+
+---
+ .../UsagePriceOverrides.browser.test.tsx      | 78 ++++++++++++++++++-
+ .../components/usage/UsagePriceOverrides.tsx  | 19 ++---
+ 2 files changed, 84 insertions(+), 13 deletions(-)
+
+diff --git a/apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx b/apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx
+index 936b2b7ad4..deea2f5995 100644
+--- a/apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx
++++ b/apps/web/src/components/usage/UsagePriceOverrides.browser.test.tsx
+@@ -66,7 +66,7 @@ const beta = EnvironmentId.make("fixture-beta");
+ const longName = "远程实验环境 Alpha development workstation for pricing verification";
+ const otherName = "Beta laboratory";
+ 
+-function setupUsage() {
++function setupUsage(pricesLoaded = true) {
+   mocks.write.mockReset();
+   mocks.presentations = Atom.make(
+     new Map(
+@@ -83,7 +83,7 @@ function setupUsage() {
+       ]),
+     ),
+   );
+-  mocks.settings = Atom.make(DEFAULT_SERVER_SETTINGS);
++  mocks.settings = Atom.make(pricesLoaded ? DEFAULT_SERVER_SETTINGS : null);
+   const session: AuthSessionState = {
+     authenticated: true,
+     scopes: [AuthSettingsWriteScope],
+@@ -188,3 +188,77 @@ it.each(cases)("offers Add before horizontal table scroll at $width pixels ($sty
+     await page.viewport(viewport.width, viewport.height);
+   }
+ }, 20_000);
++
++const emptyPriceText = {
++  en: {
++    loaded: "No custom prices or mappings. Add a row to set one.",
++    unavailable: "Some environment prices are unavailable.",
++  },
++  zh: {
++    loaded: "还没有自定义价格或映射。添加一行即可设置。",
++    unavailable: "部分环境的价格不可用。",
++  },
++} as const;
++
++const emptyCases = [
++  ...cases.map((item) => ({ ...item, availability: "loaded" as const })),
++  { ...cases[0], availability: "unavailable" as const },
++];
++
++function noticeLineRects(node: Element): DOMRect[] {
++  const range = document.createRange();
++  range.selectNodeContents(node);
++  return Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
++}
++
++function noticeFits(node: Element, scroller: HTMLElement): boolean {
++  const bounds = scroller.getBoundingClientRect();
++  const lines = noticeLineRects(node);
++  return (
++    lines.length > 0 &&
++    lines.every(
++      ({ left, right, top, bottom }) =>
++        left >= bounds.left - 1 &&
++        right <= bounds.right + 1 &&
++        top >= 0 &&
++        bottom <= window.innerHeight,
++    )
++  );
++}
++
++it.each(emptyCases)(
++  "shows the whole $availability price notice without scrolling ($width px, $locale)",
++  async ({ width, style, locale, availability }) => {
++    const viewport = { width: window.innerWidth, height: window.innerHeight };
++    const previous = readUiStylePreferences();
++    const originalDark = document.documentElement.classList.contains("dark");
++    try {
++      setupUsage(availability === "loaded");
++      await page.viewport(width, width > 600 ? 850 : 650);
++      document.documentElement.classList.toggle("dark", style === "liquid-glass");
++      await act(() => updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false }));
++      await using _screen = await render(<PricingFixture />, { router: false, locale });
++      const dialog = page.getByRole("dialog");
++      const notice = dialog.getByText(emptyPriceText[locale][availability], { exact: true });
++      await expect.element(notice).toBeInTheDocument();
++      const scroller = tableScroller();
++      expect(scroller.scrollLeft).toBe(0);
++      if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
++      await expect.poll(() => noticeFits(notice.element(), scroller)).toBe(true);
++      expect(scroller.scrollLeft).toBe(0);
++
++      // Creating a local draft restores the normal seven-column body with no stale notice.
++      await dialog.getByRole("button", { name: labels[locale].add, exact: true }).click();
++      await expect.element(dialog.getByLabelText(labels[locale].input, { exact: true })).toHaveFocus();
++      await expect.element(notice).not.toBeInTheDocument();
++      expect(scroller.querySelector("[data-row-id]")?.children.length).toBe(7);
++      if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
++      expect(mocks.write).not.toHaveBeenCalled();
++    } finally {
++      document.documentElement.classList.toggle("dark", originalDark);
++      await act(() => updateUiStylePreferences(previous));
++      await page.viewport(viewport.width, viewport.height);
++    }
++  },
++  20_000,
++);
+diff --git a/apps/web/src/components/usage/UsagePriceOverrides.tsx b/apps/web/src/components/usage/UsagePriceOverrides.tsx
+index 36f097a04a..1bd38c8191 100644
+--- a/apps/web/src/components/usage/UsagePriceOverrides.tsx
++++ b/apps/web/src/components/usage/UsagePriceOverrides.tsx
+@@ -432,17 +432,7 @@ export function UsagePriceOverrides({
+                     </TableRow>
+                   </TableHeader>
+                   <TableBody>
+-                    {rows.length === 0 ? (
+-                      <TableRow>
+-                        <TableCell colSpan={7} className="text-center whitespace-normal">
+-                          <p className="py-6 text-muted-foreground">
+-                            {selected.some((environment) => environment.prices === null)
+-                              ? gt`Some environment prices are unavailable.`
+-                              : gt`No custom prices or mappings. Add a row to set one.`}
+-                          </p>
+-                        </TableCell>
+-                      </TableRow>
+-                    ) : (
++                    {rows.length > 0 && (
+                       rows.map((row) => {
+                         const aliasCell = usageAliasCell(selected, row.model, messages);
+                         const alias = (row.alias ?? aliasCell.value).trim();
+@@ -595,6 +585,13 @@ export function UsagePriceOverrides({
+                     )}
+                   </TableBody>
+                 </Table>
++                {rows.length === 0 ? (
++                  <p className="px-3 py-8 text-center text-xs text-balance text-muted-foreground">
++                    {selected.some((environment) => environment.prices === null)
++                      ? gt`Some environment prices are unavailable.`
++                      : gt`No custom prices or mappings. Add a row to set one.`}
++                  </p>
++                ) : null}
+               </div>
+               <datalist id="usage-price-models">
+                 {models

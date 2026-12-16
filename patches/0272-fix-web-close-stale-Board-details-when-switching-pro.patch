@@ -1,0 +1,102 @@
+From 2d01db0249999b794496e865addac21fce1b29a2 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:22:44 +0800
+Subject: [PATCH 272/283] fix(web): close stale Board details when switching
+ projects
+
+---
+ ...gentBoardPage.space-route.browser.test.tsx | 47 +++++++++++++++++++
+ .../components/agentBoard/AgentBoardPage.tsx  | 18 +++++--
+ 2 files changed, 61 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+index 5347b0cfd6..aaec0da199 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+@@ -210,3 +210,50 @@ it("opens a handoff task from its own Space summary without dispatching", async
+   expect(localStorage.getItem("t3code:spaces:v1")).toBe(initialSpacesState);
+   expect(startTurn).not.toHaveBeenCalled();
+ });
++
++it("closes the old inspector only when explicitly changing to a different owning project", async () => {
++  using _storage = arrangeStorage();
++  const initial = `/agent-board?${new URLSearchParams({ task: alphaTask, project: alphaKey })}`;
++  const router = makeRouter(initial);
++  await page.viewport(1390, 820);
++  await using screen = await render(<RouterProvider router={router} />, { router: false });
++  const inspector = screen.getByRole("complementary", { name: "Task details" });
++  const alphaHeading = inspector.getByRole("heading", { name: "Alpha scope task", exact: true });
++  await expect.element(alphaHeading).toBeVisible();
++  const selectProject = async (currentLabel: string, nextLabel: string) => {
++    const trigger = screen.getByRole("button", { name: currentLabel, exact: true });
++    await trigger.click();
++    const popup = page.elementLocator(document.body).getByRole("dialog");
++    const option = popup.getByRole("button", { name: nextLabel, exact: true });
++    await expect.element(option).toBeVisible();
++    (option.element() as HTMLButtonElement).focus();
++    await userEvent.keyboard("{Enter}");
++    return screen.getByRole("button", { name: nextLabel, exact: true });
++  };
++
++  await selectProject("Alpha space", "Alpha space");
++  await expect.element(alphaHeading).toBeVisible();
++  const search = screen.getByRole("searchbox", { name: "Search tasks" });
++  await search.fill("not a task");
++  await expect.element(alphaHeading).toBeVisible();
++  await search.fill("");
++  await selectProject("Alpha space", "All projects");
++  await expect.element(alphaHeading).toBeVisible();
++
++  const remoteTrigger = await selectProject("All projects", "Remote space");
++  const table = screen.getByRole("table");
++  const remote = table.getByRole("button", { name: "Remote scope task", exact: true });
++  await expect.element(remote).toBeVisible();
++  await expect.element(table.getByText("Alpha scope task", { exact: true })).not.toBeInTheDocument();
++  expect(inspector.query(), "the old project inspector must close after the explicit scope change").toBeNull();
++  await expect.element(remoteTrigger).toHaveFocus();
++  expect(router.state.location.search).toEqual({ task: alphaTask, project: alphaKey });
++  expect(router.history.location.state.agentBoardProjectFilter).toBe(
++    JSON.stringify([otherEnvironment, projectId]),
++  );
++
++  await remote.click();
++  await expect.element(inspector.getByRole("heading", { name: "Remote scope task", exact: true })).toBeVisible();
++  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++  expect(startTurn).not.toHaveBeenCalled();
++}, 20000);
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 5b907213bb..21fe1a12a9 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -359,10 +359,6 @@ export function AgentBoardPage({
+   const [filterOverride, setFilterOverride] = useState<string | null>(
+     () => initialProjectFilterOverride ?? null,
+   );
+-  const setFilter = (next: string) => {
+-    setFilterOverride(next);
+-    onProjectFilterChange?.(next);
+-  };
+   // Keep a Space's scope only when it owns the linked task. Standalone or
+   // conflicting task links still open the requested inspector on the global board.
+   const linkedProject = projects.find(
+@@ -492,6 +488,20 @@ export function AgentBoardPage({
+       : [];
+   });
+   const active = tasks?.find((task) => task.id === selected);
++  const setFilter = (next: string) => {
++    // The project chooser changes the task workspace deliberately. Do not leave another
++    // project's controls open, but retain the selection when widening to all projects.
++    if (
++      next !== "" &&
++      next !== filter &&
++      active &&
++      scopedKey(active.environmentId, active.projectId) !== next
++    ) {
++      setSelected(null);
++    }
++    setFilterOverride(next);
++    onProjectFilterChange?.(next);
++  };
+   const activeProject =
+     active && projectByKey.get(scopedKey(active.environmentId, active.projectId));
+   const normalizedQuery = searchQuery.trim().toLowerCase();

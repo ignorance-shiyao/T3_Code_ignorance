@@ -1,0 +1,282 @@
+From 629b19143e9577a43520dcaeb5660e838a6e28d7 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:21:40 +0800
+Subject: [PATCH 261/283] fix(web): restore horizontal source-preview positions
+
+---
+ .../files/FilePreviewPanel.browser.test.tsx   | 110 +++++++++++++++++-
+ .../src/components/files/FilePreviewPanel.tsx |  62 +++++++++-
+ 2 files changed, 167 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+index aa7a952cdc..1acbd410f1 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+@@ -194,6 +194,8 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
+ 
+ import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
+ import FilePreviewPanel from "./FilePreviewPanel";
++import { PreviewPositionKey, previewPositionKey } from "./previewPosition";
++import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
+ 
+ const environmentId = EnvironmentId.make("markdown-preview-test");
+ const threadRef = { environmentId, threadId: ThreadId.make("thread") };
+@@ -244,11 +246,12 @@ function filePreview(
+   workspaceMutationId: string | null = null,
+   reveal: { line: number; requestId: number } | null = null,
+   thread = threadRef,
++  cwd = "/workspace",
+ ) {
+   return (
+     <FilePreviewPanel
+       environmentId={environmentId}
+-      cwd="/workspace"
++      cwd={cwd}
+       projectName="Project"
+       relativePath={relativePath}
+       threadRef={thread}
+@@ -424,6 +427,111 @@ describe("source file focus", () => {
+ });
+ 
+ describe("source file scroll", () => {
++  it.each(["flat", "glass"] as const)(
++    "restores scoped horizontal and vertical source positions without wrapping (%s)",
++    async (theme) => {
++      using _settings = setup();
++      const previous = readUiStylePreferences();
++      using _appearance = {
++        [Symbol.dispose]: () => updateUiStylePreferences(previous),
++      };
++      await act(() =>
++        updateUiStylePreferences({
++          uiStyle: theme === "glass" ? "liquid-glass" : "flat",
++          reducedMotion: true,
++          reducedTransparency: false,
++        }),
++      );
++      const style = document.createElement("style");
++      style.textContent = appCss;
++      document.head.append(style);
++      using _style = { [Symbol.dispose]: () => style.remove() };
++      await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["text"] });
++      const sourceFile = (name: string, cwd: string, reveal: { line: number; requestId: number } | null = null) => {
++        const relativePath = `/outside/${name}.txt`;
++        const contents = Array.from(
++          { length: 400 },
++          (_, i) => `Fixture row ${i + 1}    ${"processor_telemetry_channel    ".repeat(11)}    channel-tail`,
++        ).join("\n");
++        state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
++        return (
++          <StrictMode>
++            <div className="dark" style={{ height: 400, width: 520, display: "flex", flexDirection: "column" }}>
++              <PreviewPositionKey value={previewPositionKey(environmentId, threadRef.threadId, cwd, relativePath)}>
++                {filePreview(relativePath, null, reveal, threadRef, cwd)}
++              </PreviewPositionKey>
++            </div>
++          </StrictMode>
++        );
++      };
++      const outer = () => document.querySelector<HTMLElement>(".file-preview-virtualizer");
++      const column = () =>
++        document
++          .querySelector("diffs-container")
++          ?.shadowRoot?.querySelector<HTMLElement>("[data-code]");
++      const expectScroll = async (top: number, left: number) => {
++        await vi.waitFor(() => {
++          expect(outer()?.scrollTop).toBe(top);
++          expect(column()?.scrollLeft).toBe(left);
++        });
++      };
++      const useScroll = async (top: number, left: number) => {
++        await vi.waitFor(() => {
++          expect(outer()!.scrollHeight - outer()!.clientHeight).toBeGreaterThan(top);
++          expect(column()!.scrollWidth - column()!.clientWidth).toBeGreaterThan(left);
++        });
++        outer()!.scrollTop = top;
++        column()!.scrollLeft = left;
++        await expectScroll(top, left);
++        await new Promise(requestAnimationFrame);
++      };
++
++      await using screen = await render(sourceFile("position-alpha", "/alpha"));
++      await screen.getByRole("button", { name: "Disable word wrap" }).click();
++      await useScroll(2300, 410);
++      const firstAlphaColumn = column();
++
++      await screen.rerender(sourceFile("position-beta", "/alpha"));
++      await expectScroll(0, 0);
++      expect(column()).not.toBe(firstAlphaColumn);
++      const betaColumn = column();
++      await screen.rerender(sourceFile("position-alpha", "/alpha"));
++      await vi.waitFor(() => {
++        expect(column()).not.toBe(firstAlphaColumn);
++        expect(column()).not.toBe(betaColumn);
++      });
++      // Establish separately that the old implementation already restored the vertical axis.
++      await vi.waitFor(() => expect(outer()?.scrollTop).toBe(2300));
++      await expectScroll(2300, 410);
++
++      // The browser makes an overflow scroller focusable. Native keyboard input still owns x.
++      const scrollColumn = column()!;
++      scrollColumn.focus({ preventScroll: true });
++      expect((scrollColumn.getRootNode() as ShadowRoot).activeElement).toBe(scrollColumn);
++      await userEvent.keyboard("{ArrowRight}");
++      await vi.waitFor(() => expect(column()?.scrollLeft).toBeGreaterThan(410));
++
++      await screen.getByRole("button", { name: "Enable word wrap" }).click();
++      await vi.waitFor(() => expect(column()?.scrollLeft).toBe(0));
++      await screen.getByRole("button", { name: "Disable word wrap" }).click();
++      // Restore a nonzero offset again to make the subsequent scoped/line-reveal checks meaningful.
++      await useScroll(2300, 410);
++
++      await screen.rerender(sourceFile("position-beta", "/alpha"));
++      await screen.rerender(sourceFile("position-alpha", "/beta"));
++      await expectScroll(0, 0);
++      await screen.rerender(sourceFile("position-beta", "/alpha"));
++      await screen.rerender(sourceFile("position-alpha", "/alpha", { line: 30, requestId: 1 }));
++      await vi.waitFor(() => {
++        expect(column()?.querySelector('[data-line="30"]')).not.toBeNull();
++        expect(outer()?.scrollTop).toBeGreaterThan(0);
++        expect(outer()?.scrollTop).toBeLessThan(1600);
++        expect(column()?.scrollLeft).toBe(0);
++      });
++      expect(state.writeFile).not.toHaveBeenCalled();
++    },
++  );
++
+   it("returns a file tab to where it was scrolled after another file was shown", async () => {
+     using _settings = setup();
+     const style = document.createElement("style");
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 16d522290e..b1975ffc0a 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -654,19 +654,22 @@ interface FileRevealState {
+   latestRequestId: number | null;
+   /** The path's code view offset when it last unmounted, restored when it is shown again. */
+   scrollTop: number;
++  scrollLeft: number;
++  restoreHorizontalFrameId: number | null;
+   scrollContainer: HTMLElement | null;
+   restoreFrameId: number | null;
+   /** Where CodeView settled on the revealed line, while the view is still there. */
+   revealedScrollTop: number | null;
+ }
+ 
+-const codeScrollPositions = createPositionMemory<number>();
++const codeScrollPositions = createPositionMemory<{ top: number; left: number }>();
+ 
+ function useFileLineReveal(
+   relativePath: string | null,
+   positionKey: string | null,
+   revealLine: number | null,
+   revealRequestId: number,
++  wordWrap: boolean,
+ ): (scroller: "virtualizer" | "codeView", complete?: boolean) => FilePostRender {
+   const [revealStatesByPath] = useState(() => new Map<string, FileRevealState>());
+ 
+@@ -675,19 +678,30 @@ function useFileLineReveal(
+ 
+     const stateKey = positionKey ?? relativePath;
+     const existingState = revealStatesByPath.get(stateKey);
++    const savedPosition = existingState ? undefined : codeScrollPositions.get(positionKey);
+     const state: FileRevealState = existingState ?? {
+       frameId: null,
+       cancelGuard: null,
+       handledRequestId: null,
+       latestRequestId: null,
+-      scrollTop: codeScrollPositions.get(positionKey) ?? 0,
++      scrollTop: savedPosition?.top ?? 0,
++      scrollLeft: savedPosition?.left ?? 0,
++      restoreHorizontalFrameId: null,
+       scrollContainer: null,
+       restoreFrameId: null,
+       revealedScrollTop: null,
+     };
+     if (!existingState) revealStatesByPath.set(stateKey, state);
+ 
++    const cancelHorizontalRestore = () => {
++      if (state.restoreHorizontalFrameId !== null) {
++        cancelAnimationFrame(state.restoreHorizontalFrameId);
++        state.restoreHorizontalFrameId = null;
++      }
++    };
++
+     const cancelPendingReveal = () => {
++      cancelHorizontalRestore();
+       if (state.frameId !== null) {
+         cancelAnimationFrame(state.frameId);
+         state.frameId = null;
+@@ -701,12 +715,22 @@ function useFileLineReveal(
+ 
+     const scrollContainer = fileContainer.closest<HTMLElement>(".file-preview-virtualizer");
+ 
++    // Pierre tracks horizontal scroll on the shadow code column, not the outer virtualizer.
++    const codeColumn = () =>
++      (fileContainer.shadowRoot ?? fileContainer).querySelector<HTMLElement>("[data-code]");
++
+     if (phase === "unmount") {
++      const horizontalRestorePending = state.restoreHorizontalFrameId !== null;
+       // A view torn down before its restore ran never showed the saved offset, so keep it.
+       const restorePending = state.restoreFrameId !== null;
+       cancelPendingReveal();
+       if (scrollContainer && !restorePending) state.scrollTop = scrollContainer.scrollTop;
+-      codeScrollPositions.set(positionKey, state.scrollTop);
++      const column = codeColumn();
++      if (!wordWrap && !horizontalRestorePending && column) {
++        // The DOM can be a scroll event ahead of Pierre's cached value during teardown.
++        state.scrollLeft = column.scrollLeft;
++      }
++      codeScrollPositions.set(positionKey, { top: state.scrollTop, left: state.scrollLeft });
+       // A rebuilt CodeView estimates its line heights again, so a saved offset no longer points at
+       // the line. Starting the worker pool rebuilds the viewer right after its first render.
+       if (state.revealedScrollTop !== null && state.revealedScrollTop === state.scrollTop) {
+@@ -729,9 +753,33 @@ function useFileLineReveal(
+       state.handledRequestId = null;
+     }
+ 
++    if (wordWrap) cancelHorizontalRestore();
++
+     if (scrollContainer && state.scrollContainer !== scrollContainer) {
+       state.scrollContainer = scrollContainer;
+       const savedScrollTop = state.scrollTop;
++      const savedScrollLeft = state.scrollLeft;
++      if (
++        !wordWrap &&
++        savedScrollLeft > 0 &&
++        (revealLine === null || state.handledRequestId === revealRequestId)
++      ) {
++        const restoreHorizontal = (attempt: number) => {
++          state.restoreHorizontalFrameId = requestAnimationFrame(() => {
++            state.restoreHorizontalFrameId = null;
++            if (!fileContainer.isConnected || state.scrollContainer !== scrollContainer) return;
++            const column = codeColumn();
++            if (column?.scrollLeft || instance.getCodeScrollLeft() !== 0) return;
++            const fits = column && column.scrollWidth - column.clientWidth >= savedScrollLeft;
++            if (fits || attempt >= REVEAL_MAX_ATTEMPTS) {
++              instance.setCodeScrollLeft(savedScrollLeft);
++              return;
++            }
++            restoreHorizontal(attempt + 1);
++          });
++        };
++        restoreHorizontal(0);
++      }
+       // A pending line reveal owns the scroll position.
+       if (
+         savedScrollTop > 0 &&
+@@ -1626,7 +1674,13 @@ function FilePreviewPanelContent({
+       ? () => downloadFile(cwd, absolutePath)
+       : null;
+   const positionKey = useContext(PreviewPositionKey);
+-  const fileLineReveal = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
++  const fileLineReveal = useFileLineReveal(
++    relativePath,
++    positionKey,
++    revealLine,
++    revealRequestId,
++    wordWrap,
++  );
+   // Mounting the file read under the workspace mutation id refetches it after each mutation.
+   useAtomMount(
+     canReadFiles &&

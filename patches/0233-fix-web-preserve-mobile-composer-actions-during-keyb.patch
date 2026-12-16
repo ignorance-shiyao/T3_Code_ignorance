@@ -1,0 +1,165 @@
+From 0612998c7bd37868ae25ba480edfc87b5755ecda Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:18:18 +0800
+Subject: [PATCH 233/283] fix(web): preserve mobile composer actions during
+ keyboard focus
+
+---
+ .../src/components/ChatView.browser.test.tsx  | 124 ++++++++++++++++++
+ apps/web/src/components/chat/ChatComposer.tsx |   7 +-
+ 2 files changed, 129 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index baad035462..a84d136597 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -965,3 +965,127 @@ it("keeps chat and navigation aligned across layout and material changes", async
+     root.classList.toggle("dark", wasDark);
+   }
+ });
++
++const COLLAPSED_FOCUS_DRAFT = "Review this draft";
++
++function collapsedFocusFixture(uiStyle: "flat" | "liquid-glass", width: number) {
++  const thread = threadWithHistory(`thread-collapsed-focus-${uiStyle}-${width}`, 1);
++  const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
++  const router = getRouter(
++    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
++  );
++  return { thread, target, router };
++}
++
++function addComposerKeyboardStart(after: boolean) {
++  const form = document.querySelector<HTMLFormElement>('form[data-chat-composer-form]');
++  if (!form) throw new Error("Missing real chat composer");
++  const start = document.createElement("button");
++  // The fixture anchor represents the neighboring keyboard stop, not the actual action.
++  start.type = "button";
++  start.className = "sr-only";
++  start.dataset.chatComposerCollapsedControls = "true";
++  start.textContent = "Keyboard fixture start";
++  if (after) form.after(start);
++  else form.before(start);
++  return {
++    start,
++    [Symbol.dispose]() {
++      start.remove();
++    },
++  };
++}
++
++it.each([
++  { width: 320, uiStyle: "flat", action: "expand" },
++  { width: 390, uiStyle: "liquid-glass", action: "send" },
++] as const)("keeps the collapsed composer stable while tabbing before $action at $width px ($uiStyle)", async ({
++  width, uiStyle, action,
++}) => {
++  await import("~/index.css");
++  const beforeStyle = readUiStylePreferences();
++  const beforeViewport = { width: window.innerWidth, height: window.innerHeight };
++  const { thread, target, router } = collapsedFocusFixture(uiStyle, width);
++  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
++  __setClientSettingsForTests({
++    ...DEFAULT_CLIENT_SETTINGS,
++    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++  });
++  try {
++    await page.viewport(width, 844);
++    await act(() => {
++      updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true });
++      useComposerDraftStore.getState().setPrompt(target, COLLAPSED_FOCUS_DRAFT);
++    });
++    await router.load();
++    await using _app = await render(<AppRoot router={router} />, { router: false });
++    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
++    using launch = addComposerKeyboardStart(action === "send");
++    launch.start.focus();
++    const expand = page.getByRole("button", { name: "Expand composer", exact: true });
++    const send = page.getByRole("button", { name: "Send message", exact: true });
++    await expect.element(expand).toHaveTextContent(COLLAPSED_FOCUS_DRAFT);
++    await expect.element(send).toBeEnabled();
++    const expandNode = expand.element();
++    const sendNode = send.element();
++    if (action === "send") sendNode.after(launch.start);
++    else expandNode.before(launch.start);
++    launch.start.focus();
++    const focused: Element[] = [];
++    const captureFocus = (event: FocusEvent) => {
++      if (event.target instanceof Element) focused.push(event.target);
++    };
++    document.addEventListener("focusin", captureFocus, true);
++    try {
++      await userEvent.keyboard(action === "send" ? "{Shift>}{Tab}{/Shift}" : "{Tab}");
++    } finally {
++      document.removeEventListener("focusin", captureFocus, true);
++    }
++    const expected = action === "send" ? sendNode : expandNode;
++    expect(focused.includes(expected), "browser Tab must first focus the real target").toBe(true);
++    launch.start.remove();
++    if (action === "send") {
++      expect(
++        sendNode.isConnected && document.activeElement === sendNode,
++        `Shift+Tab must leave Send mounted and focused; actual focus=${document.activeElement?.tagName}`,
++      ).toBe(true);
++      expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
++      expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
++      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
++    }
++    expect(
++      expandNode.isConnected && document.activeElement === expandNode,
++      `Tab must leave Expand mounted and focused; actual focus=${document.activeElement?.tagName}`,
++    ).toBe(true);
++    const focus = getComputedStyle(expandNode);
++    expect(expandNode.matches(":focus-visible")).toBe(true);
++    expect(focus.outlineStyle).toBe("solid");
++    expect(Number.parseFloat(focus.outlineWidth)).toBeGreaterThanOrEqual(2);
++    expect(focus.outlineColor).not.toBe("rgba(0, 0, 0, 0)");
++    expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
++    expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
++    if (action === "expand") {
++      await userEvent.keyboard("{Enter}");
++      const editor = page.getByTestId("composer-editor");
++      await expect.element(editor).toHaveFocus();
++      await expect.element(editor).toHaveTextContent(COLLAPSED_FOCUS_DRAFT);
++      await expect.element(expand).not.toBeInTheDocument();
++      expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
++      expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
++    } else {
++      await userEvent.keyboard("{Tab}");
++      expect(sendNode.isConnected && document.activeElement === sendNode).toBe(true);
++      expect(readComposerDraftPrompt(target)).toBe(COLLAPSED_FOCUS_DRAFT);
++      expect(dispatchedCommands().filter((command) => command.type === "message.dispatch")).toHaveLength(0);
++      await userEvent.keyboard("{Enter}");
++      await expect.poll(() => dispatchedCommands().filter((command) => command.type === "message.dispatch"))
++        .toEqual([expect.objectContaining({ type: "message.dispatch", threadId: thread.id, text: COLLAPSED_FOCUS_DRAFT })]);
++    }
++  } finally {
++    await act(() => {
++      useComposerDraftStore.getState().clearComposerContent(target);
++      updateUiStylePreferences(beforeStyle);
++    });
++    await page.viewport(beforeViewport.width, beforeViewport.height);
++  }
++}, 25000);
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index efcc36a0df..0a7a2fe73c 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -4323,12 +4323,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+             )}
+           >
+             {showCollapsedMobilePromptRow ? (
+-              <div className="flex items-center justify-between gap-2 px-3 py-2">
++              <div
++                data-chat-composer-collapsed-controls="true"
++                className="flex items-center justify-between gap-2 px-3 py-2"
++              >
+                 <button
+                   type="button"
+                   data-chat-composer-transition-prompt="true"
+                   className={cn(
+-                    "min-w-0 flex-1 truncate bg-transparent p-0 text-left text-sm focus:outline-none",
++                    "min-w-0 flex-1 truncate rounded-sm bg-transparent p-0 text-left text-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
+                     prompt.trim() ? "text-foreground" : "text-placeholder",
+                   )}
+                   onPointerDown={(event) => event.preventDefault()}

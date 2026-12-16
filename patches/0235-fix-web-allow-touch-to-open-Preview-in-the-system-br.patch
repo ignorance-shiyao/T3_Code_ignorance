@@ -1,0 +1,199 @@
+From 67ba365d2ff3acd155716d4f3d2c13ae5115d1fa Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:18:18 +0800
+Subject: [PATCH 235/283] fix(web): allow touch to open Preview in the system
+ browser
+
+---
+ .../preview/PreviewChromeRow.browser.test.tsx | 151 +++++++++++++++++-
+ .../components/preview/PreviewChromeRow.tsx   |   4 +-
+ 2 files changed, 151 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx b/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
+index 7246929935..4f71903eb0 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.browser.test.tsx
+@@ -1,8 +1,10 @@
++import { MoreVertical, PictureInPicture2 } from "lucide-react";
+ import { useRef } from "react";
+ import { expect, it, vi } from "vite-plus/test";
+-import { userEvent } from "vite-plus/test/browser";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
+ import "~/index.css";
+-import { render } from "../../../test/render";
++import { act, render } from "../../../test/render";
++import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+ import { Button } from "../ui/button";
+ import { PreviewChromeRow } from "./PreviewChromeRow";
+ 
+@@ -134,3 +136,148 @@ it("does not recapture focus when leaving the preview address field before selec
+   expect(input.selectionStart).toBe(0);
+   expect(input.selectionEnd).toBe(input.value.length);
+ });
++
++function OpenBrowserTouchFixture({
++  onOpen, onSubmit, onMenu,
++}: {
++  onOpen: () => void;
++  onSubmit: (address: string) => void;
++  onMenu: () => void;
++}) {
++  const input = useRef<HTMLInputElement>(null);
++  const noop = () => {};
++  return (
++    <section data-preview-panel-mode="inline" className="relative mx-auto w-full max-w-[48rem]">
++      <PreviewChromeRow
++        url="https://example.invalid/"
++        loading={false}
++        canGoBack
++        canGoForward
++        refreshDisabled={false}
++        urlInputRef={input}
++        onBack={noop}
++        onForward={noop}
++        onRefresh={noop}
++        onStopLoading={noop}
++        onSubmit={onSubmit}
++        onOpenInBrowser={onOpen}
++        onCapture={noop}
++        onPickElement={noop}
++        onPictureInPicture={noop}
++        profileName="Synthetic test profile"
++        trailingActions={
++          <>
++            <Button variant="ghost" size="icon-xs" type="button" aria-label="Pop preview"><PictureInPicture2 /></Button>
++            <Button variant="ghost" size="icon-xs" type="button" aria-label="Preview menu" onClick={onMenu}><MoreVertical /></Button>
++          </>
++        }
++      />
++    </section>
++  );
++}
++
++async function tapPreviewControl(node: Element) {
++  const rect = node.getBoundingClientRect();
++  let x = rect.left + rect.width / 2;
++  let y = rect.top + rect.height / 2;
++  // CDP dispatches in the top page's coordinates; Vitest mounts the actual UI in a frame.
++  for (let current = window; current.frameElement; current = current.parent as Window & typeof globalThis) {
++    const frame = current.frameElement.getBoundingClientRect();
++    x += frame.left + current.frameElement.clientLeft;
++    y += frame.top + current.frameElement.clientTop;
++  }
++  await cdp().send("Input.dispatchTouchEvent", {
++    type: "touchStart",
++    touchPoints: [{ x, y }],
++  });
++  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
++}
++
++it("retains mouse hover and Tab on the desktop preview address action", async () => {
++  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
++  const onOpen = vi.fn();
++  const onSubmit = vi.fn();
++  const onMenu = vi.fn();
++  try {
++    await page.viewport(1390, 780);
++    await expect.poll(() => matchMedia("(hover: hover)").matches).toBe(true);
++    await using screen = await render(<OpenBrowserTouchFixture {...{ onOpen, onSubmit, onMenu }} />, { router: false });
++    const open = screen.getByRole("button", { name: "Open in system browser" });
++    const address = screen.getByRole("textbox", { name: "Search or enter URL" });
++    const wrapper = open.element().parentElement?.closest("span.pointer-events-none");
++    if (!wrapper) throw new Error("Missing real address action visibility wrapper");
++    expect(getComputedStyle(wrapper).opacity).toBe("0");
++    await address.hover();
++    await expect.poll(() => getComputedStyle(wrapper).opacity).toBe("1");
++    await address.click();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(open).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    expect(onOpen).toHaveBeenCalledOnce();
++    expect(onSubmit).not.toHaveBeenCalled();
++    expect(onMenu).not.toHaveBeenCalled();
++  } finally {
++    await page.viewport(previousViewport.width, previousViewport.height);
++  }
++});
++
++it.each([
++  { width: 320, uiStyle: "flat" },
++  { width: 390, uiStyle: "liquid-glass" },
++] as const)("allows a first touch on Open in system browser at $width px ($uiStyle)", async ({
++  width,
++  uiStyle,
++}) => {
++  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
++  const previousStyle = readUiStylePreferences();
++  const onOpen = vi.fn();
++  const onSubmit = vi.fn();
++  const onMenu = vi.fn();
++  try {
++    await page.viewport(width, 510);
++    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
++    await expect.poll(() => matchMedia("(pointer: coarse)").matches && !matchMedia("(hover: hover)").matches).toBe(true);
++    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: true, reducedMotion: true }));
++    await using screen = await render(<OpenBrowserTouchFixture {...{ onOpen, onSubmit, onMenu }} />, { router: false });
++    const address = screen.getByRole("textbox", { name: "Search or enter URL" });
++    const open = screen.getByRole("button", { name: "Open in system browser" });
++    const menu = screen.getByRole("button", { name: "Preview menu" });
++    await expect.element(open).not.toHaveFocus();
++    await expect.element(address).not.toHaveFocus();
++    const node = open.element();
++    const frame = node.parentElement?.closest("span.pointer-events-none");
++    if (!frame) throw new Error("Missing real address action visibility wrapper");
++    const { left, top, width: w, height: h } = node.getBoundingClientRect();
++    const hit = document.elementFromPoint(left + w / 2, top + h / 2);
++    const hitAction = hit instanceof Element && node.contains(hit);
++    const pointerEvents: PointerEvent[] = [];
++    const captureTouch = (event: PointerEvent) => pointerEvents.push(event);
++    document.addEventListener("pointerdown", captureTouch, true);
++    try {
++      await tapPreviewControl(node);
++    } finally {
++      document.removeEventListener("pointerdown", captureTouch, true);
++    }
++    expect(pointerEvents.map((event) => event.pointerType)).toEqual(["touch"]);
++    expect(
++      hitAction,
++      `the first real touch must hit the external-open button; opens=${onOpen.mock.calls.length}`,
++    ).toBe(true);
++    await expect.poll(() => onOpen.mock.calls.length).toBe(1);
++    expect(getComputedStyle(frame).opacity).toBe("1");
++    expect(onSubmit).not.toHaveBeenCalled();
++
++    const menuNode = menu.element();
++    await tapPreviewControl(menuNode);
++    await expect.poll(() => onMenu.mock.calls.length).toBe(1);
++    await tapPreviewControl(address.element());
++    await expect.element(address).toHaveFocus();
++    expect(address.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
++    expect(onOpen).toHaveBeenCalledTimes(1);
++    expect(onSubmit).not.toHaveBeenCalled();
++  } finally {
++    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
++    await act(() => updateUiStylePreferences(previousStyle));
++    await page.viewport(previousViewport.width, previousViewport.height);
++  }
++}, 20000);
+diff --git a/apps/web/src/components/preview/PreviewChromeRow.tsx b/apps/web/src/components/preview/PreviewChromeRow.tsx
+index dfa3125f35..fd3c5e9d65 100644
+--- a/apps/web/src/components/preview/PreviewChromeRow.tsx
++++ b/apps/web/src/components/preview/PreviewChromeRow.tsx
+@@ -99,7 +99,7 @@ export function PreviewChromeRow({
+     <div className="@container/preview-chrome relative">
+       <form
+         onSubmit={submit}
+-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 @max-[26rem]/preview-chrome:gap-0.5 @max-[26rem]/preview-chrome:px-1.5 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
++        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 @max-[26rem]/preview-chrome:gap-0.5 @max-[26rem]/preview-chrome:px-1.5 pointer-coarse:@max-[21rem]/preview-chrome:px-0.5 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
+         data-surface-subheader
+       >
+         <div className="flex items-center gap-0.5" role="group" aria-label={gt`Navigation`}>
+@@ -219,7 +219,7 @@ export function PreviewChromeRow({
+           </Tooltip>
+           {onOpenInBrowser ? (
+             <InputGroupAddon align="inline-end">
+-              <span className="pointer-events-none flex opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/address:pointer-events-auto group-hover/address:opacity-100">
++              <span className="pointer-events-none flex opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/address:pointer-events-auto group-hover/address:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+                 <SharedTooltipTrigger
+                   render={
+                     <Button

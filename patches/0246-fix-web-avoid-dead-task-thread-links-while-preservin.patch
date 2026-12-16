@@ -1,0 +1,283 @@
+From e203a308c7c5d5e1613e5b2516aa7819b5c228c2 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 10:19:34 +0800
+Subject: [PATCH 246/283] fix(web): avoid dead task thread links while
+ preserving history
+
+---
+ ...ntBoardPage.conversations.browser.test.tsx | 124 +++++++++++++++++-
+ .../components/agentBoard/AgentBoardPage.tsx  |  17 ++-
+ .../agentBoard/EmbeddedRunHistory.tsx         |   7 +-
+ 3 files changed, 138 insertions(+), 10 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+index dfd8b81ea3..08f5f60c95 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+@@ -17,10 +17,11 @@ import { act, render } from "../../../test/render";
+ import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
+ import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+ 
+-const { startTurn, duplicatesEnabled, extraOlderCount } = vi.hoisted(() => ({
++const { startTurn, duplicatesEnabled, extraOlderCount, inactiveFixture } = vi.hoisted(() => ({
+   startTurn: vi.fn(),
+   duplicatesEnabled: { current: false },
+   extraOlderCount: { current: 0 },
++  inactiveFixture: { current: null as "archived" | "deleted" | null },
+ }));
+ const alpha = EnvironmentId.make("alpha-fixture");
+ const beta = EnvironmentId.make("beta-fixture");
+@@ -102,8 +103,14 @@ vi.mock("../../state/threads", () => ({
+             }),
+           )
+         : []),
+-      conversation(alpha, sharedThread, linkedTitle, activeTime, { hasPendingUserInput: true }),
+-      conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z"),
++      conversation(alpha, sharedThread, linkedTitle, activeTime, {
++        hasPendingUserInput: inactiveFixture.current !== "deleted",
++        ...(inactiveFixture.current === "archived" ? { archivedAt: activeTime } : {}),
++        ...(inactiveFixture.current === "deleted" ? { deletedAt: activeTime } : {}),
++      }),
++      conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z", {
++        hasPendingUserInput: inactiveFixture.current === "archived",
++      }),
+       conversation(alpha, ThreadId.make("archived"), archivedTitle, activeTime, { archivedAt: activeTime }),
+       conversation(alpha, ThreadId.make("deleted"), deletedTitle, activeTime, { deletedAt: activeTime }),
+       conversation(alpha, ThreadId.make("orphan"), orphanTitle, activeTime, { projectId: ProjectId.make("unlisted") }),
+@@ -144,9 +151,9 @@ const boardFixture = JSON.stringify([
+   },
+ ]);
+ 
+-function arrangeStorage() {
++function arrangeStorage(serialized = boardFixture) {
+   const previous = storageKeys.map((key) => localStorage.getItem(key));
+-  localStorage.setItem(boardKey, boardFixture);
++  localStorage.setItem(boardKey, serialized);
+   localStorage.setItem(storageKeys[1]!, "board");
+   localStorage.setItem(storageKeys[2]!, "board");
+   startTurn.mockClear();
+@@ -448,3 +455,110 @@ it.each([
+     await page.viewport(previousViewport.width, previousViewport.height);
+   }
+ });
++
++const inspectorThreadCases = [
++  { width: 390, height: 844, locale: "zh", uiStyle: "liquid-glass", inactive: "archived" },
++  { width: 1390, height: 850, locale: "en", uiStyle: "flat", inactive: "deleted" },
++] as const;
++
++const inspectorWords = {
++  zh: { details: "任务详情", respond: "在会话中回复", running: "打开运行中的会话" },
++  en: { details: "Task details", respond: "Respond in thread", running: "Open running thread" },
++};
++
++function inspectorTurnFixture() {
++  const [first] = JSON.parse(boardFixture);
++  const attempt = first.attempts[0];
++  return JSON.stringify([
++    {
++      ...first, title: "Alpha task with inactive thread", decision: "open",
++      attempts: [
++        { ...attempt, threadId: ThreadId.make("deleted"), commandId: "earlier-command", messageId: "earlier-message" },
++        attempt,
++      ],
++    },
++    {
++      ...first, id: "active-remote", environmentId: beta, title: "Beta task with active thread",
++      decision: "open", attempts: [attempt],
++    },
++    {
++      ...first, id: "unseen-shell", title: "Alpha task waiting for thread sync", decision: "open",
++      attempts: [{ ...attempt, threadId: ThreadId.make("awaiting-shell") }],
++    },
++  ]);
++}
++
++function inspectorRoute(task: string, environmentId: EnvironmentId) {
++  const query = new URLSearchParams({ task, project: `${environmentId}:${sharedProject}` });
++  return makeRouter(`/agent-board?${query}`);
++}
++
++it.each(inspectorThreadCases)("does not open a $inactive thread from a real task inspector at $width px", async ({
++  width, height, locale, uiStyle, inactive,
++}) => {
++  const fixture = inspectorTurnFixture();
++  using _storage = arrangeStorage(fixture);
++  const oldStyle = readUiStylePreferences();
++  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
++  inactiveFixture.current = inactive;
++  try {
++    await page.viewport(width, height);
++    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: false, reducedMotion: true }));
++    const words = inspectorWords[locale];
++    {
++      const route = inspectorRoute("linked-task", alpha);
++      await using screen = await renderIsolatedBoard(route, locale);
++      const inspector = screen.getByRole("complementary", { name: words.details, exact: true });
++      await expect.element(inspector.getByText("Alpha task with inactive thread", { exact: true })).toBeVisible();
++      const inactiveAction = inspector.getByRole("link", { name: inactive === "archived" ? words.respond : words.running });
++      expect(inactiveAction.query()?.getAttribute("href") ?? null, "inactive thread must not be offered by inspector").toBeNull();
++      await expect.element(inspector.getByText("#1", { exact: true })).toBeVisible();
++      await expect.element(inspector.getByText("#2", { exact: true })).toBeVisible();
++      expect(inspector.element().querySelector('a[href="/alpha-fixture/deleted"]')).toBeNull();
++      const historicalThread = inspector.element().querySelector<HTMLAnchorElement>('a[href="/alpha-fixture/same-fixture-thread"]');
++      if (inactive === "deleted") {
++        expect(historicalThread).toBeNull();
++      } else {
++        expect(historicalThread).not.toBeNull();
++      }
++      if (locale === "zh") {
++        await screen.getByRole("combobox", { name: "任务状态" }).selectOptions("running");
++        const card = screen.getByRole("button", { name: /Alpha task with inactive thread/ });
++        await expect.element(card).toBeVisible();
++        expect(card.element().textContent).not.toContain(words.respond);
++      }
++      expect(route.state.location.pathname).toBe("/agent-board");
++      if (historicalThread) {
++        historicalThread.focus();
++        await userEvent.keyboard("{Enter}");
++        await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++        expect(route.state.location.pathname).toBe("/alpha-fixture/same-fixture-thread");
++      }
++    }
++    {
++      const route = inspectorRoute("active-remote", beta);
++      await using screen = await renderIsolatedBoard(route, locale);
++      const inspector = screen.getByRole("complementary", { name: words.details, exact: true });
++      const control = inspector.getByRole("link", { name: inactive === "archived" ? words.respond : words.running });
++      await expect.element(control).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
++      expect(inspector.element().querySelectorAll('a[href="/beta-fixture/same-fixture-thread"]')).toHaveLength(2);
++      (control.element() as HTMLElement).focus();
++      await userEvent.keyboard("{Enter}");
++      await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
++      expect(route.state.location.pathname).toBe("/beta-fixture/same-fixture-thread");
++    }
++    {
++      const route = inspectorRoute("unseen-shell", alpha);
++      await using screen = await renderIsolatedBoard(route, locale);
++      const inspector = screen.getByRole("complementary", { name: words.details, exact: true });
++      const control = inspector.getByRole("link", { name: words.running });
++      await expect.element(control).toHaveAttribute("href", "/alpha-fixture/awaiting-shell");
++    }
++    expect(localStorage.getItem(boardKey)).toBe(fixture);
++    expect(startTurn).not.toHaveBeenCalled();
++  } finally {
++    inactiveFixture.current = null;
++    await act(() => updateUiStylePreferences(oldStyle));
++    await page.viewport(previousViewport.width, previousViewport.height);
++  }
++});
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 3dcb755126..1aa50f3a49 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -13,6 +13,7 @@ import type {
+   OrchestrationV2ShellThreadStatus,
+   RuntimeMode,
+   ServerProvider,
++  ThreadId,
+ } from "@t3tools/contracts";
+ import type {
+   EnvironmentProject,
+@@ -1385,6 +1386,7 @@ export function AgentBoardPage({
+                               const pct = boardProgress(task, status);
+                               const waitingForUser =
+                                 status === "running" &&
++                                !isInactiveBoardThread(taskShell) &&
+                                 Boolean(
+                                   taskShell?.hasPendingApprovals || taskShell?.hasPendingUserInput,
+                                 );
+@@ -1557,6 +1559,7 @@ export function AgentBoardPage({
+                 project={activeProject || undefined}
+                 providers={providers.get(active.environmentId)}
+                 shell={shell(active)}
++                isDeletedThread={(threadId) => threads.get(scopedKey(active.environmentId, threadId))?.deletedAt != null}
+                 runStatus={statuses.get(active.id)}
+                 runningCount={countsByStatus.running}
+                 sourceThreads={[...threads.values()].filter(
+@@ -1590,11 +1593,17 @@ export function AgentBoardPage({
+   );
+ }
+ 
++// A missing shell may still be synchronizing; only explicit inactive states rule out navigation.
++function isInactiveBoardThread(thread: EnvironmentThreadShell | undefined): boolean {
++  return thread?.archivedAt != null || thread?.deletedAt != null;
++}
++
+ function TaskDetails({
+   task,
+   project,
+   providers,
+   shell,
++  isDeletedThread,
+   sourceThreads,
+   statusLabel,
+   runStatus,
+@@ -1606,6 +1615,7 @@ function TaskDetails({
+   project: EnvironmentProject | undefined;
+   providers: readonly ServerProvider[] | undefined;
+   shell: EnvironmentThreadShell | undefined;
++  isDeletedThread: (id: ThreadId) => boolean;
+   sourceThreads: readonly EnvironmentThreadShell[];
+   statusLabel: string;
+   runStatus: OrchestrationV2ShellThreadStatus | undefined;
+@@ -1679,8 +1689,8 @@ function TaskDetails({
+   const eligible = action !== null;
+   const appearance = statusAppearance[status];
+   const StatusIcon = appearance.Icon;
+-  const pendingInput =
+-    status === "running" && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
++  const canOpenRunningThread = status === "running" && !isInactiveBoardThread(shell);
++  const pendingInput = canOpenRunningThread && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
+   const source = sourceThreads.find((thread) => thread.id === sourceId);
+   const selection: ModelSelection | undefined =
+     pickedModelSelection ?? preferredModel ?? choices[0]?.selection;
+@@ -2050,7 +2060,7 @@ function TaskDetails({
+             <span>{gt`Respond in thread`}</span>
+             <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+           </Link>
+-        ) : status === "running" && latest && latest.launch === "accepted" ? (
++        ) : canOpenRunningThread && latest && latest.launch === "accepted" ? (
+           <Link
+             className="inline-flex w-full items-center justify-between rounded-lg bg-info/10 px-2.5 py-1.5 text-xs font-medium text-info transition-colors hover:bg-info/18"
+             to="/$environmentId/$threadId"
+@@ -2515,6 +2525,7 @@ function TaskDetails({
+         project={project}
+         providers={providers}
+         shell={shell}
++        isDeletedThread={isDeletedThread}
+         roleLabels={roleLabels}
+         roleBadgeClass={roleBadgeClass}
+       />
+diff --git a/apps/web/src/components/agentBoard/EmbeddedRunHistory.tsx b/apps/web/src/components/agentBoard/EmbeddedRunHistory.tsx
+index 1e12b9bd14..4e59bc05bf 100644
+--- a/apps/web/src/components/agentBoard/EmbeddedRunHistory.tsx
++++ b/apps/web/src/components/agentBoard/EmbeddedRunHistory.tsx
+@@ -211,6 +211,7 @@ export function EmbeddedRunHistory({
+   project,
+   providers,
+   shell,
++  isDeletedThread,
+   roleLabels,
+   roleBadgeClass,
+ }: {
+@@ -218,6 +219,7 @@ export function EmbeddedRunHistory({
+   readonly project: EnvironmentProject | undefined;
+   readonly providers: readonly ServerProvider[] | undefined;
+   readonly shell: EnvironmentThreadShell | undefined;
++  readonly isDeletedThread: (id: ThreadId) => boolean;
+   readonly roleLabels: Record<BoardRole, string>;
+   readonly roleBadgeClass: Record<BoardRole, string>;
+ }) {
+@@ -286,8 +288,9 @@ export function EmbeddedRunHistory({
+           const isRejected = run.launch === "rejected";
+           const isExpanded = !isRejected && expandedIds.has(run.threadId);
+           const canOpenThread =
+-            run.launch === "accepted" ||
+-            (run.launch === "uncertain" && (run.runId !== undefined || shell?.id === run.threadId));
++            !isDeletedThread(run.threadId) &&
++            (run.launch === "accepted" ||
++              (run.launch === "uncertain" && (run.runId !== undefined || shell?.id === run.threadId)));
+           const attemptNumber = task.attempts.length - idx;
+           const launchLabel =
+             run.launch === "rejected"
