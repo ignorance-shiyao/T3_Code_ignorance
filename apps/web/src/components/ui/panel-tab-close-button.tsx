@@ -1,11 +1,11 @@
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 interface PanelTabCloseButtonProps {
   children: ReactNode;
   label: string;
-  onClick: () => void;
+  onClick: MouseEventHandler<HTMLButtonElement>;
   tooltip?: string;
 }
 

@@ -1048,7 +1048,7 @@ function SortableTabList(props: {
 interface RightPanelTabHandlers {
   onKeepFile: (relativePath: string) => void;
   onActivate: (surface: RightPanelSurface, extendSelection: boolean) => void;
-  onClose: (surface: RightPanelSurface) => void;
+  onClose: (surface: RightPanelSurface, event: ReactMouseEvent<HTMLButtonElement>) => void;
   onAuxClick: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onContextMenu: (event: ReactMouseEvent, surface: RightPanelSurface) => void;
   onStartRename: (surfaceId: string) => void;
@@ -1143,7 +1143,10 @@ function RightPanelTab(
   const tabActivityState = sideChatState ?? subagentsTabState;
   const content = (
     <>
-      <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
+      <PanelTabCloseButton
+        label={gt`Close ${{ title }}`}
+        onClick={(event) => onClose(surface, event)}
+      >
         <SurfaceIcon
           surface={surface}
           previewUrl={props.previewUrl}
@@ -1235,6 +1238,7 @@ function RightPanelTab(
                 }
               }}
               className="cursor-pointer flex min-w-0 items-center rounded-sm before:absolute before:inset-0 before:-z-10 before:rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              data-panel-tab-title=""
               aria-pressed={props.active || props.selected}
               aria-label={
                 tabActivityState === null
@@ -1308,6 +1312,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const browserProfiles = useBrowserDefaults().profiles;
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
+  const pendingTabCloseFocus = useRef<{
+    scope: RightPanelTabsProps["selectionScope"];
+    button: HTMLButtonElement;
+  } | null>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
   const [renamingTab, setRenamingTab] = useState<string | null>(null);
   const [selection, setSelection] = useState<{
@@ -1652,7 +1660,37 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       props.onActivate(surface);
     },
   );
-  const onCloseTab = useStableCallback(props.onCloseSurface);
+  const onCloseTab = useStableCallback(
+    (surface: RightPanelSurface, event: ReactMouseEvent<HTMLButtonElement>) => {
+      const button = event.currentTarget;
+      // Agent-owned browser and terminal tabs have their own close confirmation/focus flows.
+      pendingTabCloseFocus.current =
+        event.detail === 0 &&
+        surface.id === props.activeSurfaceId &&
+        surface.kind !== "terminal" &&
+        surface.kind !== "preview" &&
+        button.ownerDocument.activeElement === button
+          ? { scope: props.selectionScope, button }
+          : null;
+      props.onCloseSurface(surface);
+    },
+  );
+  useLayoutEffect(() => {
+    const pending = pendingTabCloseFocus.current;
+    if (!pending) return;
+    if (props.open === false || pending.scope !== props.selectionScope) {
+      pendingTabCloseFocus.current = null;
+      return;
+    }
+    if (pending.button.isConnected) return;
+    pendingTabCloseFocus.current = null;
+    const doc = pending.button.ownerDocument;
+    if (!focusedSurface || focusedSurface.kind === "terminal" || doc.activeElement !== doc.body)
+      return;
+    tabListRef.current
+      ?.querySelector<HTMLButtonElement>("[data-active-tab='true'] [data-panel-tab-title]")
+      ?.focus();
+  }, [focusedSurface, props.open, props.selectionScope, props.surfaces]);
   const onKeepFileTab = useStableCallback((relativePath: string) => {
     props.onKeepFile?.(relativePath);
   });
