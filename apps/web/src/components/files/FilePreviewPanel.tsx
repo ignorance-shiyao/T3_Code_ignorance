@@ -654,19 +654,22 @@ interface FileRevealState {
   latestRequestId: number | null;
   /** The path's code view offset when it last unmounted, restored when it is shown again. */
   scrollTop: number;
+  scrollLeft: number;
+  restoreHorizontalFrameId: number | null;
   scrollContainer: HTMLElement | null;
   restoreFrameId: number | null;
   /** Where CodeView settled on the revealed line, while the view is still there. */
   revealedScrollTop: number | null;
 }
 
-const codeScrollPositions = createPositionMemory<number>();
+const codeScrollPositions = createPositionMemory<{ top: number; left: number }>();
 
 function useFileLineReveal(
   relativePath: string | null,
   positionKey: string | null,
   revealLine: number | null,
   revealRequestId: number,
+  wordWrap: boolean,
 ): (scroller: "virtualizer" | "codeView", complete?: boolean) => FilePostRender {
   const [revealStatesByPath] = useState(() => new Map<string, FileRevealState>());
 
@@ -675,19 +678,30 @@ function useFileLineReveal(
 
     const stateKey = positionKey ?? relativePath;
     const existingState = revealStatesByPath.get(stateKey);
+    const savedPosition = existingState ? undefined : codeScrollPositions.get(positionKey);
     const state: FileRevealState = existingState ?? {
       frameId: null,
       cancelGuard: null,
       handledRequestId: null,
       latestRequestId: null,
-      scrollTop: codeScrollPositions.get(positionKey) ?? 0,
+      scrollTop: savedPosition?.top ?? 0,
+      scrollLeft: savedPosition?.left ?? 0,
+      restoreHorizontalFrameId: null,
       scrollContainer: null,
       restoreFrameId: null,
       revealedScrollTop: null,
     };
     if (!existingState) revealStatesByPath.set(stateKey, state);
 
+    const cancelHorizontalRestore = () => {
+      if (state.restoreHorizontalFrameId !== null) {
+        cancelAnimationFrame(state.restoreHorizontalFrameId);
+        state.restoreHorizontalFrameId = null;
+      }
+    };
+
     const cancelPendingReveal = () => {
+      cancelHorizontalRestore();
       if (state.frameId !== null) {
         cancelAnimationFrame(state.frameId);
         state.frameId = null;
@@ -701,12 +715,22 @@ function useFileLineReveal(
 
     const scrollContainer = fileContainer.closest<HTMLElement>(".file-preview-virtualizer");
 
+    // Pierre tracks horizontal scroll on the shadow code column, not the outer virtualizer.
+    const codeColumn = () =>
+      (fileContainer.shadowRoot ?? fileContainer).querySelector<HTMLElement>("[data-code]");
+
     if (phase === "unmount") {
+      const horizontalRestorePending = state.restoreHorizontalFrameId !== null;
       // A view torn down before its restore ran never showed the saved offset, so keep it.
       const restorePending = state.restoreFrameId !== null;
       cancelPendingReveal();
       if (scrollContainer && !restorePending) state.scrollTop = scrollContainer.scrollTop;
-      codeScrollPositions.set(positionKey, state.scrollTop);
+      const column = codeColumn();
+      if (!wordWrap && !horizontalRestorePending && column) {
+        // The DOM can be a scroll event ahead of Pierre's cached value during teardown.
+        state.scrollLeft = column.scrollLeft;
+      }
+      codeScrollPositions.set(positionKey, { top: state.scrollTop, left: state.scrollLeft });
       // A rebuilt CodeView estimates its line heights again, so a saved offset no longer points at
       // the line. Starting the worker pool rebuilds the viewer right after its first render.
       if (state.revealedScrollTop !== null && state.revealedScrollTop === state.scrollTop) {
@@ -729,9 +753,33 @@ function useFileLineReveal(
       state.handledRequestId = null;
     }
 
+    if (wordWrap) cancelHorizontalRestore();
+
     if (scrollContainer && state.scrollContainer !== scrollContainer) {
       state.scrollContainer = scrollContainer;
       const savedScrollTop = state.scrollTop;
+      const savedScrollLeft = state.scrollLeft;
+      if (
+        !wordWrap &&
+        savedScrollLeft > 0 &&
+        (revealLine === null || state.handledRequestId === revealRequestId)
+      ) {
+        const restoreHorizontal = (attempt: number) => {
+          state.restoreHorizontalFrameId = requestAnimationFrame(() => {
+            state.restoreHorizontalFrameId = null;
+            if (!fileContainer.isConnected || state.scrollContainer !== scrollContainer) return;
+            const column = codeColumn();
+            if (column?.scrollLeft || instance.getCodeScrollLeft() !== 0) return;
+            const fits = column && column.scrollWidth - column.clientWidth >= savedScrollLeft;
+            if (fits || attempt >= REVEAL_MAX_ATTEMPTS) {
+              instance.setCodeScrollLeft(savedScrollLeft);
+              return;
+            }
+            restoreHorizontal(attempt + 1);
+          });
+        };
+        restoreHorizontal(0);
+      }
       // A pending line reveal owns the scroll position.
       if (
         savedScrollTop > 0 &&
@@ -1626,7 +1674,13 @@ function FilePreviewPanelContent({
       ? () => downloadFile(cwd, absolutePath)
       : null;
   const positionKey = useContext(PreviewPositionKey);
-  const fileLineReveal = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
+  const fileLineReveal = useFileLineReveal(
+    relativePath,
+    positionKey,
+    revealLine,
+    revealRequestId,
+    wordWrap,
+  );
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&

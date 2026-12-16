@@ -194,6 +194,8 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
 
 import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
 import FilePreviewPanel from "./FilePreviewPanel";
+import { PreviewPositionKey, previewPositionKey } from "./previewPosition";
+import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
@@ -244,11 +246,12 @@ function filePreview(
   workspaceMutationId: string | null = null,
   reveal: { line: number; requestId: number } | null = null,
   thread = threadRef,
+  cwd = "/workspace",
 ) {
   return (
     <FilePreviewPanel
       environmentId={environmentId}
-      cwd="/workspace"
+      cwd={cwd}
       projectName="Project"
       relativePath={relativePath}
       threadRef={thread}
@@ -424,6 +427,111 @@ describe("source file focus", () => {
 });
 
 describe("source file scroll", () => {
+  it.each(["flat", "glass"] as const)(
+    "restores scoped horizontal and vertical source positions without wrapping (%s)",
+    async (theme) => {
+      using _settings = setup();
+      const previous = readUiStylePreferences();
+      using _appearance = {
+        [Symbol.dispose]: () => updateUiStylePreferences(previous),
+      };
+      await act(() =>
+        updateUiStylePreferences({
+          uiStyle: theme === "glass" ? "liquid-glass" : "flat",
+          reducedMotion: true,
+          reducedTransparency: false,
+        }),
+      );
+      const style = document.createElement("style");
+      style.textContent = appCss;
+      document.head.append(style);
+      using _style = { [Symbol.dispose]: () => style.remove() };
+      await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["text"] });
+      const sourceFile = (name: string, cwd: string, reveal: { line: number; requestId: number } | null = null) => {
+        const relativePath = `/outside/${name}.txt`;
+        const contents = Array.from(
+          { length: 400 },
+          (_, i) => `Fixture row ${i + 1}    ${"processor_telemetry_channel    ".repeat(11)}    channel-tail`,
+        ).join("\n");
+        state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
+        return (
+          <StrictMode>
+            <div className="dark" style={{ height: 400, width: 520, display: "flex", flexDirection: "column" }}>
+              <PreviewPositionKey value={previewPositionKey(environmentId, threadRef.threadId, cwd, relativePath)}>
+                {filePreview(relativePath, null, reveal, threadRef, cwd)}
+              </PreviewPositionKey>
+            </div>
+          </StrictMode>
+        );
+      };
+      const outer = () => document.querySelector<HTMLElement>(".file-preview-virtualizer");
+      const column = () =>
+        document
+          .querySelector("diffs-container")
+          ?.shadowRoot?.querySelector<HTMLElement>("[data-code]");
+      const expectScroll = async (top: number, left: number) => {
+        await vi.waitFor(() => {
+          expect(outer()?.scrollTop).toBe(top);
+          expect(column()?.scrollLeft).toBe(left);
+        });
+      };
+      const useScroll = async (top: number, left: number) => {
+        await vi.waitFor(() => {
+          expect(outer()!.scrollHeight - outer()!.clientHeight).toBeGreaterThan(top);
+          expect(column()!.scrollWidth - column()!.clientWidth).toBeGreaterThan(left);
+        });
+        outer()!.scrollTop = top;
+        column()!.scrollLeft = left;
+        await expectScroll(top, left);
+        await new Promise(requestAnimationFrame);
+      };
+
+      await using screen = await render(sourceFile("position-alpha", "/alpha"));
+      await screen.getByRole("button", { name: "Disable word wrap" }).click();
+      await useScroll(2300, 410);
+      const firstAlphaColumn = column();
+
+      await screen.rerender(sourceFile("position-beta", "/alpha"));
+      await expectScroll(0, 0);
+      expect(column()).not.toBe(firstAlphaColumn);
+      const betaColumn = column();
+      await screen.rerender(sourceFile("position-alpha", "/alpha"));
+      await vi.waitFor(() => {
+        expect(column()).not.toBe(firstAlphaColumn);
+        expect(column()).not.toBe(betaColumn);
+      });
+      // Establish separately that the old implementation already restored the vertical axis.
+      await vi.waitFor(() => expect(outer()?.scrollTop).toBe(2300));
+      await expectScroll(2300, 410);
+
+      // The browser makes an overflow scroller focusable. Native keyboard input still owns x.
+      const scrollColumn = column()!;
+      scrollColumn.focus({ preventScroll: true });
+      expect((scrollColumn.getRootNode() as ShadowRoot).activeElement).toBe(scrollColumn);
+      await userEvent.keyboard("{ArrowRight}");
+      await vi.waitFor(() => expect(column()?.scrollLeft).toBeGreaterThan(410));
+
+      await screen.getByRole("button", { name: "Enable word wrap" }).click();
+      await vi.waitFor(() => expect(column()?.scrollLeft).toBe(0));
+      await screen.getByRole("button", { name: "Disable word wrap" }).click();
+      // Restore a nonzero offset again to make the subsequent scoped/line-reveal checks meaningful.
+      await useScroll(2300, 410);
+
+      await screen.rerender(sourceFile("position-beta", "/alpha"));
+      await screen.rerender(sourceFile("position-alpha", "/beta"));
+      await expectScroll(0, 0);
+      await screen.rerender(sourceFile("position-beta", "/alpha"));
+      await screen.rerender(sourceFile("position-alpha", "/alpha", { line: 30, requestId: 1 }));
+      await vi.waitFor(() => {
+        expect(column()?.querySelector('[data-line="30"]')).not.toBeNull();
+        expect(outer()?.scrollTop).toBeGreaterThan(0);
+        expect(outer()?.scrollTop).toBeLessThan(1600);
+        expect(column()?.scrollLeft).toBe(0);
+      });
+      expect(state.writeFile).not.toHaveBeenCalled();
+    },
+  );
+
   it("returns a file tab to where it was scrolled after another file was shown", async () => {
     using _settings = setup();
     const style = document.createElement("style");
