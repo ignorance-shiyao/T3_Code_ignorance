@@ -49,7 +49,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { m } from "../i18n/messages";
 import { useProjects, useThreadProjection } from "../state/entities";
-import { environmentPresentations } from "../state/presentation";
+import { environmentPresentations, environmentSummaries } from "../state/presentation";
 import { readEnvironmentScope } from "../state/session";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -71,6 +71,7 @@ import {
   T3GlassToolbarLayer,
   useWebGL2GlassActive,
 } from "./liquid-glass-ui/T3LiquidGlassAdapter";
+import { projectEnvironmentLabels } from "./projectEnvironmentLabel";
 import { useUiStyle } from "./uiStyleStore";
 
 const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
@@ -414,6 +415,14 @@ export function HomePage() {
   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const projects = useProjects();
+  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom);
+  const environmentLabel = projectEnvironmentLabels(projects, environmentIdentities);
+  const projectFilterOptions = projects.map((project) => ({
+    key: `${project.environmentId}:${project.id}`,
+    title: project.title,
+    environment: environmentLabel(project),
+  }));
+  const hasDistinctEnvironmentLabels = projectFilterOptions.some((option) => option.environment);
   const boardTasks = useBoardTasksSnapshot();
   const dismissedKeys = useDismissedDecisionKeys();
   const snoozedUntilByKey = useSnoozedDecisions();
@@ -744,17 +753,14 @@ export function HomePage() {
                     aria-label={gt`Filter by project`}
                     value={visibleProjectFilter}
                     onChange={(event) => setProjectFilter(event.currentTarget.value)}
-                    className="h-7 max-w-48 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                    className={`h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground ${hasDistinctEnvironmentLabels ? "max-w-full" : "max-w-48"}`}
                   >
                     <option value="all">{gt`All projects`}</option>
-                    {projects.map((project) => {
-                      const key = `${project.environmentId}:${project.id}`;
-                      return (
-                        <option key={key} value={key}>
-                          {project.title}
-                        </option>
-                      );
-                    })}
+                    {projectFilterOptions.map(({ key, title, environment }) => (
+                      <option key={key} value={key}>
+                        {environment ? `${title} · ${environment}` : title}
+                      </option>
+                    ))}
                   </select>
                 ) : null}
               </div>
