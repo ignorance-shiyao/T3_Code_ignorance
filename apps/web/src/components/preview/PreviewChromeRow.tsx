@@ -99,7 +99,7 @@ export function PreviewChromeRow({
     <div className="@container/preview-chrome relative">
       <form
         onSubmit={submit}
-        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 @max-[26rem]/preview-chrome:gap-0.5 @max-[26rem]/preview-chrome:px-1.5 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
+        className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 @max-[26rem]/preview-chrome:gap-0.5 @max-[26rem]/preview-chrome:px-1.5 pointer-coarse:@max-[21rem]/preview-chrome:px-0.5 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
       >
         <div className="flex items-center gap-0.5" role="group" aria-label={gt`Navigation`}>
@@ -219,7 +219,7 @@ export function PreviewChromeRow({
           </Tooltip>
           {onOpenInBrowser ? (
             <InputGroupAddon align="inline-end">
-              <span className="pointer-events-none flex opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/address:pointer-events-auto group-hover/address:opacity-100">
+              <span className="pointer-events-none flex opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover/address:pointer-events-auto group-hover/address:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
                 <SharedTooltipTrigger
                   render={
                     <Button
