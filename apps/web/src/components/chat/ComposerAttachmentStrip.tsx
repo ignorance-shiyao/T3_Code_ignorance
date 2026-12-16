@@ -17,7 +17,7 @@ import {
   PlayIcon,
   XIcon,
 } from "lucide-react";
-import { type ComponentProps, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useCallback, useLayoutEffect, useRef } from "react";
 
 import {
   type ComposerFileAttachment,
@@ -817,6 +817,34 @@ export function ComposerAttachButton({
   readonly onPickFolder?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const hasFolderPicker = onPickFolder !== undefined;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedTrigger = useRef<HTMLButtonElement | null>(null);
+  const rememberTrigger = useCallback((trigger: HTMLButtonElement | null) => {
+    if (trigger === null) {
+      const previous = triggerRef.current;
+      previouslyFocusedTrigger.current =
+        previous &&
+        previous.ownerDocument.activeElement === previous &&
+        previous.getAttribute("aria-expanded") !== "true"
+          ? previous
+          : null;
+    }
+    triggerRef.current = trigger;
+  }, []);
+
+  useLayoutEffect(() => {
+    const previous = previouslyFocusedTrigger.current;
+    previouslyFocusedTrigger.current = null;
+    const trigger = triggerRef.current;
+    if (!previous || !trigger || previous.isConnected) return;
+    const doc = trigger.ownerDocument;
+    // A connection change swaps the file button and the menu trigger. Match the old
+    // focus position only if the swap left the document without a focused control.
+    if (previous.ownerDocument === doc && doc.activeElement === doc.body) {
+      trigger.focus({ preventScroll: true });
+    }
+  }, [hasFolderPicker]);
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
   if (onPickFolder === undefined) {
@@ -824,6 +852,7 @@ export function ComposerAttachButton({
       <SharedTooltipTrigger
         render={
           <Button
+            ref={rememberTrigger}
             type="button"
             variant="ghost"
             size="icon-sm"
@@ -849,6 +878,7 @@ export function ComposerAttachButton({
           <MenuTrigger
             render={
               <Button
+                ref={rememberTrigger}
                 type="button"
                 variant="ghost"
                 size="icon-sm"
