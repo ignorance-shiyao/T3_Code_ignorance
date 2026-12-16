@@ -432,17 +432,7 @@ export function UsagePriceOverrides({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {rows.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center whitespace-normal">
-                          <p className="py-6 text-muted-foreground">
-                            {selected.some((environment) => environment.prices === null)
-                              ? gt`Some environment prices are unavailable.`
-                              : gt`No custom prices or mappings. Add a row to set one.`}
-                          </p>
-                        </TableCell>
-                      </TableRow>
-                    ) : (
+                    {rows.length > 0 && (
                       rows.map((row) => {
                         const aliasCell = usageAliasCell(selected, row.model, messages);
                         const alias = (row.alias ?? aliasCell.value).trim();
@@ -595,6 +585,13 @@ export function UsagePriceOverrides({
                     )}
                   </TableBody>
                 </Table>
+                {rows.length === 0 ? (
+                  <p className="px-3 py-8 text-center text-xs text-balance text-muted-foreground">
+                    {selected.some((environment) => environment.prices === null)
+                      ? gt`Some environment prices are unavailable.`
+                      : gt`No custom prices or mappings. Add a row to set one.`}
+                  </p>
+                ) : null}
               </div>
               <datalist id="usage-price-models">
                 {models

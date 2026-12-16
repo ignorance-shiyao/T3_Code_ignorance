@@ -66,7 +66,7 @@ const beta = EnvironmentId.make("fixture-beta");
 const longName = "远程实验环境 Alpha development workstation for pricing verification";
 const otherName = "Beta laboratory";
 
-function setupUsage() {
+function setupUsage(pricesLoaded = true) {
   mocks.write.mockReset();
   mocks.presentations = Atom.make(
     new Map(
@@ -83,7 +83,7 @@ function setupUsage() {
       ]),
     ),
   );
-  mocks.settings = Atom.make(DEFAULT_SERVER_SETTINGS);
+  mocks.settings = Atom.make(pricesLoaded ? DEFAULT_SERVER_SETTINGS : null);
   const session: AuthSessionState = {
     authenticated: true,
     scopes: [AuthSettingsWriteScope],
@@ -188,3 +188,77 @@ it.each(cases)("offers Add before horizontal table scroll at $width pixels ($sty
     await page.viewport(viewport.width, viewport.height);
   }
 }, 20_000);
+
+const emptyPriceText = {
+  en: {
+    loaded: "No custom prices or mappings. Add a row to set one.",
+    unavailable: "Some environment prices are unavailable.",
+  },
+  zh: {
+    loaded: "还没有自定义价格或映射。添加一行即可设置。",
+    unavailable: "部分环境的价格不可用。",
+  },
+} as const;
+
+const emptyCases = [
+  ...cases.map((item) => ({ ...item, availability: "loaded" as const })),
+  { ...cases[0], availability: "unavailable" as const },
+];
+
+function noticeLineRects(node: Element): DOMRect[] {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  return Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+}
+
+function noticeFits(node: Element, scroller: HTMLElement): boolean {
+  const bounds = scroller.getBoundingClientRect();
+  const lines = noticeLineRects(node);
+  return (
+    lines.length > 0 &&
+    lines.every(
+      ({ left, right, top, bottom }) =>
+        left >= bounds.left - 1 &&
+        right <= bounds.right + 1 &&
+        top >= 0 &&
+        bottom <= window.innerHeight,
+    )
+  );
+}
+
+it.each(emptyCases)(
+  "shows the whole $availability price notice without scrolling ($width px, $locale)",
+  async ({ width, style, locale, availability }) => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const previous = readUiStylePreferences();
+    const originalDark = document.documentElement.classList.contains("dark");
+    try {
+      setupUsage(availability === "loaded");
+      await page.viewport(width, width > 600 ? 850 : 650);
+      document.documentElement.classList.toggle("dark", style === "liquid-glass");
+      await act(() => updateUiStylePreferences({ uiStyle: style, reducedMotion: true, reducedTransparency: false }));
+      await using _screen = await render(<PricingFixture />, { router: false, locale });
+      const dialog = page.getByRole("dialog");
+      const notice = dialog.getByText(emptyPriceText[locale][availability], { exact: true });
+      await expect.element(notice).toBeInTheDocument();
+      const scroller = tableScroller();
+      expect(scroller.scrollLeft).toBe(0);
+      if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      await expect.poll(() => noticeFits(notice.element(), scroller)).toBe(true);
+      expect(scroller.scrollLeft).toBe(0);
+
+      // Creating a local draft restores the normal seven-column body with no stale notice.
+      await dialog.getByRole("button", { name: labels[locale].add, exact: true }).click();
+      await expect.element(dialog.getByLabelText(labels[locale].input, { exact: true })).toHaveFocus();
+      await expect.element(notice).not.toBeInTheDocument();
+      expect(scroller.querySelector("[data-row-id]")?.children.length).toBe(7);
+      if (width < 400) expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+      expect(mocks.write).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.classList.toggle("dark", originalDark);
+      await act(() => updateUiStylePreferences(previous));
+      await page.viewport(viewport.width, viewport.height);
+    }
+  },
+  20_000,
+);
