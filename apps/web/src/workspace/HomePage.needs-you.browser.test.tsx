@@ -684,4 +684,30 @@ it("gives narrow touch actions separate 44px targets and activates only the tapp
     await act(() => updateUiStylePreferences(preferences));
     await page.viewport(viewport.width, viewport.height);
   }
+}, 20_000);
+
+it("keeps account-wide quota alerts in All projects but not in a scoped empty project", async () => {
+  using _triage = isolateTriage([alphaQuota]);
+  const env=EnvironmentId.make("r249-quota-environment");
+  const first=ProjectId.make("r249-quota-project");
+  const second=ProjectId.make("r249-quota-other");
+  fixture.projects=[
+    {environmentId:env,id:first,title:"Local quota fixture"},
+    {environmentId:env,id:second,title:"Another quota fixture"},
+  ];
+  try {
+    await using screen=await render(<HomePage />);
+    const selection=screen.getByRole("combobox",{name:"Filter by project",exact:true});
+    const quotaLabel=screen.getByText(alphaQuota.label,{exact:true});
+    await expect.element(quotaLabel).toBeVisible();
+    await selection.selectOptions(`${env}:${first}`);
+    await expect.element(quotaLabel).not.toBeInTheDocument();
+    await expect.element(screen.getByText("No pending decisions",{exact:true})).toBeVisible();
+    await selection.selectOptions("all");
+    await expect.element(quotaLabel).toBeVisible();
+    expect(localStorage.getItem(snoozedStorage)).toBeNull();
+    expect(localStorage.getItem(DISMISSED_STORAGE_KEY)).toBeNull();
+  } finally {
+    fixture.projects=[];
+  }
 });

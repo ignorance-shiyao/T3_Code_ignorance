@@ -33,6 +33,7 @@ const fixture = vi.hoisted(() => ({
   liveAtom: undefined as Atom.Writable<readonly ActivityThreadInput[]> | undefined,
   projectionAtom: undefined as Atom.Writable<Pick<ThreadStructure, "runtimeRequests" | "turnItems"> | undefined> | undefined,
   writable: false,
+  projects: [] as { environmentId: EnvironmentId; id: ProjectId; title: string }[],
   approve: vi.fn(async () => ({ _tag: "Success" })),
   answer: vi.fn(async () => ({ _tag: "Success" })),
   approvalToken: Symbol(),
@@ -64,7 +65,14 @@ vi.mock("../state/entities", async (original) => {
   fixture.projectionAtom = projectionAtom;
   return {
     ...(await original<typeof import("../state/entities")>()),
-    useProjects: () => [],
+    useProjects: () => fixture.projects.map((project) => ({
+      ...project,
+      workspaceRoot: "/synthetic/home-project",
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: "2026-06-20T00:00:00Z",
+      updatedAt: "2026-06-20T00:00:00Z",
+    })),
     useThreadProjection: (ref: { environmentId: EnvironmentId; threadId: ThreadId }) => {
       const projection = useAtomValue(projectionAtom);
       return ref.environmentId === environmentId && ref.threadId === threadId && projection
@@ -165,7 +173,7 @@ const turnItems = [
 
 async function mountQueue({
   hasApproval, hasInput, requests, writable,
-  width = 840, height = 700, locale = "en", threadTitle = title,
+  width = 840, height = 700, locale = "en", threadTitle = title, extraThreads = [],
 }: {
   hasApproval: boolean;
   hasInput: boolean;
@@ -175,6 +183,7 @@ async function mountQueue({
   height?: number;
   locale?: "en" | "zh";
   threadTitle?: string;
+  extraThreads?: readonly ActivityThreadInput[];
 }) {
   const previous = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(width, height);
@@ -192,7 +201,7 @@ async function mountQueue({
     environmentId, id: threadId, projectId, title: threadTitle,
     hasPendingApprovals: hasApproval, hasPendingUserInput: hasInput,
     updatedAt: DateTime.formatIso(now),
-  }]);
+  }, ...extraThreads]);
   const root = createRootRoute({ component: Outlet });
   const home = createRoute({ getParentRoute: () => root, path: "/", component: HomePage });
   const destination = createRoute({
@@ -476,3 +485,85 @@ it.each(headerViews)("keeps the full thread title and original entry available a
     });
   }
 }, 20000);
+
+const remoteScope = EnvironmentId.make("home-remote-fixture");
+const remoteQueueTitle = "Remote fixture question";
+const emptyProjectId = ProjectId.make("home-empty-project");
+const scopeViews = [
+  {width:390, skin:"liquid-glass"},
+  {width:1390, skin:"flat"},
+] as const;
+
+it.each(scopeViews)(
+  "does not show an empty foreign request category over a local pending decision at $width px",
+  async ({width,skin}) => {
+    const previousPrefs=readUiStylePreferences();
+    const appearance=getThemeSnapshot().appearanceMode;
+    fixture.projects = [
+      {environmentId,id:projectId,title:"Local queue project"},
+      {environmentId:remoteScope,id:projectId,title:"Remote queue project"},
+      {environmentId, id:emptyProjectId,title:"Empty queue project"},
+    ];
+    try {
+      updateUiStylePreferences({uiStyle:skin,reducedMotion:true,reducedTransparency:false});
+      setAppearanceMode(skin==="flat"?"light":"dark");
+      await using env = await mountQueue({
+        width,height:844,hasApproval:true,hasInput:false,requests:[approval],writable:false,
+        extraThreads:[{environmentId:remoteScope,id:threadId,projectId,title:remoteQueueTitle,hasPendingUserInput:true}],
+      });
+      const project=env.screen.getByRole("combobox",{name:"Filter by project",exact:true});
+      const filters=env.screen.getByRole("radiogroup",{name:"Needs You filter",exact:true});
+      const all=filters.getByRole("radio",{name:/^All/});
+      const questions=filters.getByRole("radio",{name:/^Questions/});
+      const approvals=filters.getByRole("radio",{name:/^Approvals/});
+      expect(all.element().textContent).toMatch(/^All\s*2$/);
+      await questions.click();
+      await expect.element(env.screen.getByRole("heading",{name:remoteQueueTitle,exact:true}),{timeout:1800}).toBeVisible();
+      await project.selectOptions(`${environmentId}:${projectId}`);
+      expect(questions.elements().length,"A local project must not expose only another project's pending category").toBe(0);
+      expect(all.element().textContent).toMatch(/^All\s*1$/);
+      const heading=env.screen.getByRole("heading",{name:"Needs You",exact:true}).element();
+      expect(heading.nextElementSibling?.textContent).toBe("1");
+
+      await expect.element(all).toHaveAttribute("aria-checked","true");
+      expect(approvals.element().textContent).toMatch(/^Approvals\s*1$/);
+      await expect.element(env.screen.getByRole("heading",{name:title,exact:true})).toBeVisible();
+      await expect.element(env.screen.getByText("No pending decisions",{exact:true})).not.toBeInTheDocument();
+
+      (project.element() as HTMLElement).focus();
+      await project.selectOptions(`${environmentId}:${emptyProjectId}`);
+      expect(all.element().textContent).toMatch(/^All\s*0$/);
+      expect(heading.nextElementSibling?.textContent).toBe("0");
+
+      await expect.element(all).toHaveAttribute("aria-checked","true");
+      await expect.element(project).toHaveFocus();
+      await expect.element(env.screen.getByText("No pending decisions",{exact:true})).toBeVisible();
+      await expect.element(approvals).not.toBeInTheDocument();
+      await expect.element(questions).not.toBeInTheDocument();
+
+      await project.selectOptions("all");
+      expect(heading.nextElementSibling?.textContent).toBe("2");
+
+      expect(all.element().textContent).toMatch(/^All\s*2$/);
+      expect(approvals.element().textContent).toMatch(/^Approvals\s*1$/);
+      expect(questions.element().textContent).toMatch(/^Questions\s*1$/);
+      await all.click();
+
+      await project.selectOptions(`${remoteScope}:${projectId}`);
+      await expect.element(approvals).not.toBeInTheDocument();
+      expect(questions.element().textContent).toMatch(/^Questions\s*1$/);
+      const remote=env.screen.getByRole("heading",{name:remoteQueueTitle,exact:true}).element().closest("article")!;
+      const open=page.elementLocator(remote).getByRole("button",{name:"Open thread",exact:true});
+      (open.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(()=>env.router.state.location.pathname).toBe("/"+remoteScope+"/"+threadId);
+      await expect.element(env.screen.getByText("Opened synthetic thread",{exact:true})).toBeVisible();
+      expect(fixture.approve).not.toHaveBeenCalled();
+      expect(fixture.answer).not.toHaveBeenCalled();
+    } finally {
+      fixture.projects=[];
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(previousPrefs);
+    }
+  },
+);

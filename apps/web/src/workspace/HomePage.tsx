@@ -502,17 +502,24 @@ export function HomePage() {
     nowMs: now,
   });
 
-  const visibleKindFilter =
-    kindFilter === "all" || queue.counts[kindFilter] > 0 ? kindFilter : "all";
-  const filteredQueueItems = queue.items.filter((item) => {
-    if (visibleKindFilter !== "all" && item.kind !== visibleKindFilter) return false;
-    if (visibleProjectFilter !== "all") {
-      const itemProjectKey =
-        item.environmentId && item.projectId ? `${item.environmentId}:${item.projectId}` : "";
-      if (itemProjectKey !== visibleProjectFilter) return false;
-    }
-    return true;
-  });
+  const projectQueueItems = visibleProjectFilter === "all"
+    ? queue.items
+    : queue.items.filter(
+        (item) =>
+          item.environmentId !== undefined &&
+          item.projectId !== undefined &&
+          `${item.environmentId}:${item.projectId}` === visibleProjectFilter,
+      );
+  const counts = visibleProjectFilter === "all"
+    ? queue.counts
+    : projectQueueItems.reduce<Record<DecisionKind, number>>((counts, item) => {
+        counts[item.kind] += 1;
+        return counts;
+      }, { approval: 0, question: 0, board_review: 0, failed: 0, low_quota: 0 });
+  const visibleKindFilter = kindFilter === "all" || counts[kindFilter] > 0 ? kindFilter : "all";
+  const filteredQueueItems = visibleKindFilter === "all"
+    ? projectQueueItems
+    : projectQueueItems.filter((item) => item.kind === visibleKindFilter);
 
   const runningThreads = uniqueThreads
     .filter(
@@ -642,7 +649,7 @@ export function HomePage() {
                   {gt`Needs You`}
                 </h2>
                 <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
-                  {queue.items.length}
+                  {projectQueueItems.length}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -691,12 +698,12 @@ export function HomePage() {
                   <T3GlassLens value={visibleKindFilter} />
                   {(
                     [
-                      { id: "all", label: gt`All`, count: queue.items.length },
-                      { id: "approval", label: gt`Approvals`, count: queue.counts.approval },
-                      { id: "question", label: gt`Questions`, count: queue.counts.question },
-                      { id: "board_review", label: gt`Reviews`, count: queue.counts.board_review },
-                      { id: "failed", label: gt`Failed`, count: queue.counts.failed },
-                      { id: "low_quota", label: gt`Quotas`, count: queue.counts.low_quota },
+                      { id: "all", label: gt`All`, count: projectQueueItems.length },
+                      { id: "approval", label: gt`Approvals`, count: counts.approval },
+                      { id: "question", label: gt`Questions`, count: counts.question },
+                      { id: "board_review", label: gt`Reviews`, count: counts.board_review },
+                      { id: "failed", label: gt`Failed`, count: counts.failed },
+                      { id: "low_quota", label: gt`Quotas`, count: counts.low_quota },
                     ] as const
                   )
                     .filter((tab) => tab.id === "all" || tab.count > 0)
