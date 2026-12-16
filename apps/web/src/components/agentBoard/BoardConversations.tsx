@@ -46,17 +46,25 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(threadPageSize);
+  const query = search.trim().toLocaleLowerCase();
+  const previousQuery = useRef(query);
   useLayoutEffect(() => {
+    const queryChanged = previousQuery.current !== query;
+    previousQuery.current = query;
     const index = paginationReveal.current;
     paginationReveal.current = null;
     const list = listRef.current;
-    const row = index === null ? undefined : list?.children[index];
-    if (list && row) {
+    if (!list) return;
+    // A refined query starts at its first match, even when the page limit does not change.
+    if (queryChanged) {
+      list.scrollTop = 0;
+      return;
+    }
+    const row = index === null ? undefined : list.children[index];
+    if (row) {
       list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
     }
-  }, [limit]);
-
-  const query = search.trim().toLocaleLowerCase();
+  }, [limit, query]);
   const showEnvironment = new Set(entries.map(({ thread }) => thread.environmentId)).size > 1;
   const labelsByEnvironment = new Map(
     environments.map(({ environmentId, label }) => [environmentId, label.trim()] as const),

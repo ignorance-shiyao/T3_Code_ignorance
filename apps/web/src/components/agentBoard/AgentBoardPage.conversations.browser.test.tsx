@@ -709,3 +709,52 @@ it("keeps a deep-link project on fresh entry but remembers an explicit clear on 
   expect(localStorage.getItem(boardKey)).toBe(boardFixture);
   expect(startTurn).not.toHaveBeenCalled();
 });
+
+async function refineConversationList(width: number, height: number, capture?: (region: Element) => Promise<void>) {
+  using _storage = arrangeStorage();
+  const previousStyle = readUiStylePreferences();
+  try {
+    await page.viewport(width, height);
+    await act(() => updateUiStylePreferences({ uiStyle: "liquid-glass", reducedMotion: true, reducedTransparency: false }));
+    const router = makeRouter();
+    await using screen = await renderIsolatedBoard(router, "en");
+    const region = screen.getByRole("region", { name: "Threads", exact: true });
+    await region.getByRole("button", { name: /^Threads 15$/ }).click();
+    const search = region.getByRole("searchbox", { name: "Search threads" });
+    const list = region.getByRole("list");
+    const listElement = list.element() as HTMLUListElement;
+    await expect.element(list.getByRole("listitem")).toHaveLength(12);
+    (search.element() as HTMLInputElement).focus();
+    listElement.scrollTop = listElement.scrollHeight;
+    await expect.poll(() => listElement.scrollTop).toBeGreaterThan(100);
+    await search.fill("Older synthetic");
+    await expect.element(list.getByRole("listitem")).toHaveLength(12);
+    const first = list.getByRole("link", { name: /^Older synthetic thread 12 / });
+    await expect.element(first).toBeInTheDocument();
+    expect(listElement.firstElementChild?.contains(first.element())).toBe(true);
+    if (capture) {
+      await capture(region.element());
+      return;
+    }
+    const firstBox = first.element().getBoundingClientRect();
+    const firstOffset = Math.round(firstBox.top - listElement.getBoundingClientRect().top);
+    expect(listElement.scrollTop, `refining the conversation query must reveal its first result (first row offset ${firstOffset}px)`).toBe(0);
+    expect(firstBox.top).toBeGreaterThanOrEqual(listElement.getBoundingClientRect().top);
+    await expect.element(search).toHaveFocus();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(first).toHaveFocus();
+    expect(first.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(listElement.getBoundingClientRect().top);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+    expect(router.state.location.pathname).toBe("/alpha-fixture/older-11");
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    await act(() => updateUiStylePreferences(previousStyle));
+  }
+}
+
+it.each([{ width: 390, height: 620 }, { width: 1024, height: 720 }])(
+  "reveals the first refined conversation result at $width px",
+  ({ width, height }) => refineConversationList(width, height),
+);
