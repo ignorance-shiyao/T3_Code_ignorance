@@ -335,7 +335,7 @@ export function UsagePriceOverrides({
               </Label>
               <Menu>
                 <MenuTrigger
-                  render={<Button variant="outline" size="sm" className="min-w-0" />}
+                  render={<Button variant="outline" size="sm" className="min-w-0 shrink" />}
                   aria-labelledby="usage-prices-apply-label usage-prices-selection"
                   disabled={pending || destinationLocked}
                 >
@@ -378,9 +378,26 @@ export function UsagePriceOverrides({
                 </MenuPopup>
               </Menu>
             </div>
-            <span className="text-xs text-muted-foreground">
-              <T>USD / million tokens</T>
-            </span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="text-xs text-muted-foreground">
+                <T>USD / million tokens</T>
+              </span>
+              {selected.length > 0 ? (
+                <Button
+                  size="sm-touch"
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => {
+                    const id = `new:${nextRowId.current++}`;
+                    focusRowRef.current = id;
+                    updateDraft({ id, model: "", isNew: true, values: {} });
+                  }}
+                >
+                  <PlusIcon aria-hidden />
+                  {gt`Add model price`}
+                </Button>
+              ) : null}
+            </div>
           </div>
           {selected.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -411,21 +428,7 @@ export function UsagePriceOverrides({
                       {USAGE_PRICE_FIELDS.map((field) => (
                         <TableHead key={field.key}>{messages(field.label)}</TableHead>
                       ))}
-                      <TableHead>
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={gt`Add model price`}
-                          disabled={locked}
-                          onClick={() => {
-                            const id = `new:${nextRowId.current++}`;
-                            focusRowRef.current = id;
-                            updateDraft({ id, model: "", isNew: true, values: {} });
-                          }}
-                        >
-                          <PlusIcon aria-hidden />
-                        </Button>
-                      </TableHead>
+                      <TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
