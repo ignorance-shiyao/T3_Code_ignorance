@@ -1020,3 +1020,42 @@ it.each([{width:390,height:620,uiStyle:"liquid-glass"},{width:1024,height:720,ui
     }
   },
 );
+
+it.each([390, 960])("restores the thread search and revealed page after returning from a board thread at %i px", async (width) => {
+  using _storage = arrangeStorage();
+  await page.viewport(width, 720);
+  const router = makeRouter();
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const originalIndex = router.state.location.state.__TSR_index;
+  await screen.getByRole("button", { name: /^Threads 15$/ }).click();
+  const region = screen.getByRole("region", { name: "Threads", exact: true });
+  const search = region.getByRole("searchbox", { name: "Search threads" });
+  await search.fill("Alpha");
+  const target = region.getByRole("link", { name: /Older synthetic thread 2\b/ });
+  await expect.element(target).not.toBeInTheDocument();
+  await region.getByRole("button", { name: "Show more", exact: true }).click();
+  await expect.element(target).toBeVisible();
+  if (width === 390) await target.click();
+  else {
+    (target.element() as HTMLAnchorElement).focus();
+    await userEvent.keyboard("{Enter}");
+  }
+  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+  const threadHref = router.state.location.href;
+  expect(router.state.location.state.__TSR_index).toBe(originalIndex + 1);
+  router.history.back();
+  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
+  expect(search.query(), "return keeps the open thread panel").not.toBeNull();
+  await expect.element(search).toHaveValue("Alpha");
+  expect(region.getByRole("list").element().scrollTop).toBeGreaterThan(0);
+  await expect.element(target).toHaveAttribute("href", threadHref);
+  expect(router.state.location.href).toBe("/agent-board");
+  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
+  await router.navigate({ href: threadHref });
+  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+  await router.navigate({ to: "/agent-board" });
+  await expect.element(screen.getByRole("button", { name: /^Threads 15$/ })).toHaveAttribute("aria-expanded", "false");
+  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+  expect(startTurn).not.toHaveBeenCalled();
+});

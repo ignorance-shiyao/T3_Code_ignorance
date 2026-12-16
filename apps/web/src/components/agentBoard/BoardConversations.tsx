@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -11,6 +11,16 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
 const threadPageSize = 12;
+
+interface ThreadPanelReturnState {
+  readonly search: string;
+  readonly limit: number;
+  readonly scrollTop: number;
+}
+
+// Keep a small, tab-local history without putting search text in a URL or permanent storage.
+const threadPanelReturns = new WeakMap<object, Map<string, ThreadPanelReturnState>>();
+const maxRememberedVisits = 24;
 
 export function BoardLinkedThreadLabel({
   thread,
@@ -45,6 +55,9 @@ export function BoardConversations({
   const m = useMessages();
   const locale = useLocale();
   const environments = useEnvironmentIdentities();
+  const router = useRouter();
+  const historyKey = useLocation({ select: (location) => location.state.__TSR_key });
+  const resume = historyKey ? threadPanelReturns.get(router)?.get(historyKey) : undefined;
   const formatActivity = useMemo(
     () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
     [locale],
@@ -55,9 +68,22 @@ export function BoardConversations({
   const paginationReveal = useRef<number | null>(null);
   const paginationButton = useRef<HTMLButtonElement>(null);
   const removedCollapseButton = useRef<HTMLButtonElement | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [search, setSearch] = useState("");
-  const [limit, setLimit] = useState(threadPageSize);
+  const [expanded, setExpanded] = useState(() => resume !== undefined);
+  const [search, setSearch] = useState(() => resume?.search ?? "");
+  const [limit, setLimit] = useState(() => resume?.limit ?? threadPageSize);
+  const resumeScrollTop = useRef(resume?.scrollTop ?? null);
+  const rememberThreadPanel = () => {
+    if (!historyKey) return;
+    const visits = threadPanelReturns.get(router) ?? new Map<string, ThreadPanelReturnState>();
+    visits.delete(historyKey);
+    visits.set(historyKey, { search, limit, scrollTop: listRef.current?.scrollTop ?? 0 });
+    while (visits.size > maxRememberedVisits) {
+      const oldest = visits.keys().next().value;
+      if (oldest === undefined) break;
+      visits.delete(oldest);
+    }
+    threadPanelReturns.set(router, visits);
+  };
   const query = search.trim().toLocaleLowerCase();
   const previousQuery = useRef(query);
   useLayoutEffect(() => {
@@ -76,6 +102,11 @@ export function BoardConversations({
       paginationButton.current?.focus({ preventScroll: true });
     }
     if (!list) return;
+    if (resumeScrollTop.current !== null) {
+      list.scrollTop = resumeScrollTop.current;
+      resumeScrollTop.current = null;
+      return;
+    }
     // A refined query starts at its first match, even when the page limit does not change.
     if (queryChanged || index === 0) {
       list.scrollTop = 0;
@@ -169,6 +200,12 @@ export function BoardConversations({
                       <Link
                         to="/$environmentId/$threadId"
                         params={{ environmentId: thread.environmentId, threadId: thread.id }}
+                        onClick={(event) => {
+                          if (!event.defaultPrevented && event.button === 0 && !event.metaKey &&
+                              !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                            rememberThreadPanel();
+                          }
+                        }}
                         className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
                         <div className="min-w-0 flex-1">
