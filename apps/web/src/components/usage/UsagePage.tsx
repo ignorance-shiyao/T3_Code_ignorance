@@ -1043,6 +1043,24 @@ function UsageOverview({
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
   // scope.
   const loadingPartial = loading.partial === true;
+  // Qualify the visible totals only for the current answered window. An old window
+  // or an environment still refreshing does not describe missing reported usage.
+  const incompleteCoverage =
+    !showingKept &&
+    !refreshingUsage &&
+    !loadingPartial &&
+    !selectedEnvironments.some((environment) => environment.canReadDiagnostics && environment.isPending) &&
+    selectedEnvironments.some(
+      (environment) =>
+        environment.canReadDiagnostics &&
+        environment.summary !== null &&
+        isCompatibleUsageContractVersion(environment.summary.contractVersion, USAGE_CONTRACT_VERSION),
+    ) &&
+    selectedEnvironments.some(
+      (environment) =>
+        environment.canReadDiagnostics && !environment.isPending &&
+        environment.summary === null && environment.error !== null,
+    );
   const unpricedShare = formatPercent(merged.costQuality.unpricedShare, undefined, locale);
   const loadingProviders = new Set(
     PROVIDER_ORDER.filter((provider) => loading.everyProvider || loading.providers.has(provider)),
@@ -1111,6 +1129,12 @@ function UsageOverview({
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-4">
+      {incompleteCoverage ? (
+        <p role="status" className="flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground">
+          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
+          <span className="min-w-0 wrap-anywhere">{gt`Some environments could not report usage`}</span>
+        </p>
+      ) : null}
       {sourceMessages.map((message) => (
         <p key={message} className="mb-1 text-sm text-muted-foreground">
           {message}

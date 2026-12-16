@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "@t3tools/contracts";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 const failure = "This environment could not report usage.";
+const partialLabel="Some environments could not report usage";
 const primary = EnvironmentId.make("synthetic-pulse-01");
 const secondary = EnvironmentId.make("synthetic-pulse-02");
 
@@ -128,6 +129,7 @@ it("does not report zero usage when the selected environments could not report a
     await expect.element(error).toBeVisible();
     await expect.element(total).not.toBeInTheDocument();
     await expect.element(screen.getByRole("status").filter({hasText:failure})).toBeVisible();
+    await expect.element(screen.getByRole("status").filter({hasText:partialLabel})).not.toBeInTheDocument();
     await refresh.click();
     expect(fixture.send.mock.calls).toEqual([
       [expect.objectContaining({sinceDay:"2026-02-12",untilDay:"2026-03-08"})],
@@ -154,4 +156,52 @@ it("keeps genuine partial totals and the previously answered scope while reporti
   await using kept = await mountUsage();
   await expect.element(kept.getByText("Total cost",{exact:true}).first()).toBeVisible();
   await expect.element(kept.getByText("Feb 5 to Feb 8",{exact:true})).toBeVisible();
+  await expect.element(kept.getByRole("status").filter({hasText:partialLabel})).not.toBeInTheDocument();
 });
+
+
+it.each([{width:320,skin:"liquid-glass"},{width:1390,skin:"flat"}] as const)(
+  "exposes incomplete reporting next to the real partial total at $width px", async ({width,skin}) => {
+    const previous=readUiStylePreferences();
+    try {
+      await page.viewport(width,844);
+      document.documentElement.classList.toggle("dark",skin==="liquid-glass");
+      updateUiStylePreferences({uiStyle:skin,reducedMotion:true,reducedTransparency:false});
+      fixture.phase="partial";
+      await using screen=await mountUsage();
+      const refresh=screen.getByRole("button",{name:"Refresh usage",exact:true});
+      const total=screen.getByText("Total cost",{exact:true}).first();
+      const status=screen.getByRole("status").filter({hasText:partialLabel});
+      const all=screen.getByRole("button",{name:/^All environments/});
+      await expect.element(total).toBeVisible();
+      await expect.element(screen.getByText("$2.50",{exact:true}).first()).toBeVisible();
+      expect(all.element().getAttribute("aria-expanded")).toBe("false");
+      expect(status.elements().length,"The partial total must have a visible reporting status without opening the environment menu").toBe(1);
+      await expect.element(status).toBeVisible();
+      const rect=status.element().getBoundingClientRect();
+      expect(rect.left).toBeGreaterThanOrEqual(0);
+      expect(rect.right).toBeLessThanOrEqual(width);
+
+      await all.click();
+      await page.getByRole("menuitemcheckbox",{name:/Synthetic backup/}).click();
+      await expect.element(page.getByRole("menuitemcheckbox",{name:/Synthetic backup/})).not.toBeChecked();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(status).not.toBeInTheDocument();
+      await expect.element(screen.getByText("$2.50",{exact:true}).first()).toBeVisible();
+      await screen.getByRole("button",{name:/^Synthetic workstation/}).click();
+      await page.getByRole("menuitemcheckbox",{name:/All environments/}).click();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(status).toBeVisible();
+
+      fixture.send.mockImplementationOnce(()=>fixture.advance?.("ready"));
+      await refresh.click();
+      await expect.poll(()=>fixture.observed).toBe("ready");
+      await expect.element(total).toBeVisible();
+      await expect.element(screen.getByText("$0.00",{exact:true}).first()).toBeVisible();
+      await expect.element(status).not.toBeInTheDocument();
+      expect(fixture.send.mock.calls).toEqual([[expect.objectContaining({sinceDay:"2026-02-12",untilDay:"2026-03-08"})]]);
+    } finally {
+      updateUiStylePreferences(previous);
+    }
+  },
+);
