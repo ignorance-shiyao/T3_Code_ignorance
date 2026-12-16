@@ -336,9 +336,13 @@ const PRIORITY_RANK: Record<BoardPriority, number> = {
 export function AgentBoardPage({
   initialTaskId,
   initialProjectKey,
+  initialProjectFilterOverride,
+  onProjectFilterChange,
 }: {
   readonly initialTaskId?: string | undefined;
   readonly initialProjectKey?: string | undefined;
+  readonly initialProjectFilterOverride?: string | undefined;
+  readonly onProjectFilterChange?: ((key: string) => void) | undefined;
 } = {}) {
   const webglGlassActive = useWebGL2GlassActive();
   const gt = useGT();
@@ -352,7 +356,13 @@ export function AgentBoardPage({
   const threads = new Map(
     [...quiet, ...live].map((thread) => [scopedKey(thread.environmentId, thread.id), thread]),
   );
-  const [filterOverride, setFilter] = useState<string | null>(null);
+  const [filterOverride, setFilterOverride] = useState<string | null>(
+    () => initialProjectFilterOverride ?? null,
+  );
+  const setFilter = (next: string) => {
+    setFilterOverride(next);
+    onProjectFilterChange?.(next);
+  };
   // Keep a Space's scope only when it owns the linked task. Standalone or
   // conflicting task links still open the requested inspector on the global board.
   const linkedProject = projects.find(
@@ -361,7 +371,12 @@ export function AgentBoardPage({
       (!entryTask ||
         (entryTask.environmentId === project.environmentId && entryTask.projectId === project.id)),
   );
-  const filter = filterOverride ?? (linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "");
+  const hasProjectOverride =
+    filterOverride === "" ||
+    projects.some((project) => scopedKey(project.environmentId, project.id) === filterOverride);
+  const filter = hasProjectOverride && filterOverride !== null
+    ? filterOverride
+    : linkedProject ? scopedKey(linkedProject.environmentId, linkedProject.id) : "";
   const [priorityFilter, setPriorityFilter] = useState<BoardPriority | "">("");
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -555,7 +570,7 @@ export function AgentBoardPage({
       createOpener.current = null;
       setCreating(false);
       if (filter !== "" && filter !== projectKey(project)) {
-        setFilter(projectKey(project));
+        setFilterOverride(projectKey(project));
       }
       setNarrowStatus("todo");
       setSelected(task.id);

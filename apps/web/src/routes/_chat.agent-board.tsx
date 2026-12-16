@@ -1,6 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 
 import { AgentBoardPage } from "../components/agentBoard/AgentBoardPage";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    agentBoardProjectFilter?: string;
+  }
+}
 
 export const Route = createFileRoute("/_chat/agent-board")({
   validateSearch: (raw: Record<string, unknown>): {
@@ -22,5 +28,29 @@ export const Route = createFileRoute("/_chat/agent-board")({
 
 function AgentBoardRoute() {
   const { task, project } = Route.useSearch();
-  return <AgentBoardPage key={JSON.stringify([task, project])} initialTaskId={task} initialProjectKey={project} />;
+  const filterOverride = useLocation({
+    select: (location) => location.state.agentBoardProjectFilter,
+  });
+  const navigate = Route.useNavigate();
+  return (
+    <AgentBoardPage
+      key={JSON.stringify([task, project])}
+      initialTaskId={task}
+      initialProjectKey={project}
+      initialProjectFilterOverride={filterOverride}
+      onProjectFilterChange={(next) => {
+        if (next === filterOverride) return;
+        // Restoring this entry must not add a navigation step, change its URL, or scroll it.
+        void navigate({
+          to: "/agent-board",
+          search: true,
+          hash: true,
+          replace: true,
+          resetScroll: false,
+          hashScrollIntoView: false,
+          state: (previous) => ({ ...previous, agentBoardProjectFilter: next }),
+        });
+      }}
+    />
+  );
 }

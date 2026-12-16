@@ -628,3 +628,84 @@ it.each(scopedDeviceSearchCases)(
   "keeps a device-name conversation match when choosing its project at $width px",
   (options) => selectProjectWhileSearchingDevice(options),
 );
+
+async function chooseHistoryProject(screen: Awaited<ReturnType<typeof render>>, before: string, after: string) {
+  const match = screen.getByRole("button", { name: before, exact: true });
+  await expect.element(match).toBeVisible();
+  const trigger = match.elements()
+    .find((node) => node.getAttribute("data-slot") === "popover-trigger");
+  if (!(trigger instanceof HTMLElement)) throw new Error("Missing board project trigger");
+  await page.elementLocator(trigger).click();
+  await page.getByRole("button", { name: after, exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: after, exact: true })).toBeVisible();
+}
+
+it("restores the prior project's task scope when returning from a board conversation", async () => {
+  using _storage = arrangeStorage();
+  await page.viewport(960, 720);
+  const router = makeRouter();
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const originalIndex = router.state.location.state.__TSR_index;
+  await chooseHistoryProject(screen, "All projects", "Beta project");
+  expect(router.state.location.href).toBe("/agent-board");
+  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
+  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
+  await screen.getByRole("button", { name: /^Threads 1$/ }).click();
+  const remoteLink = screen.getByRole("link", { name: new RegExp(remoteTitle) });
+  await expect.element(remoteLink).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
+  (remoteLink.element() as HTMLAnchorElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+  expect(router.state.location.href).toBe("/beta-fixture/same-fixture-thread");
+  expect(router.state.location.state.__TSR_index).toBe(originalIndex + 1);
+
+  router.history.back();
+  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
+  expect(router.state.location.href).toBe("/agent-board");
+  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
+  const trigger = screen.container.querySelector('[data-workspace-filters] [data-slot="popover-trigger"]');
+  expect(trigger?.textContent, "return restores the project filter on this history entry").toBe("Beta project");
+  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
+
+  await router.navigate({ to: "/$environmentId/$threadId", params: { environmentId: alpha, threadId: sharedThread } });
+  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+  await router.navigate({ to: "/agent-board" });
+  await expect.element(screen.getByRole("button", { name: "All projects", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
+  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+  expect(startTurn).not.toHaveBeenCalled();
+});
+
+it("keeps a deep-link project on fresh entry but remembers an explicit clear on that entry", async () => {
+  using _storage = arrangeStorage();
+  await page.viewport(960, 720);
+  const query = new URLSearchParams({ project: `${beta}:${sharedProject}` });
+  const originalHref = `/agent-board?${query}`;
+  const router = makeRouter(originalHref);
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  const originalIndex = router.state.location.state.__TSR_index;
+  await expect.element(screen.getByRole("button", { name: "Beta project", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await expect.element(screen.getByRole("button", { name: "All projects", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toHaveFocus();
+  expect(router.state.location.href).toBe(originalHref);
+  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
+  await screen.getByRole("button", { name: /^Threads 15$/ }).click();
+  await screen.getByRole("link", { name: new RegExp(linkedTitle) }).click();
+  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+  router.history.back();
+  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
+  expect(router.state.location.href).toBe(originalHref);
+  const trigger = screen.container.querySelector('[data-workspace-filters] [data-slot="popover-trigger"]');
+  expect(trigger?.textContent, "return preserves an explicitly cleared project override").toBe("All projects");
+  await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: new RegExp(remoteTaskTitle) })).toBeVisible();
+  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+  expect(startTurn).not.toHaveBeenCalled();
+});
