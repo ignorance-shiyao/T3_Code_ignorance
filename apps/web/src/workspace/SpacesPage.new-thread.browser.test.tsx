@@ -87,7 +87,7 @@ function setHistoryShells(threadVisible:boolean) {
   ]);
 }
 
-function makeRouter() {
+function makeRouter(initialEntry = "/spaces", HomeComponent?: typeof import("./HomePage")["HomePage"]) {
   const root = createRootRoute({ component: Outlet });
   const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
   const { component } = spacesFileRoute.options;
@@ -97,12 +97,13 @@ function makeRouter() {
     path: "/spaces",
     component,
   });
+  const home = createRoute({ getParentRoute: () => shell, path: "/home", ...(HomeComponent ? { component: HomeComponent } : {}) });
   // The native draft route has no component: the full app normally mounts ChatView in its parent.
   const draft = createRoute({ getParentRoute: () => shell, path: "/draft/$draftId" });
   const chat = createRoute({ getParentRoute: () => shell, path: "/$environmentId/$threadId", component: () => <p>Native conversation fixture</p> });
   return createRouter({
-    routeTree: root.addChildren([shell.addChildren([spaces, draft, chat])]),
-    history: createMemoryHistory({ initialEntries: ["/spaces"] }),
+    routeTree: root.addChildren([shell.addChildren([spaces, home, draft, chat])]),
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
     disableGlobalCatchBoundary: true,
   });
 }
@@ -294,6 +295,60 @@ it.each([{width:390,css:"liquid-glass"},{width:1390,css:"flat"}] as const)(
     } finally {
       setAppearanceMode(appearance);
       updateUiStylePreferences(before);
+      appAtomRegistry.set(atom,[]);
+      release();
+    }
+  },
+);
+
+it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
+  "opens the exact workspace from its Home project card at $width px", async ({width,style}) => {
+    fixtureHistory.projectVisible=true;
+    await import("../state/threads");
+    const atom=fixtureHistory.threadAtom;
+    if (!atom) throw new Error("Expected local-only thread fixture");
+    const release=appAtomRegistry.mount(atom);
+    setHistoryShells(true);
+    const previous=readUiStylePreferences();
+    const appearance=getThemeSnapshot().appearanceMode;
+    try {
+      await page.viewport(width,844);
+      setAppearanceMode(style==="flat"?"light":"dark");
+      updateUiStylePreferences({uiStyle:style,reducedTransparency:false,reducedMotion:true});
+      const { HomePage }=await import("./HomePage");
+      const router=makeRouter("/home",HomePage);
+      await using screen=await render(
+        <div style={{width:"100%",height:"100dvh"}}><RegistryContext.Provider value={appAtomRegistry}><RouterProvider router={router} /></RegistryContext.Provider></div>,
+        {router:false},
+      );
+      const entry=router.state.location.state.__TSR_index;
+      const homeCard=screen.getByRole("link",{name:new RegExp("^"+remoteTitle)});
+      await expect.element(homeCard).toBeVisible();
+      expect(homeCard.element().getAttribute("href")).toBe("/spaces");
+      (homeCard.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(()=>router.state.location.pathname).toBe("/spaces");
+      await expect.element(screen.getByRole("heading",{name:"Spaces",exact:true})).toBeVisible();
+      expect(screen.getByRole("main").element().querySelector("h2")?.textContent,
+        "The named Home card must select its own compound workspace, not the default first project").toBe(remoteTitle);
+      expect(router.state.location.href).toBe("/spaces");
+      expect(router.state.location.state.__TSR_index).toBe(entry+1);
+      await expect.element(screen.getByRole("button",{name:/^Local unrelated conversation/})).not.toBeInTheDocument();
+      await screen.getByRole("button",{name:/^Remote review target/}).click();
+      await expect.poll(()=>router.state.location.pathname).toBe("/"+remoteEnvironment+"/shared-fixture-thread");
+      expect(router.state.location.state.__TSR_index).toBe(entry+2);
+      router.history.back();
+      await expect.element(screen.getByRole("heading",{name:remoteTitle,exact:true})).toBeVisible();
+      router.history.back();
+      await expect.element(screen.getByRole("link",{name:"View all spaces",exact:true})).toBeVisible();
+      await screen.getByRole("link",{name:"View all spaces",exact:true}).click();
+      await expect.element(screen.getByRole("heading",{name:localTitle,exact:true})).toBeVisible();
+      expect(router.state.location.href).toBe("/spaces");
+      expect(router.state.location.state.__TSR_index).toBe(entry+1);
+      expect(startTurn).not.toHaveBeenCalled();
+    } finally {
+      setAppearanceMode(appearance);
+      updateUiStylePreferences(previous);
       appAtomRegistry.set(atom,[]);
       release();
     }

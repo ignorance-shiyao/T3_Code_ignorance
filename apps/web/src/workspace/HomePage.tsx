@@ -960,6 +960,7 @@ export function HomePage() {
                     <Link
                       key={key}
                       to="/spaces"
+                      state={{ spacesEntryContext: { projectKey: key, linkedSearch: "" } }}
                       className="ade-glass-surface flex flex-col justify-between rounded-xl border border-border/75 bg-card p-3.5 transition-colors hover:bg-accent/40"
                     >
                       <div className="truncate text-sm font-medium text-foreground">
