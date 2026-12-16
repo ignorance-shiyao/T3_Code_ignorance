@@ -464,3 +464,90 @@ it.each(["flat", "liquid-glass"] as const)(
     }
   },
 );
+
+async function focusInOversizedFleetCard(
+  screen: Awaited<ReturnType<typeof render>>,
+  control: "Pin to canvas" | "Open thread",
+) {
+  const { canvas, layer, target } = fleetFocusGeometry(screen.container);
+  await screen.getByRole("button", { name: "Reset zoom" }).click();
+  const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+  for (let zoom = 0; zoom < 6; zoom += 1) await zoomIn.click();
+  await expect.poll(() => new DOMMatrix(layer.style.transform).a).toBeCloseTo(1.65, 5);
+  const prior = control === "Open thread"
+    ? target.querySelector<HTMLButtonElement>('button[aria-label="Pin to canvas"]')!
+    : target;
+  const nested = target.querySelector<HTMLButtonElement>(`button[aria-label="${control}"]`)!;
+  prior.focus({ preventScroll: true });
+  await fleetFocusPaint();
+  await expect.element(page.elementLocator(prior)).toHaveFocus();
+
+  const view = canvas.getBoundingClientRect();
+  const initial = target.getBoundingClientRect();
+  const leftGoal = view.left - 5;
+  const topGoal = view.top + Math.floor((view.height - initial.height) / 2);
+  const x = Math.round(initial.left - leftGoal);
+  const y = Math.round(initial.top - topGoal);
+  const previous = new DOMMatrix(layer.style.transform);
+  await page.elementLocator(canvas).wheel({ delta: { x, y } });
+  await expect.poll(() => new DOMMatrix(layer.style.transform).e).toBeCloseTo(previous.e - x, 1);
+  await expect.poll(() => new DOMMatrix(layer.style.transform).f).toBeCloseTo(previous.f - y, 1);
+  await expect.element(page.elementLocator(prior)).toHaveFocus();
+
+  const card = target.getBoundingClientRect();
+  const before = nested.getBoundingClientRect();
+  expect(card.width).toBeGreaterThan(view.width + 20);
+  expect(card.left).toBeLessThan(view.left - 3);
+  expect(card.right).toBeGreaterThan(view.right + 20);
+  expect(before.right, "nested control actually clips before keyboard focus").toBeGreaterThan(view.right + 1);
+  expect(before.top).toBeGreaterThan(view.top + 4);
+  expect(before.bottom).toBeLessThan(view.bottom - 4);
+  const panned = new DOMMatrix(layer.style.transform);
+  const position = [target.style.left, target.style.top, target.style.width];
+  await userEvent.keyboard("{Tab}");
+  await expect.element(page.elementLocator(nested)).toHaveFocus();
+  await fleetFocusPaint();
+  return { canvas, layer, target, nested, before, view, panned, position };
+}
+
+it.each([
+  { style: "flat", control: "Open thread" },
+  { style: "liquid-glass", control: "Open thread" },
+  { style: "liquid-glass", control: "Pin to canvas" },
+] as const)(
+  "reveals a nested $control at maximum Fleet zoom: $style",
+  async ({ style, control }) => {
+    using _restore = prepareFleet(style);
+    const previous = { width: window.innerWidth, height: window.innerHeight };
+    try {
+      await page.viewport(320, 844);
+      await using screen = await render(<div className="flex h-dvh flex-col"><FleetPage /></div>);
+      await expect.poll(columns).toBe(1);
+      const { canvas, layer, target, nested, before, view, panned, position } =
+        await focusInOversizedFleetCard(screen, control);
+      const focused = nested.getBoundingClientRect();
+      const revealed = new DOMMatrix(layer.style.transform);
+      console.info(`R208 ${style} ${control} actual right=${focused.right.toFixed(2)}, canvas right=${view.right.toFixed(2)}, move=${(revealed.e - panned.e).toFixed(2)}`);
+      expect(focused.right, "the actual nested keyboard target must not remain clipped")
+        .toBeLessThanOrEqual(view.right + 0.5);
+      expect(focused.left).toBeGreaterThanOrEqual(view.left - 0.5);
+      expect(revealed.e - panned.e).toBeCloseTo(view.right - 4 - before.right, 1);
+      expect(revealed.f).toBeCloseTo(panned.f, 1);
+      expect(revealed.a).toBeCloseTo(panned.a, 6);
+      expect(canvas.scrollLeft).toBe(0);
+      expect([target.style.left, target.style.top, target.style.width]).toEqual(position);
+      expect(screen.container.querySelector("[data-fleet-thread-inspector]")).toBeNull();
+
+      if (control === "Open thread") {
+        const still = layer.style.transform;
+        const pin = target.querySelector<HTMLButtonElement>('button[aria-label="Pin to canvas"]')!;
+        await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+        await expect.element(page.elementLocator(pin)).toHaveFocus();
+        await fleetFocusPaint();
+        expect(layer.style.transform).toBe(still);
+      }
+    } finally {
+      await page.viewport(previous.width, previous.height);
+    }
+  },
+);
