@@ -17,9 +17,10 @@ import { act, render } from "../../../test/render";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 
-const { startTurn, duplicatesEnabled } = vi.hoisted(() => ({
+const { startTurn, duplicatesEnabled, extraOlderCount } = vi.hoisted(() => ({
   startTurn: vi.fn(),
   duplicatesEnabled: { current: false },
+  extraOlderCount: { current: 0 },
 }));
 const alpha = EnvironmentId.make("alpha-fixture");
 const beta = EnvironmentId.make("beta-fixture");
@@ -107,10 +108,10 @@ vi.mock("../../state/threads", () => ({
       conversation(alpha, ThreadId.make("deleted"), deletedTitle, activeTime, { deletedAt: activeTime }),
       conversation(alpha, ThreadId.make("orphan"), orphanTitle, activeTime, { projectId: ProjectId.make("unlisted") }),
     ]),
-    quietThreadShellsAtom: Atom.make([
+    quietThreadShellsAtom: Atom.make(() => [
       conversation(alpha, sharedThread, staleTitle, "2026-12-13T09:15:00Z"),
       conversation(alpha, alphaThread, independentTitle, "2026-12-13T09:14:00Z"),
-      ...Array.from({ length: 12 }, (_, index) =>
+      ...Array.from({ length: 12 + extraOlderCount.current }, (_, index) =>
         conversation(alpha, ThreadId.make(`older-${index}`), `Older synthetic thread ${index + 1}`,
           `2026-11-${String(index + 1).padStart(2, "0")}T09:15:00Z`),
       ),
@@ -363,6 +364,86 @@ it.each([
     expect(startTurn).not.toHaveBeenCalled();
   } finally {
     duplicatesEnabled.current = false;
+    await act(() => updateUiStylePreferences(oldStyle));
+    await page.viewport(previousViewport.width, previousViewport.height);
+  }
+});
+
+function isInsideConversationViewport(row: Element, list: Element) {
+  const rowRect = row.getBoundingClientRect();
+  const listRect = list.getBoundingClientRect();
+  return rowRect.top >= listRect.top - 1 && rowRect.bottom <= listRect.bottom + 1;
+}
+
+it.each([
+  { width: 320, height: 620, locale: "zh", uiStyle: "liquid-glass", hasMorePages: false },
+  { width: 1390, height: 850, locale: "en", uiStyle: "flat", hasMorePages: true },
+] as const)("reveals newly loaded board conversations within the scroll pane at $width px", async ({
+  width, height, locale, uiStyle, hasMorePages,
+}) => {
+  using _storage = arrangeStorage();
+  const oldStyle = readUiStylePreferences();
+  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+  extraOlderCount.current = hasMorePages ? 15 : 0;
+  const words = locale === "zh"
+    ? { threads: "会话", more: "显示更多", fewer: "收起" }
+    : { threads: "Threads", more: "Show more", fewer: "Show fewer" };
+  try {
+    await page.viewport(width, height);
+    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: false, reducedMotion: true }));
+    const router = makeRouter();
+    await using screen = await renderIsolatedBoard(router, locale);
+    const region = screen.getByRole("region", { name: words.threads, exact: true });
+    const count = hasMorePages ? 30 : 15;
+    await region.getByRole("button", { name: new RegExp(`^${words.threads} ${count}$`) }).click();
+    const list = region.getByRole("list").element();
+    expect(list.children.length).toBe(12);
+    expect(list.scrollTop).toBe(0);
+    const pager = region.getByRole("button", { name: words.more, exact: true });
+    const pagerNode = pager.element() as HTMLElement;
+    // Reach the control as a user would before measuring whether the action moves the outer pane.
+    pagerNode.scrollIntoView({ block: "nearest" });
+    const pagerRect = pagerNode.getBoundingClientRect();
+    expect(pagerNode.contains(document.elementFromPoint(
+      pagerRect.x + pagerRect.width / 2,
+      pagerRect.y + pagerRect.height / 2,
+    ))).toBe(true);
+    const listTop = list.getBoundingClientRect().top;
+    if (hasMorePages) {
+      pagerNode.focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(pager).toHaveFocus();
+    } else {
+      await pager.click();
+    }
+    expect(list.children.length).toBe(hasMorePages ? 24 : 15);
+    expect(isInsideConversationViewport(list.children[12]!, list), "first appended thread is actually in view").toBe(true);
+    expect(list.scrollTop).toBeGreaterThan(0);
+    expect(list.getBoundingClientRect().top).toBeCloseTo(listTop, 0);
+    if (hasMorePages) {
+      await userEvent.keyboard("{Enter}");
+      expect(list.children.length).toBe(30);
+      expect(isInsideConversationViewport(list.children[24]!, list), "second page's first thread is inside list").toBe(true);
+    }
+    const fewer = region.getByRole("button", { name: words.fewer, exact: true });
+    expect(fewer.element()).toBe(pagerNode);
+    if (hasMorePages) {
+      await expect.element(fewer).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(pager).toHaveFocus();
+    } else {
+      await fewer.click();
+    }
+    expect(list.children.length).toBe(12);
+    expect(list.scrollTop).toBeLessThanOrEqual(2);
+    expect(isInsideConversationViewport(list.children[0]!, list)).toBe(true);
+    expect(list.getBoundingClientRect().top).toBeCloseTo(listTop, 0);
+    expect(region.getByRole("button", { name: new RegExp(`^${words.threads} ${count}$`) }).element().getAttribute("aria-expanded")).toBe("true");
+    expect(router.state.location.pathname).toBe("/agent-board");
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    extraOlderCount.current = 0;
     await act(() => updateUiStylePreferences(oldStyle));
     await page.viewport(previousViewport.width, previousViewport.height);
   }

@@ -2,7 +2,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowUpRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { useEnvironmentIdentities } from "../../state/environments";
@@ -40,9 +40,22 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
     [locale],
   );
   const panelId = useId();
+  const listId = useId();
+  const listRef = useRef<HTMLUListElement>(null);
+  const paginationReveal = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(threadPageSize);
+  useLayoutEffect(() => {
+    const index = paginationReveal.current;
+    paginationReveal.current = null;
+    const list = listRef.current;
+    const row = index === null ? undefined : list?.children[index];
+    if (list && row) {
+      list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    }
+  }, [limit]);
+
   const query = search.trim().toLocaleLowerCase();
   const showEnvironment = new Set(entries.map(({ thread }) => thread.environmentId)).size > 1;
   const labelsByEnvironment = new Map(
@@ -93,7 +106,11 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
             {visible.length === 0 ? (
               <p className="py-2 text-xs text-muted-foreground">{gt`No threads found`}</p>
             ) : (
-              <ul className="max-h-[min(13rem,27dvh)] min-w-0 space-y-1 overflow-y-auto py-0.5">
+              <ul
+                id={listId}
+                ref={listRef}
+                className="max-h-[min(13rem,27dvh)] min-w-0 space-y-1 overflow-y-auto py-0.5"
+              >
                 {visible.slice(0, limit).map(({ key, projectTitle, thread }) => {
                   const badge = resolveThreadStatusPill({ thread });
                   const environment = environmentLabel(thread);
@@ -146,7 +163,12 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
                 size="xs"
                 variant="ghost"
                 className="mt-1"
-                onClick={() => setLimit(visible.length > limit ? limit + threadPageSize : threadPageSize)}
+                aria-controls={listId}
+                onClick={() => {
+                  const showingMore = visible.length > limit;
+                  paginationReveal.current = showingMore ? limit : 0;
+                  setLimit(showingMore ? limit + threadPageSize : threadPageSize);
+                }}
               >
                 {visible.length > limit ? gt`Show more` : gt`Show fewer`}
               </Button>
