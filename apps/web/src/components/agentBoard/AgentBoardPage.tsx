@@ -13,6 +13,7 @@ import type {
   OrchestrationV2ShellThreadStatus,
   RuntimeMode,
   ServerProvider,
+  ThreadId,
 } from "@t3tools/contracts";
 import type {
   EnvironmentProject,
@@ -1385,6 +1386,7 @@ export function AgentBoardPage({
                               const pct = boardProgress(task, status);
                               const waitingForUser =
                                 status === "running" &&
+                                !isInactiveBoardThread(taskShell) &&
                                 Boolean(
                                   taskShell?.hasPendingApprovals || taskShell?.hasPendingUserInput,
                                 );
@@ -1557,6 +1559,7 @@ export function AgentBoardPage({
                 project={activeProject || undefined}
                 providers={providers.get(active.environmentId)}
                 shell={shell(active)}
+                isDeletedThread={(threadId) => threads.get(scopedKey(active.environmentId, threadId))?.deletedAt != null}
                 runStatus={statuses.get(active.id)}
                 runningCount={countsByStatus.running}
                 sourceThreads={[...threads.values()].filter(
@@ -1590,11 +1593,17 @@ export function AgentBoardPage({
   );
 }
 
+// A missing shell may still be synchronizing; only explicit inactive states rule out navigation.
+function isInactiveBoardThread(thread: EnvironmentThreadShell | undefined): boolean {
+  return thread?.archivedAt != null || thread?.deletedAt != null;
+}
+
 function TaskDetails({
   task,
   project,
   providers,
   shell,
+  isDeletedThread,
   sourceThreads,
   statusLabel,
   runStatus,
@@ -1606,6 +1615,7 @@ function TaskDetails({
   project: EnvironmentProject | undefined;
   providers: readonly ServerProvider[] | undefined;
   shell: EnvironmentThreadShell | undefined;
+  isDeletedThread: (id: ThreadId) => boolean;
   sourceThreads: readonly EnvironmentThreadShell[];
   statusLabel: string;
   runStatus: OrchestrationV2ShellThreadStatus | undefined;
@@ -1679,8 +1689,8 @@ function TaskDetails({
   const eligible = action !== null;
   const appearance = statusAppearance[status];
   const StatusIcon = appearance.Icon;
-  const pendingInput =
-    status === "running" && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
+  const canOpenRunningThread = status === "running" && !isInactiveBoardThread(shell);
+  const pendingInput = canOpenRunningThread && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
   const source = sourceThreads.find((thread) => thread.id === sourceId);
   const selection: ModelSelection | undefined =
     pickedModelSelection ?? preferredModel ?? choices[0]?.selection;
@@ -2050,7 +2060,7 @@ function TaskDetails({
             <span>{gt`Respond in thread`}</span>
             <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
           </Link>
-        ) : status === "running" && latest && latest.launch === "accepted" ? (
+        ) : canOpenRunningThread && latest && latest.launch === "accepted" ? (
           <Link
             className="inline-flex w-full items-center justify-between rounded-lg bg-info/10 px-2.5 py-1.5 text-xs font-medium text-info transition-colors hover:bg-info/18"
             to="/$environmentId/$threadId"
@@ -2515,6 +2525,7 @@ function TaskDetails({
         project={project}
         providers={providers}
         shell={shell}
+        isDeletedThread={isDeletedThread}
         roleLabels={roleLabels}
         roleBadgeClass={roleBadgeClass}
       />

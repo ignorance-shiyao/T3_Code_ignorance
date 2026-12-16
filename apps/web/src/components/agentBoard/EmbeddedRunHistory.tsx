@@ -211,6 +211,7 @@ export function EmbeddedRunHistory({
   project,
   providers,
   shell,
+  isDeletedThread,
   roleLabels,
   roleBadgeClass,
 }: {
@@ -218,6 +219,7 @@ export function EmbeddedRunHistory({
   readonly project: EnvironmentProject | undefined;
   readonly providers: readonly ServerProvider[] | undefined;
   readonly shell: EnvironmentThreadShell | undefined;
+  readonly isDeletedThread: (id: ThreadId) => boolean;
   readonly roleLabels: Record<BoardRole, string>;
   readonly roleBadgeClass: Record<BoardRole, string>;
 }) {
@@ -286,8 +288,9 @@ export function EmbeddedRunHistory({
           const isRejected = run.launch === "rejected";
           const isExpanded = !isRejected && expandedIds.has(run.threadId);
           const canOpenThread =
-            run.launch === "accepted" ||
-            (run.launch === "uncertain" && (run.runId !== undefined || shell?.id === run.threadId));
+            !isDeletedThread(run.threadId) &&
+            (run.launch === "accepted" ||
+              (run.launch === "uncertain" && (run.runId !== undefined || shell?.id === run.threadId)));
           const attemptNumber = task.attempts.length - idx;
           const launchLabel =
             run.launch === "rejected"

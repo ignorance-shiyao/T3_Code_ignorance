@@ -17,10 +17,11 @@ import { act, render } from "../../../test/render";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 
-const { startTurn, duplicatesEnabled, extraOlderCount } = vi.hoisted(() => ({
+const { startTurn, duplicatesEnabled, extraOlderCount, inactiveFixture } = vi.hoisted(() => ({
   startTurn: vi.fn(),
   duplicatesEnabled: { current: false },
   extraOlderCount: { current: 0 },
+  inactiveFixture: { current: null as "archived" | "deleted" | null },
 }));
 const alpha = EnvironmentId.make("alpha-fixture");
 const beta = EnvironmentId.make("beta-fixture");
@@ -102,8 +103,14 @@ vi.mock("../../state/threads", () => ({
             }),
           )
         : []),
-      conversation(alpha, sharedThread, linkedTitle, activeTime, { hasPendingUserInput: true }),
-      conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z"),
+      conversation(alpha, sharedThread, linkedTitle, activeTime, {
+        hasPendingUserInput: inactiveFixture.current !== "deleted",
+        ...(inactiveFixture.current === "archived" ? { archivedAt: activeTime } : {}),
+        ...(inactiveFixture.current === "deleted" ? { deletedAt: activeTime } : {}),
+      }),
+      conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z", {
+        hasPendingUserInput: inactiveFixture.current === "archived",
+      }),
       conversation(alpha, ThreadId.make("archived"), archivedTitle, activeTime, { archivedAt: activeTime }),
       conversation(alpha, ThreadId.make("deleted"), deletedTitle, activeTime, { deletedAt: activeTime }),
       conversation(alpha, ThreadId.make("orphan"), orphanTitle, activeTime, { projectId: ProjectId.make("unlisted") }),
@@ -144,9 +151,9 @@ const boardFixture = JSON.stringify([
   },
 ]);
 
-function arrangeStorage() {
+function arrangeStorage(serialized = boardFixture) {
   const previous = storageKeys.map((key) => localStorage.getItem(key));
-  localStorage.setItem(boardKey, boardFixture);
+  localStorage.setItem(boardKey, serialized);
   localStorage.setItem(storageKeys[1]!, "board");
   localStorage.setItem(storageKeys[2]!, "board");
   startTurn.mockClear();
@@ -444,6 +451,113 @@ it.each([
     expect(startTurn).not.toHaveBeenCalled();
   } finally {
     extraOlderCount.current = 0;
+    await act(() => updateUiStylePreferences(oldStyle));
+    await page.viewport(previousViewport.width, previousViewport.height);
+  }
+});
+
+const inspectorThreadCases = [
+  { width: 390, height: 844, locale: "zh", uiStyle: "liquid-glass", inactive: "archived" },
+  { width: 1390, height: 850, locale: "en", uiStyle: "flat", inactive: "deleted" },
+] as const;
+
+const inspectorWords = {
+  zh: { details: "任务详情", respond: "在会话中回复", running: "打开运行中的会话" },
+  en: { details: "Task details", respond: "Respond in thread", running: "Open running thread" },
+};
+
+function inspectorTurnFixture() {
+  const [first] = JSON.parse(boardFixture);
+  const attempt = first.attempts[0];
+  return JSON.stringify([
+    {
+      ...first, title: "Alpha task with inactive thread", decision: "open",
+      attempts: [
+        { ...attempt, threadId: ThreadId.make("deleted"), commandId: "earlier-command", messageId: "earlier-message" },
+        attempt,
+      ],
+    },
+    {
+      ...first, id: "active-remote", environmentId: beta, title: "Beta task with active thread",
+      decision: "open", attempts: [attempt],
+    },
+    {
+      ...first, id: "unseen-shell", title: "Alpha task waiting for thread sync", decision: "open",
+      attempts: [{ ...attempt, threadId: ThreadId.make("awaiting-shell") }],
+    },
+  ]);
+}
+
+function inspectorRoute(task: string, environmentId: EnvironmentId) {
+  const query = new URLSearchParams({ task, project: `${environmentId}:${sharedProject}` });
+  return makeRouter(`/agent-board?${query}`);
+}
+
+it.each(inspectorThreadCases)("does not open a $inactive thread from a real task inspector at $width px", async ({
+  width, height, locale, uiStyle, inactive,
+}) => {
+  const fixture = inspectorTurnFixture();
+  using _storage = arrangeStorage(fixture);
+  const oldStyle = readUiStylePreferences();
+  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+  inactiveFixture.current = inactive;
+  try {
+    await page.viewport(width, height);
+    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: false, reducedMotion: true }));
+    const words = inspectorWords[locale];
+    {
+      const route = inspectorRoute("linked-task", alpha);
+      await using screen = await renderIsolatedBoard(route, locale);
+      const inspector = screen.getByRole("complementary", { name: words.details, exact: true });
+      await expect.element(inspector.getByText("Alpha task with inactive thread", { exact: true })).toBeVisible();
+      const inactiveAction = inspector.getByRole("link", { name: inactive === "archived" ? words.respond : words.running });
+      expect(inactiveAction.query()?.getAttribute("href") ?? null, "inactive thread must not be offered by inspector").toBeNull();
+      await expect.element(inspector.getByText("#1", { exact: true })).toBeVisible();
+      await expect.element(inspector.getByText("#2", { exact: true })).toBeVisible();
+      expect(inspector.element().querySelector('a[href="/alpha-fixture/deleted"]')).toBeNull();
+      const historicalThread = inspector.element().querySelector<HTMLAnchorElement>('a[href="/alpha-fixture/same-fixture-thread"]');
+      if (inactive === "deleted") {
+        expect(historicalThread).toBeNull();
+      } else {
+        expect(historicalThread).not.toBeNull();
+      }
+      if (locale === "zh") {
+        await screen.getByRole("combobox", { name: "任务状态" }).selectOptions("running");
+        const card = screen.getByRole("button", { name: /Alpha task with inactive thread/ });
+        await expect.element(card).toBeVisible();
+        expect(card.element().textContent).not.toContain(words.respond);
+      }
+      expect(route.state.location.pathname).toBe("/agent-board");
+      if (historicalThread) {
+        historicalThread.focus();
+        await userEvent.keyboard("{Enter}");
+        await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+        expect(route.state.location.pathname).toBe("/alpha-fixture/same-fixture-thread");
+      }
+    }
+    {
+      const route = inspectorRoute("active-remote", beta);
+      await using screen = await renderIsolatedBoard(route, locale);
+      const inspector = screen.getByRole("complementary", { name: words.details, exact: true });
+      const control = inspector.getByRole("link", { name: inactive === "archived" ? words.respond : words.running });
+      await expect.element(control).toHaveAttribute("href", "/beta-fixture/same-fixture-thread");
+      expect(inspector.element().querySelectorAll('a[href="/beta-fixture/same-fixture-thread"]')).toHaveLength(2);
+      (control.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+      expect(route.state.location.pathname).toBe("/beta-fixture/same-fixture-thread");
+    }
+    {
+      const route = inspectorRoute("unseen-shell", alpha);
+      await using screen = await renderIsolatedBoard(route, locale);
+      const inspector = screen.getByRole("complementary", { name: words.details, exact: true });
+      const control = inspector.getByRole("link", { name: words.running });
+      await expect.element(control).toHaveAttribute("href", "/alpha-fixture/awaiting-shell");
+    }
+    expect(localStorage.getItem(boardKey)).toBe(fixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    inactiveFixture.current = null;
     await act(() => updateUiStylePreferences(oldStyle));
     await page.viewport(previousViewport.width, previousViewport.height);
   }
