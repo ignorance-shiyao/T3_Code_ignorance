@@ -107,17 +107,21 @@ export function ReviewCenterPage() {
     threadOptions[19] = selectedThread;
   }
 
-  const activeConflict =
-    draftConflict?.target.environmentId === selectedThread?.environmentId &&
-    draftConflict?.target.threadId === selectedThread?.id
-      ? draftConflict
-      : null;
-
   const visibleItems = items.filter((item) => {
     if (kindFilter !== "all" && item.kind !== kindFilter) return false;
     if (statusFilter !== "all" && item.status !== statusFilter) return false;
     return true;
   });
+
+  const activeConflict =
+    draftConflict &&
+    draftConflict.target.environmentId === selectedThread?.environmentId &&
+    draftConflict.target.threadId === selectedThread?.id &&
+    draftConflict.feedbackPrompt === buildStructuredFeedbackPrompt(visibleItems)
+      ? draftConflict
+      : null;
+  // The confirmation approves one payload for one thread, not later filter results.
+  if (draftConflict && !activeConflict) setDraftConflict(null);
 
   const changeStatus = (
     event: MouseEvent<HTMLButtonElement>,

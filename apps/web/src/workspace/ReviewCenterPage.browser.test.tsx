@@ -10,6 +10,7 @@ import { ReviewCenterPage } from "./ReviewCenterPage";
 const fixture = vi.hoisted(() => ({
   navigate: vi.fn(async () => {}),
   addReviewItem: vi.fn(),
+  withAlternateFeedback: false,
   environmentId: "review-fixture-environment",
 }));
 vi.mock(import("@tanstack/react-router"), async (original) => ({
@@ -52,6 +53,15 @@ vi.mock(import("./reviewCenterStore"), async (original) => ({
       createdAt: "",
       updatedAt: "",
     },
+    ...(fixture.withAlternateFeedback ? [{
+      id: "alternate-review-item",
+      kind: "code_diff" as const,
+      status: "in_progress" as const,
+      title: "Check only the current synthetic feedback",
+      detail: "Keep this in scope",
+      createdAt: "",
+      updatedAt: "",
+    }] : []),
   ],
 }));
 
@@ -286,5 +296,69 @@ it("keeps Review Center's native select controls consistent across glass modes",
   } finally {
     root.classList.toggle("dark", wasDark);
     applyUiStyleToDocument(settings);
+  }
+});
+
+it("withdraws feedback confirmation when the status filter leaves nothing actionable", async () => {
+  fixture.navigate.mockClear();
+  store().setPrompt(a, "Original synthetic draft");
+  try {
+    await using screen = await render(<ReviewCenterPage />, { locale: "en" });
+    const send = screen.getByRole("button", { name: /^Send to composer/ });
+    const replace = screen.getByRole("button", { name: "Replace draft" });
+    const status = screen.getByRole("combobox", { name: "Filter by status" });
+    await send.click();
+    await expect.element(replace).toBeVisible();
+
+    await status.selectOptions("resolved");
+    await expect.element(send).toBeDisabled();
+    await expect.element(screen.getByText("No review items match the current filter")).toBeVisible();
+    await expect.element(replace, { timeout: 1_000 }).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Append to draft" })).not.toBeInTheDocument();
+    expect(store().getComposerDraft(a)?.prompt).toBe("Original synthetic draft");
+    expect(fixture.navigate).not.toHaveBeenCalled();
+
+    await status.selectOptions("pending");
+    await expect.element(send).toBeEnabled();
+    await expect.element(replace).not.toBeInTheDocument();
+  } finally {
+    store().setPrompt(a, "");
+  }
+});
+
+it("requires fresh confirmation when a different feedback item keeps the same count", async () => {
+  fixture.withAlternateFeedback = true;
+  fixture.navigate.mockClear();
+  store().setPrompt(a, "Keep the earlier synthetic draft");
+  try {
+    await using screen = await render(<ReviewCenterPage />, { locale: "en" });
+    const send = screen.getByRole("button", { name: "Send to composer (1)", exact: true });
+    const replace = screen.getByRole("button", { name: "Replace draft" });
+    const status = screen.getByRole("combobox", { name: "Filter by status" });
+    await status.selectOptions("pending");
+    await send.click();
+    await expect.element(replace).toBeVisible();
+
+    await status.selectOptions("in_progress");
+    await expect.element(send).toBeEnabled();
+    await expect.element(screen.getByText("Check only the current synthetic feedback")).toBeVisible();
+    await expect.element(replace, { timeout: 1_000 }).not.toBeInTheDocument();
+    expect(store().getComposerDraft(a)?.prompt).toBe("Keep the earlier synthetic draft");
+    expect(fixture.navigate).not.toHaveBeenCalled();
+
+    await send.click();
+    await expect.element(replace).toBeVisible();
+    await screen.getByRole("button", { name: "Append to draft" }).click();
+    const draft = store().getComposerDraft(a)?.prompt;
+    expect(draft).toMatch(/^Keep the earlier synthetic draft\n\nPlease address/);
+    expect(draft).toContain("Check only the current synthetic feedback");
+    expect(draft).not.toContain("Check the result");
+    expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
+      to: "/$environmentId/$threadId",
+      params: a,
+    });
+  } finally {
+    fixture.withAlternateFeedback = false;
+    store().setPrompt(a, "");
   }
 });
