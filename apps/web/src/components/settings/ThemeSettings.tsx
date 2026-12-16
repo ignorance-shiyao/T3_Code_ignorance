@@ -170,6 +170,7 @@ function ThemeLibraryCard({
                 aria-label={gt`Light and dark theme variants`}
                 className="relative h-20"
                 role="group"
+                data-theme-radial-picker=""
                 onBlurCapture={(event) => {
                   const nextTarget = event.relatedTarget;
                   if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
@@ -187,7 +188,10 @@ function ThemeLibraryCard({
                   if (event.target !== trigger) trigger?.focus();
                   setRadialModeOpen(null);
                 }}
-                onMouseLeave={() => setRadialModeOpen(null)}
+                onMouseLeave={(event) => {
+                  const active = event.currentTarget.ownerDocument.activeElement;
+                  if (!event.currentTarget.contains(active)) setRadialModeOpen(null);
+                }}
               >
                 {radialModeGroups.map(({ mode, options, selected }) => {
                   if (!selected) return null;
@@ -220,7 +224,15 @@ function ThemeLibraryCard({
                             variantNavigation.onSelectAndUse(selected.option.themeIndex, mode);
                           }}
                           onFocus={() => setRadialModeOpen(mode)}
-                          onMouseEnter={() => setRadialModeOpen(mode)}
+                          onMouseEnter={(event) => {
+                            const active = event.currentTarget.ownerDocument.activeElement;
+                            // Pointer motion must not hide a different option that has keyboard focus.
+                            if (
+                              active?.hasAttribute("data-theme-radial-option") &&
+                              event.currentTarget.closest("[data-theme-radial-picker]")?.contains(active)
+                            ) return;
+                            setRadialModeOpen(mode);
+                          }}
                         >
                           <ThemePreviewCircle
                             colors={selected.preview.colors}
@@ -281,6 +293,9 @@ function ThemeLibraryCard({
                                         : gt`Use ${{ label: option.label }} for dark mode`
                                   }
                                   aria-pressed={optionIsActive}
+                                  aria-hidden={!isOpen}
+                                  tabIndex={isOpen ? 0 : -1}
+                                  data-theme-radial-option=""
                                   className={cn(
                                     "absolute left-1/2 top-1 z-30 flex size-7 items-center justify-center rounded-full bg-background shadow-sm outline-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                                     optionIsActive
