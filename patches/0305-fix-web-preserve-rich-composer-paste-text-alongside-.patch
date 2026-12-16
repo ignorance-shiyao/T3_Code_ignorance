@@ -1,0 +1,301 @@
+From eae6b321c2883893cd63abcb9f7c46ad19336d40 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:55 +0800
+Subject: [PATCH 305/317] fix(web): preserve rich composer paste text alongside
+ SVG files
+
+---
+ ...hatView.svg-message-paste.browser.test.tsx | 168 ++++++++++++++++++
+ apps/web/src/components/chat/ChatComposer.tsx |  26 ++-
+ .../chat/composerAttachmentFiles.test.ts      |  13 ++
+ .../chat/composerAttachmentFiles.ts           |  18 ++
+ 4 files changed, 224 insertions(+), 1 deletion(-)
+ create mode 100644 apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx
+
+diff --git a/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx b/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx
+new file mode 100644
+index 0000000000..bb329cbe69
+--- /dev/null
++++ b/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx
+@@ -0,0 +1,168 @@
++import { createMemoryHistory } from "@tanstack/react-router";
++import { scopeThreadRef } from "@t3tools/client-runtime/environment";
++import { ComposerContextId, WS_METHODS } from "@t3tools/contracts";
++import { COMPOSER_CONTEXT_CLIPBOARD_MIME, encodeComposerContextClipboardHtml, encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
++import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
++import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
++import type * as Context from "effect/Context";
++import * as Effect from "effect/Effect";
++import { expect, it, vi } from "vite-plus/test";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
++
++import "~/index.css";
++import "~/components/ChatView";
++import { AppRoot } from "~/AppRoot";
++import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
++import { getThemeSnapshot, setAppearanceMode } from "~/hooks/useTheme";
++import { readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
++import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
++import { __setClientSettingsForTests } from "~/hooks/useSettings";
++import { getRouter } from "~/router";
++import {
++  ENVIRONMENT_ID,
++  answerRpc,
++  dispatchedCommands,
++  installFakeEnvironment,
++  threadWithHistory,
++  type FakeDriver,
++} from "../../test/fakeEnvironment";
++import { readPastedComposerClipboard } from "./composerInlineTokenPaste";
++import { act, render } from "../../test/render";
++
++/** Accepts every attachment upload without sending its bytes, until disposed. */
++function acceptAttachmentUploads(): Disposable {
++  const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
++    Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
++  );
++  // Sending verifies each ready upload still exists on the server.
++  const verify = answerRpc(WS_METHODS.assetsCreateUrl, () =>
++    Effect.succeed({ relativeUrl: "/upload-1", expiresAt: 0 }),
++  );
++  const status = vi.spyOn(XMLHttpRequest.prototype, "status", "get").mockReturnValue(200);
++  const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
++    this: XMLHttpRequest,
++  ) {
++    queueMicrotask(() => this.dispatchEvent(new ProgressEvent("load")));
++  });
++  return {
++    [Symbol.dispose]: () => {
++      send.mockRestore();
++      status.mockRestore();
++      mint[Symbol.dispose]();
++      verify[Symbol.dispose]();
++    },
++  };
++}
++
++// Use the existing synthetic connection driver rather than a live backend.
++vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
++  const [actual, { fakeDriver }, Layer] = await Promise.all([
++    importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
++    import("../../test/fakeEnvironment"),
++    import("effect/Layer"),
++  ]);
++  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
++});
++
++vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
++  ...(await original()),
++  trackRpcRequestSent: () => {},
++}));
++
++const message = "Review the cooling model before sign-off.";
++const fileName = "synthetic-cooling-diagram.svg";
++const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#4078af"/></svg>';
++
++it.each([
++  {width:390,style:"liquid-glass",kind:"mixed",middle:false},
++  {width:1390,style:"flat",kind:"mixed",middle:true},
++  {width:1390,style:"flat",kind:"file",middle:false},
++  {width:1390,style:"flat",kind:"text",middle:false},
++  {width:1390,style:"flat",kind:"serialized",middle:false},
++  {width:1390,style:"flat",kind:"large",middle:false},
++] as const)("keeps a mixed SVG message in the composer at $width ($kind)", async ({width,style,kind,middle}) => {
++  const mixed = kind === "mixed";
++  const thread = threadWithHistory(`svg-paste-${width}-${kind}`,1);
++  const threadRef = scopeThreadRef(ENVIRONMENT_ID,thread.id);
++  using _environment = installFakeEnvironment([thread],{acceptCommands:true});
++  using _uploads = acceptAttachmentUploads();
++  __setClientSettingsForTests({...DEFAULT_CLIENT_SETTINGS,onboardingCompletedAt:"2026-01-01T00:00:00.000Z"});
++  const prefs=readUiStylePreferences();
++  const appearance=getThemeSnapshot().appearanceMode;
++  try {
++    await page.viewport(width,844);
++    setAppearanceMode(style==="flat"?"light":"dark");
++    updateUiStylePreferences({uiStyle:style,reducedMotion:true,reducedTransparency:false});
++    const router=getRouter(createMemoryHistory({initialEntries:[`/${ENVIRONMENT_ID}/${thread.id}`]}));
++    await router.load();
++    await using _app=await render(<AppRoot router={router}/>,{router:false,locale:"en"});
++    const editor=page.getByTestId("composer-editor");
++    if (width < 640) await page.getByRole("button",{name:"Expand composer",exact:true}).click();
++    await expect.element(editor).toBeVisible();
++    await expect.element(page.getByText("render",{exact:true}).first()).toBeVisible();
++    await editor.click();
++    if (middle) {
++      await cdp().send("Input.insertText",{text:"Before REMOVE after"});
++      await expect.element(editor).toHaveTextContent("Before REMOVE after");
++      await userEvent.keyboard("{Home}" + "{ArrowRight}".repeat(7) + "{Shift>}" + "{ArrowRight}".repeat(6) + "{/Shift}");
++      expect(editor.element().ownerDocument.getSelection()?.toString()).toBe("REMOVE");
++    }
++    const longText = message.repeat(1000);
++    const clipboardData=new DataTransfer();
++    clipboardData.setData("text/plain",kind==="file"?fileName:kind === "large"?longText:message);
++    if (kind!=="file") clipboardData.setData("text/html",`<p>${message}</p><p><img alt="" src="data:image/svg+xml,${encodeURIComponent(svg)}"></p>`);
++    const asset = new File([svg],fileName,{type:"image/svg+xml"});
++    const serializedBytes = svg.replace("#4078af","#5f805e");
++    if (kind!=="text") clipboardData.items.add(asset);
++    if (kind === "serialized") {
++      const id = "r255-copied-file";
++      const contextId = ComposerContextId.make("r255-svg-context");
++      const reference = formatComposerContextReference({kind:"file",contextId,label:fileName});
++      rememberCopiedComposerAttachments(ENVIRONMENT_ID,new Map([[id,new File([serializedBytes],fileName,{type:"image/svg+xml"})]]));
++      clipboardData.setData("text/plain", `${message} ${reference}`);
++      const fragment = encodeComposerContextFragment({
++        version:1, source:{environmentId:ENVIRONMENT_ID},
++        records:[{version:1,kind:"file",contextId,label:fileName,attachmentId:id,name:fileName,mimeType:asset.type,sizeBytes:asset.size}],
++      });
++      if (!fragment) throw new Error("Missing synthetic serialized attachment");
++      clipboardData.setData(COMPOSER_CONTEXT_CLIPBOARD_MIME,fragment);
++      clipboardData.setData("text/html",encodeComposerContextClipboardHtml(
++        clipboardData.getData("text/plain"),fragment,clipboardData.getData("text/html"),
++      ));
++      expect(readPastedComposerClipboard(clipboardData).context?.records).toHaveLength(1);
++    }
++    await act(() => { editor.element().dispatchEvent(new ClipboardEvent("paste",{clipboardData,bubbles:true,cancelable:true})); });
++    if (kind!=="text") await expect.poll(() => page.getByText(fileName,{exact:true}).elements().length).toBeGreaterThan(0);
++    if (kind === "large") {
++      const files = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files;
++      const folded = files?.find((file) => file.name === "pasted-text.txt");
++      expect(await folded?.file?.text(), "The same mixed paste must still fold large prose into a text attachment").toBe(longText);
++      expect(files).toHaveLength(2);
++    }
++    expect(dispatchedCommands().filter((command)=>command.type==="message.dispatch"&&command.threadId===thread.id)).toEqual([]);
++    // R255_FIXED_PHOTO
++    const prompt=readComposerDraftPrompt(threadRef);
++    if (mixed) expect(prompt,"Pasting an SVG with meaningful rich message text must not silently drop the text").toContain(message);
++    else if (kind === "file") expect(prompt).not.toContain(message);
++    else if (kind === "text") expect(prompt).toContain(message);
++    if (middle) {
++      expect(prompt).toMatch(/Before .*Review the cooling model before sign-off\.[\s\S]* after/);
++      expect(prompt).not.toContain("REMOVE");
++    }
++    if (kind!=="text" && kind!=="large") {
++      expect(prompt?.split(fileName)).toHaveLength(2);
++      const files = useComposerDraftStore.getState().getComposerDraft(threadRef)?.files;
++      expect(files).toHaveLength(1);
++      if (kind === "serialized") {
++        // The existing importer must use the cached bytes, never stage the duplicate raw File.
++        expect(await files?.[0]?.file?.text()).toBe(serializedBytes);
++      }
++    }
++    else if (kind === "text") expect(prompt).not.toContain(fileName);
++    else expect(prompt).not.toContain(longText);
++  } finally {
++    if (kind === "serialized") rememberCopiedComposerAttachments(ENVIRONMENT_ID,new Map());
++    updateUiStylePreferences(prefs);
++    setAppearanceMode(appearance);
++  }
++},20000);
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index f727b5b226..2ba254c302 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -159,6 +159,7 @@ import {
+   fileAttachmentStagingLimit,
+   isPreviewableComposerVideo,
+   clipboardHtmlImageContent,
++  hasRichSvgMessageText,
+   imagesToAttachBesidePastedText,
+   shouldHandleComposerAttachmentPaste,
+   readComposerImageBytes,
+@@ -3520,10 +3521,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+       canAttachFiles && plainText.length > 0
+         ? clipboardHtmlImageContent(event.clipboardData.getData("text/html"))
+         : "none";
++    const preserveSvgMessageText =
++      canAttachFiles &&
++      !pastedContext &&
++      !bypassAutoAttachment &&
++      folders.length === 0 &&
++      pendingUserInputs.length === 0 &&
++      hasRichSvgMessageText({
++        files,
++        plainText,
++        htmlHasImageAndText: htmlImageContent === "image-and-text",
++      });
+     if (
+       folders.length > 0 ||
+       (canAttachFiles &&
+         !pastedContext &&
++        !preserveSvgMessageText &&
+         shouldHandleComposerAttachmentPaste({
+           files,
+           plainText,
+@@ -3550,7 +3563,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+         htmlImageContent === "image-and-text" ||
+         (pastedContext && htmlImageContent === "only-image"),
+     });
+-    if (imagesBesideText.length > 0) void addComposerAttachments(imagesBesideText);
++    if (preserveSvgMessageText) {
++      // Let the existing paste or its size handling consume the selection before
++      // staging synchronous file chips.
++      const targetKey = attachmentTargetKeyRef.current;
++      queueMicrotask(() => {
++        if (composerMountedRef.current && attachmentTargetKeyRef.current === targetKey) {
++          void addComposerAttachments(files, { focus: false });
++        }
++      });
++    } else if (imagesBesideText.length > 0) {
++      void addComposerAttachments(imagesBesideText);
++    }
+     if (pastedContext) return;
+     if (!foldPastedText(paste.text, bypassAutoAttachment)) {
+       return;
+diff --git a/apps/web/src/components/chat/composerAttachmentFiles.test.ts b/apps/web/src/components/chat/composerAttachmentFiles.test.ts
+index ef9cdea8dd..375c6edc33 100644
+--- a/apps/web/src/components/chat/composerAttachmentFiles.test.ts
++++ b/apps/web/src/components/chat/composerAttachmentFiles.test.ts
+@@ -1,11 +1,24 @@
+ import { describe, expect, it } from "vite-plus/test";
+ import {
+   classifyComposerAttachmentFile,
++  hasRichSvgMessageText,
+   imagesToAttachBesidePastedText,
+   shouldHandleComposerAttachmentPaste,
+ } from "./composerAttachmentFiles";
+ 
+ describe("composer attachment files", () => {
++  it("distinguishes meaningful rich SVG message text from native file metadata", () => {
++    const svg = new File(["<svg/>"], "diagram.svg", { type: "image/svg+xml" });
++    const mixed = { files: [svg], plainText: "Review the diagram", htmlHasImageAndText: true };
++    expect(hasRichSvgMessageText(mixed)).toBe(true);
++    expect(hasRichSvgMessageText({ ...mixed, plainText: svg.name + "\r\n" })).toBe(false);
++    expect(hasRichSvgMessageText({ ...mixed, plainText: "\n  " })).toBe(false);
++    expect(hasRichSvgMessageText({ ...mixed, htmlHasImageAndText: false })).toBe(false);
++    expect(
++      hasRichSvgMessageText({ ...mixed, files: [new File(["a"], "example.png", { type: "image/png" })] }),
++    ).toBe(false);
++  });
++
+   it("keeps previewable images providers cannot accept on the file path", () => {
+     expect(classifyComposerAttachmentFile({ name: "diagram.svg", type: "image/svg+xml" })).toBe(
+       "file",
+diff --git a/apps/web/src/components/chat/composerAttachmentFiles.ts b/apps/web/src/components/chat/composerAttachmentFiles.ts
+index 9a6b666386..7dbeb32f29 100644
+--- a/apps/web/src/components/chat/composerAttachmentFiles.ts
++++ b/apps/web/src/components/chat/composerAttachmentFiles.ts
+@@ -286,6 +286,24 @@ export function imagesToAttachBesidePastedText(input: {
+   return input.files.filter(isPastedImageFile);
+ }
+ 
++/** Preserve prose from a rich message, not a Finder file-name list or an image URL. */
++export function hasRichSvgMessageText(input: {
++  readonly files: ReadonlyArray<File>;
++  readonly plainText: string;
++  readonly htmlHasImageAndText: boolean;
++}): boolean {
++  if (
++    !input.htmlHasImageAndText ||
++    !input.files.some((file) => isSvgAttachment({ name: file.name, mimeType: file.type }))
++  ) {
++    return false;
++  }
++  const names = new Set(input.files.map((file) => file.name));
++  return input.plainText
++    .split(/\r?\n/)
++    .some((line) => line.trim().length > 0 && !names.has(line.trim()));
++}
++
+ export function shouldHandleComposerAttachmentPaste(input: {
+   readonly files: ReadonlyArray<File>;
+   readonly plainText: string;

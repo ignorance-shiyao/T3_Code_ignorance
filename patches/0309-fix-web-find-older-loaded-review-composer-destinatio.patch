@@ -1,0 +1,261 @@
+From df695d122e7928034a163090f35c3761205af650 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:56 +0800
+Subject: [PATCH 309/317] fix(web): find older loaded review composer
+ destinations
+
+---
+ ...wCenterPage.thread-lookup.browser.test.tsx | 132 ++++++++++++++++++
+ apps/web/src/workspace/ReviewCenterPage.tsx   |  50 +++++--
+ 2 files changed, 170 insertions(+), 12 deletions(-)
+ create mode 100644 apps/web/src/workspace/ReviewCenterPage.thread-lookup.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/ReviewCenterPage.thread-lookup.browser.test.tsx b/apps/web/src/workspace/ReviewCenterPage.thread-lookup.browser.test.tsx
+new file mode 100644
+index 0000000000..d693ce008d
+--- /dev/null
++++ b/apps/web/src/workspace/ReviewCenterPage.thread-lookup.browser.test.tsx
+@@ -0,0 +1,132 @@
++import { EnvironmentId, ThreadId } from "@t3tools/contracts";
++import * as Atom from "effect/reactivity/Atom";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import "~/index.css";
++import { render } from "../../test/render";
++import { useComposerDraftStore } from "../composerDraftStore";
++import { ReviewCenterPage } from "./ReviewCenterPage";
++import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
++
++const fixture = vi.hoisted(() => ({
++  navigate: vi.fn(async () => {}),
++  environmentId: "review-target-fixture",
++  olderTitle: "Synthetic thread 21",
++}));
++
++vi.mock(import("@tanstack/react-router"), async (original) => ({
++  ...(await original()),
++  useNavigate: (() => fixture.navigate) as never,
++}));
++vi.mock(import("../state/entities"), async (original) => ({
++  ...(await original()),
++  useProjects: (() => []) as never,
++}));
++vi.mock(import("../state/environments"), async (original) => ({
++  ...(await original()),
++  useEnvironmentIdentities: (() => []) as never,
++}));
++vi.mock("../state/threads", () => ({
++  environmentThreadShells: {
++    threadShellsAtom: Atom.make([]),
++    quietThreadShellsAtom: Atom.make([]),
++  },
++}));
++vi.mock(import("@effect/atom-react"), async (original) => {
++  const actual = await original();
++  const { environmentThreadShells } = await import("../state/threads");
++  return {
++    ...actual,
++    useAtomValue: ((atom: Parameters<typeof actual.useAtomValue>[0]) =>
++      atom === environmentThreadShells.threadShellsAtom
++        ? Array.from({ length: 21 }, (_, index) => ({
++            environmentId: fixture.environmentId,
++            id: `thread-${index + 1}`,
++            title: index === 20 ? fixture.olderTitle : `Synthetic thread ${index + 1}`,
++            updatedAt: `2026-01-${String(21 - index).padStart(2, "0")}`,
++          }))
++        : actual.useAtomValue(atom)) as typeof actual.useAtomValue,
++  };
++});
++vi.mock(import("./reviewCenterStore"), async (original) => ({
++  ...(await original()),
++  useReviewCenterItems: () => [
++    { id: "review-item", kind: "code_diff", status: "pending", title: "Check synthetic feedback", detail: "", createdAt: "", updatedAt: "" },
++  ],
++}));
++
++it.each([
++  { width: 320, locale: "zh", uiStyle: "liquid-glass" },
++  { width: 390, locale: "en", uiStyle: "liquid-glass" },
++  { width: 1390, locale: "en", uiStyle: "flat" },
++] as const)("can discover an older eligible feedback destination at $width px ($locale)", async ({
++  width, locale, uiStyle,
++}) => {
++  fixture.navigate.mockClear();
++  fixture.olderTitle = locale === "zh" ? "合成会话验收二十一" : "Synthetic thread 21";
++  const prior = readUiStylePreferences();
++  await page.viewport(width, 844);
++  const target = {
++    environmentId: EnvironmentId.make(fixture.environmentId),
++    threadId: ThreadId.make("thread-21"),
++  };
++  const latest = { ...target, threadId: ThreadId.make("thread-1") };
++  const store = () => useComposerDraftStore.getState();
++  store().setPrompt(target, "");
++  store().setPrompt(latest, "");
++  const labels = locale === "zh"
++    ? { picker: "反馈目标会话", lookup: "搜索会话", send: /^填入会话输入框/ }
++    : { picker: "Target thread for feedback", lookup: "Search threads", send: /^Send to composer/ };
++  try {
++    updateUiStylePreferences({ uiStyle, reducedMotion: true, reducedTransparency: false });
++    await using screen = await render(
++      <div className="h-dvh w-full"><ReviewCenterPage /></div>,
++      { locale },
++    );
++    const picker = screen.getByRole("combobox", { name: labels.picker });
++    const latestKey = `${latest.environmentId}:${latest.threadId}`;
++    const targetKey = `${target.environmentId}:${target.threadId}`;
++    await expect.element(picker).toHaveValue(latestKey);
++    expect((picker.element() as HTMLSelectElement).options.length).toBe(20);
++    expect(Array.from((picker.element() as HTMLSelectElement).options)
++      .some((option) => option.value === targetKey)).toBe(false);
++    // PHOTO BEFORE
++    const lookup = screen.getByRole("searchbox", { name: labels.lookup, exact: true });
++    expect(lookup.query(), `Missing localized target lookup: ${labels.lookup}`).not.toBeNull();
++    const send = screen.getByRole("button", { name: labels.send });
++    for (const control of [lookup, picker, send]) {
++      const box = control.element().getBoundingClientRect();
++      expect(box.left).toBeGreaterThanOrEqual(0);
++      expect(box.right).toBeLessThanOrEqual(width + 1);
++    }
++    await lookup.fill("not a cached title");
++    expect(screen.getByRole("status").element().textContent).toMatch(/No threads found|未找到会话/);
++    await expect.element(send).toBeDisabled();
++    await lookup.fill(fixture.olderTitle);
++    await expect.element(picker).toHaveValue(latestKey);
++    await expect.element(send).toBeDisabled();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(picker).toHaveFocus();
++    await picker.selectOptions(targetKey);
++    await expect.element(picker).toHaveValue(targetKey);
++    await expect.element(send).toBeEnabled();
++    // PHOTO AFTER
++    await lookup.fill("");
++    await expect.element(picker).toHaveValue(targetKey);
++    expect((picker.element() as HTMLSelectElement).options.length).toBe(20);
++    (picker.element() as HTMLSelectElement).focus();
++    await userEvent.keyboard("{Tab}");
++    await expect.element(send).toHaveFocus();
++    await userEvent.keyboard("{Enter}");
++    expect(store().getComposerDraft(target)?.prompt).toContain("Check synthetic feedback");
++    expect(store().getComposerDraft(latest)?.prompt ?? "").toBe("");
++    expect(fixture.navigate).toHaveBeenCalledExactlyOnceWith({
++      to: "/$environmentId/$threadId",
++      params: target,
++    });
++  } finally {
++    updateUiStylePreferences(prior);
++    store().setPrompt(target, "");
++    store().setPrompt(latest, "");
++  }
++});
+diff --git a/apps/web/src/workspace/ReviewCenterPage.tsx b/apps/web/src/workspace/ReviewCenterPage.tsx
+index 192c26b3f7..ed0e275c4b 100644
+--- a/apps/web/src/workspace/ReviewCenterPage.tsx
++++ b/apps/web/src/workspace/ReviewCenterPage.tsx
+@@ -40,6 +40,8 @@ import {
+   useReviewCenterItems,
+ } from "./reviewCenterStore";
+ 
++const recentThreadOptionLimit = 20;
++
+ // Native controls share the current document token, including the solid fallback.
+ const reviewSelectSurface = {
+   backgroundColor: "var(--lg-surface-standard, var(--background))",
+@@ -81,6 +83,7 @@ export function ReviewCenterPage() {
+   const [draftDetail, setDraftDetail] = useState("");
+   const [draftProjectKey, setDraftProjectKey] = useState("");
+   const [targetThreadKey, setTargetThreadKey] = useState("");
++  const [targetSearch, setTargetSearch] = useState("");
+   const [copiedNotice, setCopiedNotice] = useState(false);
+   const [draftConflict, setDraftConflict] = useState<{
+     readonly target: ScopedThreadRef;
+@@ -102,13 +105,6 @@ export function ReviewCenterPage() {
+     availableThreads[0] ??
+     null;
+ 
+-  const threadOptions = availableThreads.slice(0, 20);
+-  // Keep the displayed native select value in sync with the actual feedback
+-  // destination when thread activity moves the selection past the recent limit.
+-  if (selectedThread && !threadOptions.includes(selectedThread)) {
+-    threadOptions[19] = selectedThread;
+-  }
+-
+   // Native option values are scoped already. Make duplicate visible labels scoped too,
+   // using only display names that are needed to distinguish the current choices.
+   const projectTitles = new Map(
+@@ -117,9 +113,23 @@ export function ReviewCenterPage() {
+   const environmentLabels = new Map(
+     environments.map((environment) => [environment.environmentId, environment.label.trim()]),
+   );
+-  const projectTitle = (thread: (typeof threadOptions)[number]) =>
++  type FeedbackThread = (typeof availableThreads)[number];
++  const projectTitle = (thread: FeedbackThread) =>
+     projectTitles.get(`${thread.environmentId}:${thread.projectId}`) ?? "";
+-  const threadOptionLabel = (thread: (typeof threadOptions)[number]) => {
++  const targetQuery = targetSearch.trim().toLocaleLowerCase();
++  const matchesTargetQuery = (thread: FeedbackThread) =>
++    [thread.title, projectTitle(thread)].some((label) =>
++      label.toLocaleLowerCase().includes(targetQuery),
++    );
++  const matchingThreads = targetQuery ? availableThreads.filter(matchesTargetQuery) : availableThreads;
++  const threadOptions = matchingThreads.slice(0, recentThreadOptionLimit);
++  // Keep the actual destination visible even when the current lookup doesn't match it.
++  // Searching only narrows the options; the native select still owns the selected destination.
++  if (selectedThread && !threadOptions.includes(selectedThread)) {
++    threadOptions[Math.min(threadOptions.length, recentThreadOptionLimit - 1)] = selectedThread;
++  }
++  const selectedMatchesSearch = selectedThread != null && matchesTargetQuery(selectedThread);
++  const threadOptionLabel = (thread: FeedbackThread) => {
+     const sameTitle = threadOptions.filter((candidate) => candidate.title === thread.title);
+     if (sameTitle.length < 2) return thread.title;
+ 
+@@ -226,7 +236,7 @@ export function ReviewCenterPage() {
+   };
+ 
+   const handleSendToComposer = () => {
+-    if (!selectedThread) return;
++    if (!selectedThread || !selectedMatchesSearch) return;
+     const prompt = buildStructuredFeedbackPrompt(visibleItems);
+     if (!prompt) return;
+     const target = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
+@@ -270,7 +280,18 @@ export function ReviewCenterPage() {
+             </p>
+           </div>
+         </div>
+-        <div className="flex flex-wrap items-center gap-2">
++        <div className="flex min-w-0 flex-wrap items-center gap-2">
++          {availableThreads.length > recentThreadOptionLimit || targetSearch ? (
++            <Input
++              type="search"
++              size="sm"
++              className="w-40 max-w-full"
++              aria-label={gt`Search threads`}
++              placeholder={gt`Search threads`}
++              value={targetSearch}
++              onChange={(event) => setTargetSearch(event.currentTarget.value)}
++            />
++          ) : null}
+           {availableThreads.length > 0 ? (
+             <select
+               data-review-select=""
+@@ -296,7 +317,7 @@ export function ReviewCenterPage() {
+           <Button
+             type="button"
+             size="xs"
+-            disabled={actionableCount === 0 || !selectedThread}
++            disabled={actionableCount === 0 || !selectedMatchesSearch}
+             onClick={handleSendToComposer}
+           >
+             <SendIcon className="size-3.5" />
+@@ -312,6 +333,11 @@ export function ReviewCenterPage() {
+             <CopyIcon className="size-3.5" />
+             <span>{copiedNotice ? gt`Copied feedback prompt` : gt`Copy prompt`}</span>
+           </Button>
++          {targetQuery && matchingThreads.length === 0 ? (
++            <p role="status" className="basis-full text-xs text-muted-foreground">
++              {gt`No threads found`}
++            </p>
++          ) : null}
+         </div>
+       </header>
+ 

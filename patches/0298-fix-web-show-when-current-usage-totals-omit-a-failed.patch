@@ -1,0 +1,135 @@
+From ab809a2eedd4a609b5732ad832cb5d316b744838 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:55 +0800
+Subject: [PATCH 298/317] fix(web): show when current usage totals omit a
+ failed environment
+
+---
+ .../UsagePage.reporting.browser.test.tsx      | 52 ++++++++++++++++++-
+ apps/web/src/components/usage/UsagePage.tsx   | 24 +++++++++
+ 2 files changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/components/usage/UsagePage.reporting.browser.test.tsx b/apps/web/src/components/usage/UsagePage.reporting.browser.test.tsx
+index 82b8858935..ee895db95a 100644
+--- a/apps/web/src/components/usage/UsagePage.reporting.browser.test.tsx
++++ b/apps/web/src/components/usage/UsagePage.reporting.browser.test.tsx
+@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
+ import { EnvironmentId, UsageDay, USAGE_CONTRACT_VERSION, type UsageSummary, type UsageSummaryInput } from "@t3tools/contracts";
+ import { useState } from "react";
+ import { afterEach, expect, it, vi } from "vite-plus/test";
+-import { page } from "vite-plus/test/browser";
++import { page, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
+@@ -22,6 +22,7 @@ const fixture = vi.hoisted(() => ({
+ }));
+ 
+ const failure = "This environment could not report usage.";
++const partialLabel="Some environments could not report usage";
+ const primary = EnvironmentId.make("synthetic-pulse-01");
+ const secondary = EnvironmentId.make("synthetic-pulse-02");
+ 
+@@ -128,6 +129,7 @@ it("does not report zero usage when the selected environments could not report a
+     await expect.element(error).toBeVisible();
+     await expect.element(total).not.toBeInTheDocument();
+     await expect.element(screen.getByRole("status").filter({hasText:failure})).toBeVisible();
++    await expect.element(screen.getByRole("status").filter({hasText:partialLabel})).not.toBeInTheDocument();
+     await refresh.click();
+     expect(fixture.send.mock.calls).toEqual([
+       [expect.objectContaining({sinceDay:"2026-02-12",untilDay:"2026-03-08"})],
+@@ -154,4 +156,52 @@ it("keeps genuine partial totals and the previously answered scope while reporti
+   await using kept = await mountUsage();
+   await expect.element(kept.getByText("Total cost",{exact:true}).first()).toBeVisible();
+   await expect.element(kept.getByText("Feb 5 to Feb 8",{exact:true})).toBeVisible();
++  await expect.element(kept.getByRole("status").filter({hasText:partialLabel})).not.toBeInTheDocument();
+ });
++
++
++it.each([{width:320,skin:"liquid-glass"},{width:1390,skin:"flat"}] as const)(
++  "exposes incomplete reporting next to the real partial total at $width px", async ({width,skin}) => {
++    const previous=readUiStylePreferences();
++    try {
++      await page.viewport(width,844);
++      document.documentElement.classList.toggle("dark",skin==="liquid-glass");
++      updateUiStylePreferences({uiStyle:skin,reducedMotion:true,reducedTransparency:false});
++      fixture.phase="partial";
++      await using screen=await mountUsage();
++      const refresh=screen.getByRole("button",{name:"Refresh usage",exact:true});
++      const total=screen.getByText("Total cost",{exact:true}).first();
++      const status=screen.getByRole("status").filter({hasText:partialLabel});
++      const all=screen.getByRole("button",{name:/^All environments/});
++      await expect.element(total).toBeVisible();
++      await expect.element(screen.getByText("$2.50",{exact:true}).first()).toBeVisible();
++      expect(all.element().getAttribute("aria-expanded")).toBe("false");
++      expect(status.elements().length,"The partial total must have a visible reporting status without opening the environment menu").toBe(1);
++      await expect.element(status).toBeVisible();
++      const rect=status.element().getBoundingClientRect();
++      expect(rect.left).toBeGreaterThanOrEqual(0);
++      expect(rect.right).toBeLessThanOrEqual(width);
++
++      await all.click();
++      await page.getByRole("menuitemcheckbox",{name:/Synthetic backup/}).click();
++      await expect.element(page.getByRole("menuitemcheckbox",{name:/Synthetic backup/})).not.toBeChecked();
++      await userEvent.keyboard("{Escape}");
++      await expect.element(status).not.toBeInTheDocument();
++      await expect.element(screen.getByText("$2.50",{exact:true}).first()).toBeVisible();
++      await screen.getByRole("button",{name:/^Synthetic workstation/}).click();
++      await page.getByRole("menuitemcheckbox",{name:/All environments/}).click();
++      await userEvent.keyboard("{Escape}");
++      await expect.element(status).toBeVisible();
++
++      fixture.send.mockImplementationOnce(()=>fixture.advance?.("ready"));
++      await refresh.click();
++      await expect.poll(()=>fixture.observed).toBe("ready");
++      await expect.element(total).toBeVisible();
++      await expect.element(screen.getByText("$0.00",{exact:true}).first()).toBeVisible();
++      await expect.element(status).not.toBeInTheDocument();
++      expect(fixture.send.mock.calls).toEqual([[expect.objectContaining({sinceDay:"2026-02-12",untilDay:"2026-03-08"})]]);
++    } finally {
++      updateUiStylePreferences(previous);
++    }
++  },
++);
+diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
+index 74d8202850..9d0aad4820 100644
+--- a/apps/web/src/components/usage/UsagePage.tsx
++++ b/apps/web/src/components/usage/UsagePage.tsx
+@@ -1043,6 +1043,24 @@ function UsageOverview({
+   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
+   // scope.
+   const loadingPartial = loading.partial === true;
++  // Qualify the visible totals only for the current answered window. An old window
++  // or an environment still refreshing does not describe missing reported usage.
++  const incompleteCoverage =
++    !showingKept &&
++    !refreshingUsage &&
++    !loadingPartial &&
++    !selectedEnvironments.some((environment) => environment.canReadDiagnostics && environment.isPending) &&
++    selectedEnvironments.some(
++      (environment) =>
++        environment.canReadDiagnostics &&
++        environment.summary !== null &&
++        isCompatibleUsageContractVersion(environment.summary.contractVersion, USAGE_CONTRACT_VERSION),
++    ) &&
++    selectedEnvironments.some(
++      (environment) =>
++        environment.canReadDiagnostics && !environment.isPending &&
++        environment.summary === null && environment.error !== null,
++    );
+   const unpricedShare = formatPercent(merged.costQuality.unpricedShare, undefined, locale);
+   const loadingProviders = new Set(
+     PROVIDER_ORDER.filter((provider) => loading.everyProvider || loading.providers.has(provider)),
+@@ -1111,6 +1129,12 @@ function UsageOverview({
+ 
+   return (
+     <div aria-busy={loadingPartial} className="flex flex-col gap-4">
++      {incompleteCoverage ? (
++        <p role="status" className="flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground">
++          <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
++          <span className="min-w-0 wrap-anywhere">{gt`Some environments could not report usage`}</span>
++        </p>
++      ) : null}
+       {sourceMessages.map((message) => (
+         <p key={message} className="mb-1 text-sm text-muted-foreground">
+           {message}

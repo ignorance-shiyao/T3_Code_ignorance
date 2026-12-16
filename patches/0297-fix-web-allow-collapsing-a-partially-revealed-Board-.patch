@@ -1,0 +1,173 @@
+From cf395a1a527ba2d0f1a946343fb8a5f0329d9039 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:54 +0800
+Subject: [PATCH 297/317] fix(web): allow collapsing a partially revealed Board
+ conversation list
+
+---
+ ...ntBoardPage.conversations.browser.test.tsx | 63 ++++++++++++++++++
+ .../agentBoard/BoardConversations.tsx         | 64 ++++++++++++++-----
+ 2 files changed, 110 insertions(+), 17 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+index 19271fd63e..c3f64c2b72 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
+@@ -957,3 +957,66 @@ it.each([
+ ])("reveals the first refined conversation result at $width px", ({ width, height }) =>
+   refineConversationList(width, height),
+ );
++
++it.each([{width:390,height:620,uiStyle:"liquid-glass"},{width:1024,height:720,uiStyle:"flat"}] as const)(
++  "can collapse a partially revealed board conversation list at $width px",
++  async ({width,height,uiStyle}) => {
++    using _storage=arrangeStorage();
++    const prefs=readUiStylePreferences();
++    extraOlderCount.current=14;
++    try {
++      await page.viewport(width,height);
++      await act(()=>updateUiStylePreferences({uiStyle,reducedMotion:true,reducedTransparency:false}));
++      const router=makeRouter();
++      await using screen=await renderIsolatedBoard(router,"en");
++      const region=screen.getByRole("region",{name:"Threads",exact:true});
++      await region.getByRole("button",{name:/^Threads 29$/}).click();
++      const rows=region.getByRole("listitem");
++      const list=region.getByRole("list").element() as HTMLUListElement;
++      const more=region.getByRole("button",{name:"Show more",exact:true});
++      const fewer=region.getByRole("button",{name:"Show fewer",exact:true});
++      await expect.element(rows).toHaveLength(12);
++      await expect.element(fewer).not.toBeInTheDocument();
++      (more.element() as HTMLElement).focus();
++      await userEvent.keyboard("{Enter}");
++      await expect.element(rows).toHaveLength(24);
++      await expect.element(more).toBeVisible();
++      expect(fewer.elements().length,"Show fewer must be available before all 29 threads have been exposed").toBe(1);
++      for (const control of [more,fewer]) {
++        const bounds=control.element().getBoundingClientRect();
++        expect(bounds.left).toBeGreaterThanOrEqual(0);
++        expect(bounds.right).toBeLessThanOrEqual(width);
++      }
++      await userEvent.keyboard("{Tab}");
++      await expect.element(fewer).toHaveFocus();
++      await userEvent.keyboard("{Enter}");
++      await expect.element(rows).toHaveLength(12);
++      await expect.element(more).toHaveFocus();
++      await expect.element(fewer).not.toBeInTheDocument();
++      expect(list.scrollTop).toBe(0);
++      await userEvent.keyboard("{Enter}");
++      await expect.element(rows).toHaveLength(24);
++      await userEvent.keyboard("{Enter}");
++      await expect.element(rows).toHaveLength(29);
++      await expect.element(fewer).toHaveFocus();
++      await expect.element(more).not.toBeInTheDocument();
++      await userEvent.keyboard("{Enter}");
++      await expect.element(rows).toHaveLength(12);
++      await expect.element(more).toHaveFocus();
++      const search=region.getByRole("searchbox",{name:"Search threads"});
++      await search.fill("Older synthetic");
++      await expect.element(rows).toHaveLength(12);
++      await more.click();
++      await expect.element(rows).toHaveLength(24);
++      await fewer.click();
++      await expect.element(rows).toHaveLength(12);
++      await expect.element(search).toHaveValue("Older synthetic");
++      expect(router.state.location.pathname).toBe("/agent-board");
++      expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++      expect(startTurn).not.toHaveBeenCalled();
++    } finally {
++      extraOlderCount.current=0;
++      await act(()=>updateUiStylePreferences(prefs));
++    }
++  },
++);
+diff --git a/apps/web/src/components/agentBoard/BoardConversations.tsx b/apps/web/src/components/agentBoard/BoardConversations.tsx
+index 93aee4f78f..aac20c96d8 100644
+--- a/apps/web/src/components/agentBoard/BoardConversations.tsx
++++ b/apps/web/src/components/agentBoard/BoardConversations.tsx
+@@ -53,6 +53,8 @@ export function BoardConversations({
+   const listId = useId();
+   const listRef = useRef<HTMLUListElement>(null);
+   const paginationReveal = useRef<number | null>(null);
++  const paginationButton = useRef<HTMLButtonElement>(null);
++  const removedCollapseButton = useRef<HTMLButtonElement | null>(null);
+   const [expanded, setExpanded] = useState(false);
+   const [search, setSearch] = useState("");
+   const [limit, setLimit] = useState(threadPageSize);
+@@ -64,9 +66,18 @@ export function BoardConversations({
+     const index = paginationReveal.current;
+     paginationReveal.current = null;
+     const list = listRef.current;
++    const collapseButton = removedCollapseButton.current;
++    removedCollapseButton.current = null;
++    if (
++      collapseButton &&
++      !collapseButton.isConnected &&
++      collapseButton.ownerDocument.activeElement === collapseButton.ownerDocument.body
++    ) {
++      paginationButton.current?.focus({ preventScroll: true });
++    }
+     if (!list) return;
+     // A refined query starts at its first match, even when the page limit does not change.
+-    if (queryChanged) {
++    if (queryChanged || index === 0) {
+       list.scrollTop = 0;
+       return;
+     }
+@@ -208,22 +219,41 @@ export function BoardConversations({
+                 })}
+               </ul>
+             )}
+-            {visible.length > limit ||
+-            (limit > threadPageSize && visible.length > threadPageSize) ? (
+-              <Button
+-                type="button"
+-                size="xs"
+-                variant="ghost"
+-                className="mt-1"
+-                aria-controls={listId}
+-                onClick={() => {
+-                  const showingMore = visible.length > limit;
+-                  paginationReveal.current = showingMore ? limit : 0;
+-                  setLimit(showingMore ? limit + threadPageSize : threadPageSize);
+-                }}
+-              >
+-                {visible.length > limit ? gt`Show more` : gt`Show fewer`}
+-              </Button>
++            {visible.length > limit || (limit > threadPageSize && visible.length > threadPageSize) ? (
++              <div className="mt-1 flex flex-wrap gap-x-1">
++                <Button
++                  ref={paginationButton}
++                  type="button"
++                  size="xs"
++                  variant="ghost"
++                  aria-controls={listId}
++                  onClick={() => {
++                    const showingMore = visible.length > limit;
++                    paginationReveal.current = showingMore ? limit : 0;
++                    setLimit(showingMore ? limit + threadPageSize : threadPageSize);
++                  }}
++                >
++                  {visible.length > limit ? gt`Show more` : gt`Show fewer`}
++                </Button>
++                {visible.length > limit && limit > threadPageSize ? (
++                  <Button
++                    type="button"
++                    size="xs"
++                    variant="ghost"
++                    aria-controls={listId}
++                    onClick={(event) => {
++                      const button = event.currentTarget;
++                      if (button.ownerDocument.activeElement === button) {
++                        removedCollapseButton.current = button;
++                      }
++                      paginationReveal.current = 0;
++                      setLimit(threadPageSize);
++                    }}
++                  >
++                    {gt`Show fewer`}
++                  </Button>
++                ) : null}
++              </div>
+             ) : null}
+           </>
+         ) : null}

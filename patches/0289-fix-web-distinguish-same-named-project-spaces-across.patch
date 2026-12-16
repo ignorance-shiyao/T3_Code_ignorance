@@ -1,0 +1,218 @@
+From 5a42778af42d77d5dfe3233430daba1fb75cf244 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:54 +0800
+Subject: [PATCH 289/317] fix(web): distinguish same-named project spaces
+ across environments
+
+---
+ .../SpacesPage.linked.browser.test.tsx        | 78 +++++++++++++++++--
+ apps/web/src/workspace/SpacesPage.tsx         | 39 ++++++++++
+ 2 files changed, 109 insertions(+), 8 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+index c349bb8cff..e09dc46ffe 100644
+--- a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+@@ -4,11 +4,17 @@ import { page, userEvent } from "vite-plus/test/browser";
+ import "~/index.css";
+ import { render } from "../../test/render";
+ import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
++import { environmentSummaries } from "../state/presentation";
+ import { SpacesPage } from "./SpacesPage";
++
++vi.mock("../state/presentation", async (original) => {
++  const actual = await original<typeof import("../state/presentation")>();
++  return {...actual, environmentSummaries: {...actual.environmentSummaries, identitiesAtom: Atom.make([])}};
++});
+ import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
+ 
+ const navigate = vi.hoisted(() => vi.fn(async () => {}));
+-const fixture = vi.hoisted(() => ({ count: 16, second: false, projectTitle: undefined as string | undefined }));
++const fixture = vi.hoisted(() => ({ count: 16, second: false, repeated: false, projectTitle: undefined as string | undefined }));
+ vi.mock(import("@tanstack/react-router"), async (original) => ({
+   ...(await original()),
+   useNavigate: (() => navigate) as never,
+@@ -16,9 +22,12 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
+ vi.mock(import("../state/entities"), async (original) => ({
+   ...(await original()),
+   useProjects: (() => [
+-    { environmentId: "spaces-visual-fixture", id: "project-a", title: fixture.projectTitle ?? "Sample operations" },
+-    ...(fixture.second ? [
+-      { environmentId: "spaces-visual-other", id: "project-a", title: "Second project space" },
++    { environmentId: "spaces-visual-fixture", id: "project-a", title: fixture.repeated ? "Shared operations" : (fixture.projectTitle ?? "Sample operations") },
++    ...(fixture.second || fixture.repeated ? [
++      { environmentId: "spaces-visual-other", id: "project-a", title: fixture.repeated ? "Shared operations" : "Second project space" },
++    ] : []),
++    ...(fixture.repeated ? [
++      { environmentId: "fixture-raw", id: "unique-project", title: "Unrelated unique project" },
+     ] : []),
+   ]) as never,
+ }));
+@@ -34,14 +43,20 @@ vi.mock(import("@effect/atom-react"), async (original) => {
+   return {
+     ...actual,
+     useAtomValue: ((atom: Parameters<typeof actual.useAtomValue>[0]) =>
+-      atom === environmentThreadShells.threadShellsAtom
+-        ? [...Array.from({ length: fixture.count }, (_, i) => ({
++      atom === environmentSummaries.identitiesAtom && fixture.repeated
++        ? [
++          { environmentId: "spaces-visual-fixture", label: "Desk workstation" },
++          { environmentId: "spaces-visual-other", label: "Lab workstation" },
++          { environmentId: "fixture-raw", label: "/synthetic/HiddenIdentity" },
++        ]
++        : atom === environmentThreadShells.threadShellsAtom
++        ? [...Array.from({ length: fixture.repeated ? 1 : fixture.count }, (_, i) => ({
+             environmentId: "spaces-visual-fixture",
+             projectId: "project-a",
+-            id: `session-${i + 1}`,
++            id: fixture.repeated ? "session-16" : `session-${i + 1}`,
+             title: `Linked fixture ${String(i + 1).padStart(2, "0")}`,
+             updatedAt: `2026-01-${String(28 - i).padStart(2, "0")}`,
+-          })), ...(fixture.second ? [{
++          })), ...(fixture.second || fixture.repeated ? [{
+             environmentId: "spaces-visual-other",
+             projectId: "project-a",
+             id: "session-16",
+@@ -253,3 +268,50 @@ it.each(headerViews)("gives the selected Space title and its real actions room a
+     updateUiStylePreferences(preferences);
+   }
+ });
++
++it("distinguishes identical local project titles without changing local selection semantics", async () => {
++  fixture.repeated = true;
++  navigate.mockClear();
++  await page.viewport(390, 844);
++  try {
++    await using screen = await render(
++      <div style={{ width: "100%", height: "100dvh" }}><SpacesPage /></div>,
++    );
++    const nav = screen.getByRole("complementary").element();
++    const rows = [...nav.querySelectorAll("button")].filter((row) => row.textContent?.includes("Shared operations"));
++    expect(rows).toHaveLength(2);
++    const spaceFilter = screen.getByRole("searchbox", { name: "Filter spaces..." });
++    await expect.element(screen.getByRole("main").getByRole("heading", { name: "Shared operations", exact: true })).toBeVisible();
++    expect(new Set(rows.map((row) => row.textContent)).size,
++      "two projects with identical name and counts need a visible distinguishing label").toBe(2);
++    const alpha = screen.getByRole("button", {name: /Shared operations.*Desk workstation/});
++    const beta = screen.getByRole("button", {name: /Shared operations.*Lab workstation/});
++    await expect.element(alpha).toHaveAttribute("aria-current", "true");
++    await expect.element(screen.getByRole("main").getByText("Desk workstation", {exact: true})).toBeVisible();
++    await screen.getByRole("button", {name: "Open lead thread", exact: true}).click();
++    expect(navigate).toHaveBeenCalledExactlyOnceWith({
++      to: "/$environmentId/$threadId",
++      params: {environmentId: "spaces-visual-fixture", threadId: "session-16"},
++    });
++    navigate.mockClear();
++    await beta.click();
++    await expect.element(beta).toHaveAttribute("aria-current", "true");
++    await expect.element(screen.getByRole("main").getByText("Lab workstation", {exact: true})).toBeVisible();
++    await spaceFilter.fill("Unrelated");
++    await expect.element(screen.getByRole("main").getByRole("heading", {name: "Unrelated unique project"})).toBeVisible();
++    expect(screen.getByRole("button",{name: /Unrelated unique project/}).element().textContent).not.toMatch(/fixture-raw|HiddenIdentity|\/synthetic/);
++    await userEvent.keyboard("{Escape}");
++    await expect.element(spaceFilter).toHaveValue("");
++    await expect.element(beta).toHaveAttribute("aria-current", "true");
++    await expect.element(screen.getByRole("main").getByText("Lab workstation", {exact: true})).toBeVisible();
++    (screen.getByRole("button", {name: "Open lead thread", exact: true}).element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    expect(navigate).toHaveBeenCalledExactlyOnceWith({
++      to: "/$environmentId/$threadId",
++      params: {environmentId: "spaces-visual-other", threadId: "session-16"},
++    });
++  } finally {
++    fixture.repeated = false;
++    navigate.mockClear();
++  }
++});
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index d48a8f594a..9f13760ac1 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -23,6 +23,7 @@ import { Input } from "../components/ui/input";
+ import { InputGroup, InputGroupAddon, InputGroupInput } from "../components/ui/input-group";
+ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+ import { useProjects } from "../state/entities";
++import { environmentSummaries } from "../state/presentation";
+ import { environmentThreadShells } from "../state/threads";
+ import { useBoardTasksSnapshot } from "./decisionQueue";
+ import { resolveEffectiveHarness, updateProjectHarness, useHarnessStore } from "./harnessStore";
+@@ -54,6 +55,7 @@ export function SpacesPage() {
+   const openNewThread = useNewThreadHandler();
+   const webglGlassActive = useWebGL2GlassActive();
+   const projects = useProjects();
++  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom);
+   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
+   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+   const boardTasks = useBoardTasksSnapshot();
+@@ -84,6 +86,33 @@ export function SpacesPage() {
+   }
+   const uniqueThreads = [...uniqueThreadMap.values()].filter((thread) => thread.archivedAt == null);
+ 
++  // Labels distinguish only same-named spaces across connections. Never use a raw
++  // identity, URL or filesystem path as substitute display text.
++  const environmentLabels = new Map(
++    environmentIdentities.flatMap(({ environmentId, label }) => {
++      const name = label.trim();
++      const opaque = !name || name.toLowerCase() === environmentId.toLowerCase() ||
++        name.includes("://") || /^(?:[~/\\]|[a-z]:[\\/])/i.test(name);
++      return opaque ? [] : [[environmentId, name] as const];
++    }),
++  );
++  const scopesByTitle = new Map<string, Set<EnvironmentId>>();
++  for (const project of projects) {
++    const name = project.title.trim().toLowerCase();
++    const scopes = scopesByTitle.get(name) ?? new Set<EnvironmentId>();
++    scopes.add(project.environmentId);
++    scopesByTitle.set(name, scopes);
++  }
++  const projectEnvironmentLabel = (project: (typeof projects)[number]) => {
++    const scopes = scopesByTitle.get(project.title.trim().toLowerCase());
++    const label = environmentLabels.get(project.environmentId);
++    if (!scopes || scopes.size < 2 || !label) return "";
++    return [...scopes].some(
++      (scope) => scope !== project.environmentId &&
++        environmentLabels.get(scope)?.toLowerCase() === label.toLowerCase(),
++    ) ? "" : label;
++  };
++
+   const normalizedSearch = search.trim().toLowerCase();
+   const filteredProjects = normalizedSearch
+     ? projects.filter((project) => project.title.toLowerCase().includes(normalizedSearch))
+@@ -109,6 +138,7 @@ export function SpacesPage() {
+     setSearch("");
+     searchRef.current?.focus();
+   };
++  const activeEnvironmentLabel = activeProject ? projectEnvironmentLabel(activeProject) : "";
+   const draft = activeSpaceKey ? draftsBySpace.get(activeSpaceKey) : undefined;
+   const decisionInput = draft?.decision ?? "";
+   const updateDraft = (patch: Partial<SpaceEditorDraft>) => {
+@@ -319,6 +349,7 @@ export function SpacesPage() {
+                 {filteredProjects.map((project) => {
+                   const key = `${project.environmentId}:${project.id}`;
+                   const isSelected = key === activeSpaceKey;
++                  const environmentLabel = projectEnvironmentLabel(project);
+                   const threadCount = uniqueThreads.filter(
+                     (t) => t.environmentId === project.environmentId && t.projectId === project.id,
+                   ).length;
+@@ -341,6 +372,11 @@ export function SpacesPage() {
+                       }`}
+                     >
+                       <span className="truncate text-xs font-medium">{project.title}</span>
++                      {environmentLabel ? (
++                        <span className="mt-0.5 w-full truncate text-2xs text-muted-foreground" title={environmentLabel}>
++                          {environmentLabel}
++                        </span>
++                      ) : null}
+                       <span className="mt-0.5 flex items-center gap-2 text-2xs text-muted-foreground tabular-nums">
+                         <span>{gt`${threadCount} threads`}</span>
+                         <span>·</span>
+@@ -370,6 +406,9 @@ export function SpacesPage() {
+                     <h2 className="text-base font-semibold text-foreground @max-[20rem]/space-summary:[overflow-wrap:anywhere]">
+                       {activeProject.title}
+                     </h2>
++                    {activeEnvironmentLabel ? (
++                      <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{activeEnvironmentLabel}</p>
++                    ) : null}
+                     <p className="mt-0.5 text-xs text-muted-foreground">
+                       {gt`${spaceThreads.length} threads · ${spaceTasks.length} tasks`}
+                     </p>

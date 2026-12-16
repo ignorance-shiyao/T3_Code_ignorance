@@ -1,0 +1,275 @@
+From 78113289ab9aeaf9d8c3d667294f56e646edf657 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:55 +0800
+Subject: [PATCH 301/317] fix(web): preserve native opening for linked
+ workspace conversations
+
+---
+ ...cesPage.lead-availability.browser.test.tsx | 12 +--
+ .../SpacesPage.linked.browser.test.tsx        | 12 +--
+ .../SpacesPage.new-thread.browser.test.tsx    | 90 +++++++++++++++++--
+ apps/web/src/workspace/SpacesPage.tsx         | 18 ++--
+ 4 files changed, 108 insertions(+), 24 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.lead-availability.browser.test.tsx b/apps/web/src/workspace/SpacesPage.lead-availability.browser.test.tsx
+index df376af8ab..edf9c6cc31 100644
+--- a/apps/web/src/workspace/SpacesPage.lead-availability.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.lead-availability.browser.test.tsx
+@@ -107,20 +107,16 @@ it("does not open another conversation when an explicitly chosen lead is unavail
+   const explicitChoice = localStorage.getItem(storageKey);
+ 
+   await fixture.setThreads([ordinary, { ...chosen, archivedAt: "2026-12-16" }, remote]);
+-  await expect.element(screen.getByRole("button", { name: /^Alpha handoff/ })).toBeVisible();
++  await expect.element(screen.getByRole("link", { name: /^Alpha handoff/ })).toBeVisible();
+   expect(localStorage.getItem(storageKey)).toBe(explicitChoice);
+   expect(
+     openLead.query(),
+     "unavailable configured lead must not offer a different lead destination",
+   ).toBeNull();
+   await expect.element(select).toHaveValue("");
+-  await expect
+-    .element(screen.getByRole("option", { name: "Thread unavailable" }))
+-    .toBeInTheDocument();
+-  expect(
+-    screen.getByRole("button", { name: /^Alpha handoff/ }).element().textContent,
+-  ).not.toContain("Lead");
+-  await screen.getByRole("button", { name: /^Alpha handoff/ }).click();
++  await expect.element(screen.getByRole("option", { name: "Thread unavailable" })).toBeInTheDocument();
++  expect(screen.getByRole("link", { name: /^Alpha handoff/ }).element().textContent).not.toContain("Lead");
++  await screen.getByRole("link", { name: /^Alpha handoff/ }).click();
+   expect(navigate).toHaveBeenCalledExactlyOnceWith({
+     to: "/$environmentId/$threadId",
+     params: { environmentId: mainEnvironment, threadId: ordinary.id },
+diff --git a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+index e09dc46ffe..828211d28e 100644
+--- a/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.linked.browser.test.tsx
+@@ -81,13 +81,13 @@ it("reveals linked conversations beyond the first batch with the keyboard", asyn
+       <SpacesPage />
+     </div>,
+   );
+-  const last = screen.getByRole("button", { name: /Linked fixture 16/ });
++  const last = screen.getByRole("link", { name: /Linked fixture 16/ });
+   await expect.element(last).not.toBeInTheDocument();
+   const more = screen.getByRole("button", { name: "Show more", exact: true });
+   (more.element() as HTMLElement).focus();
+   await userEvent.keyboard("{Enter}");
+   await expect.element(last).toBeVisible();
+-  await expect.element(screen.getByRole("button", { name: /Linked fixture 13/ })).toHaveFocus();
++  await expect.element(screen.getByRole("link", { name: /Linked fixture 13/ })).toHaveFocus();
+   const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
+   (fewer.element() as HTMLElement).focus();
+   await userEvent.keyboard("{Enter}");
+@@ -114,7 +114,7 @@ it("keeps keyboard focus when collapsing after the expanded thread list shrinks"
+     await using screen = await render(layout());
+     const more = screen.getByRole("button", { name: "Show more", exact: true });
+     const fewer = screen.getByRole("button", { name: "Show fewer", exact: true });
+-    const first = screen.getByRole("button", { name: /Linked fixture 01/ });
++    const first = screen.getByRole("link", { name: /Linked fixture 01/ });
+     const search = screen.getByRole("searchbox", { name: "Filter spaces..." });
+     await more.click();
+     fixture.count = 12;
+@@ -144,7 +144,7 @@ it("finds a linked conversation beyond the default batch within its project", as
+       <SpacesPage />
+     </div>,
+   );
+-  const beyondBatch = screen.getByRole("button", { name: "Linked fixture 16", exact: true });
++  const beyondBatch = screen.getByRole("link", { name: "Linked fixture 16", exact: true });
+   await expect.element(beyondBatch).not.toBeInTheDocument();
+   await expect.element(screen.getByRole("button", { name: "Show more", exact: true })).toBeVisible();
+   const filter = screen.getByRole("searchbox", { name: "Search threads", exact: true });
+@@ -152,7 +152,7 @@ it("finds a linked conversation beyond the default batch within its project", as
+     "the active project needs a local way to locate a cached thread beyond its initial batch").not.toBeNull();
+   await filter.fill(" fixture 16 ");
+   await expect.element(beyondBatch).toBeVisible();
+-  await expect.element(screen.getByRole("button", { name: /Linked fixture 01/ })).not.toBeInTheDocument();
++  await expect.element(screen.getByRole("link", { name: /Linked fixture 01/ })).not.toBeInTheDocument();
+   await expect.element(screen.getByRole("button", { name: /Sample operations/ })).toBeVisible();
+   await expect.element(screen.getByRole("searchbox", { name: "Filter spaces..." })).toHaveValue("");
+   await userEvent.keyboard("{Escape}");
+@@ -182,7 +182,7 @@ it("isolates a linked search from another environment with the same project and
+       </div>,
+     );
+     const filter = screen.getByRole("searchbox", { name: "Search threads", exact: true });
+-    const second = screen.getByRole("button", { name: "Secondary independent session Lead", exact: true });
++    const second = screen.getByRole("link", { name: "Secondary independent session Lead", exact: true });
+     await filter.fill("Secondary independent");
+     await expect.element(screen.getByText("No threads found", { exact: true })).toBeVisible();
+     await expect.element(second).not.toBeInTheDocument();
+diff --git a/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx b/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx
+index 6ad0e06502..bf5d55c656 100644
+--- a/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx
+@@ -11,7 +11,7 @@ import {
+ } from "@tanstack/react-router";
+ import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+ import { expect, it, vi } from "vite-plus/test";
+-import { page, userEvent } from "vite-plus/test/browser";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
+ import { act, render } from "../../test/render";
+@@ -189,7 +189,7 @@ it.each(historyCases)("uses only the actual Spaces history entry at $width px ($
+     const project=screen.getByRole("button",{name:/^Remote synthesis/});
+     await project.click();
+     const query=screen.getByRole("searchbox",{name:"Search threads",exact:true});
+-    const target=screen.getByRole("button",{name:/Remote review target/});
++    const target=screen.getByRole("link",{name:/Remote review target/});
+     await query.fill("review target");
+     await expect.element(target).toBeVisible();
+     if (mode==="clear") {
+@@ -219,7 +219,7 @@ it.each(historyCases)("uses only the actual Spaces history entry at $width px ($
+     if (mode==="project-removed") {
+       await expect.element(project).not.toBeInTheDocument();
+       await expect.element(query).toHaveValue("");
+-      await expect.element(screen.getByRole("button",{name:/Local unrelated conversation/})).toBeVisible();
++      await expect.element(screen.getByRole("link",{name:/Local unrelated conversation/})).toBeVisible();
+     } else {
+       await expect.element(project).toHaveAttribute("aria-current","true");
+       await expect.element(query).toHaveValue(mode==="clear"?"":"review target");
+@@ -333,8 +333,8 @@ it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
+         "The named Home card must select its own compound workspace, not the default first project").toBe(remoteTitle);
+       expect(router.state.location.href).toBe("/spaces");
+       expect(router.state.location.state.__TSR_index).toBe(entry+1);
+-      await expect.element(screen.getByRole("button",{name:/^Local unrelated conversation/})).not.toBeInTheDocument();
+-      await screen.getByRole("button",{name:/^Remote review target/}).click();
++      await expect.element(screen.getByRole("link",{name:/^Local unrelated conversation/})).not.toBeInTheDocument();
++      await screen.getByRole("link",{name:/^Remote review target/}).click();
+       await expect.poll(()=>router.state.location.pathname).toBe("/"+remoteEnvironment+"/shared-fixture-thread");
+       expect(router.state.location.state.__TSR_index).toBe(entry+2);
+       router.history.back();
+@@ -354,3 +354,83 @@ it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
+     }
+   },
+ );
++
++it.each([{width:390,style:"liquid-glass"},{width:1390,style:"flat"}] as const)(
++  "lets browsers handle modified opening of a scoped linked conversation at $width px", async ({width,style}) => {
++    fixtureHistory.projectVisible=true;
++    await import("../state/threads");
++    const atom=fixtureHistory.threadAtom;
++    if (!atom) throw new Error("Missing isolated synthetic thread shell");
++    const release=appAtomRegistry.mount(atom);
++    setHistoryShells(true);
++    const prefs=readUiStylePreferences();
++    const appearance=getThemeSnapshot().appearanceMode;
++    try {
++      await page.viewport(width,844);
++      setAppearanceMode(style==="flat"?"light":"dark");
++      updateUiStylePreferences({uiStyle:style,reducedTransparency:false,reducedMotion:true});
++      const router=makeRouter();
++      await using screen=await render(
++        <div style={{width:"100%",height:"100dvh"}}><RegistryContext.Provider value={appAtomRegistry}><RouterProvider router={router}/></RegistryContext.Provider></div>,
++        {router:false},
++      );
++      await screen.getByRole("button",{name:new RegExp("^"+remoteTitle)}).click();
++      const query=screen.getByRole("searchbox",{name:"Search threads",exact:true});
++      await query.fill("review target");
++      const section=screen.getByRole("heading",{name:"Linked threads (2)",exact:true}).element().closest("section")!;
++      const row=[...section.querySelectorAll<HTMLElement>("a,button")].find((node)=>node.textContent?.includes("Remote review target"));
++      expect(row).toBeDefined();
++      const target=row!;
++      target.scrollIntoView({block:"nearest"});
++      const observed: {event:string;ctrl:boolean;meta:boolean;button:number;defaultPrevented:boolean;href:string|null}[]=[];
++      const intercept=(event:MouseEvent)=>{
++        if (!(event.target instanceof Node) || !target.contains(event.target) || (!event.ctrlKey&&!event.metaKey&&event.button!==1)) return;
++        observed.push({event:event.type,ctrl:event.ctrlKey,meta:event.metaKey,button:event.button,
++          defaultPrevented:event.defaultPrevented,href:target.getAttribute("href")});
++        // Observe the application decision, then suppress native tab creation in this isolated fixture.
++        event.preventDefault();
++      };
++      const win=target.ownerDocument.defaultView!;
++      win.addEventListener("click",intercept);
++      win.addEventListener("auxclick",intercept);
++      try {
++        const rect=target.getBoundingClientRect();
++        const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
++        const send=async (button:"left"|"middle",modifiers:number)=>{
++          await cdp().send("Input.dispatchMouseEvent",{type:"mousePressed",button,modifiers,x,y,clickCount:1});
++          await cdp().send("Input.dispatchMouseEvent",{type:"mouseReleased",button,modifiers,x,y,clickCount:1});
++          await new Promise<void>((resolve)=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
++        };
++        await send("left",2);
++        expect(router.state.location.pathname,"Ctrl-click must not navigate the current project tab").toBe("/spaces");
++        expect(observed[0]).toMatchObject({event:"click",ctrl:true,defaultPrevented:false,href:`/${remoteEnvironment}/shared-fixture-thread`});
++        await send("left",4);
++        expect(router.state.location.pathname).toBe("/spaces");
++        expect(observed[1]).toMatchObject({event:"click",meta:true,defaultPrevented:false,href:`/${remoteEnvironment}/shared-fixture-thread`});
++        await send("middle",0);
++        expect(router.state.location.pathname).toBe("/spaces");
++        expect(observed[2]).toMatchObject({event:"auxclick",button:1,defaultPrevented:false,href:`/${remoteEnvironment}/shared-fixture-thread`});
++      } finally {
++        win.removeEventListener("click",intercept);
++        win.removeEventListener("auxclick",intercept);
++      }
++      const link=screen.getByRole("link",{name:"Remote review target",exact:true});
++      await expect.element(link).toHaveAttribute("href",`/${remoteEnvironment}/shared-fixture-thread`);
++      const originalIndex=router.state.location.state.__TSR_index;
++      (link.element() as HTMLElement).focus();
++      await userEvent.keyboard("{Enter}");
++      await expect.poll(()=>router.state.location.pathname).toBe(`/${remoteEnvironment}/shared-fixture-thread`);
++      expect(router.state.location.state.__TSR_index).toBe(originalIndex+1);
++      router.history.back();
++      await expect.element(screen.getByRole("heading",{name:remoteTitle,exact:true})).toBeVisible();
++      await expect.element(screen.getByRole("searchbox",{name:"Search threads",exact:true})).toHaveValue("review target");
++      await expect.element(screen.getByRole("link",{name:"Remote review target",exact:true})).toBeVisible();
++      expect(startTurn).not.toHaveBeenCalled();
++    } finally {
++      release();
++      setAppearanceMode(appearance);
++      updateUiStylePreferences(prefs);
++      appAtomRegistry.set(atom,[]);
++    }
++  },
++);
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 308596af71..73269808d2 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -197,7 +197,7 @@ export function SpacesPage({
+       linkedList.current.scrollTop = 0;
+       // The first row survives collapsing a list that shrank while expanded.
+       if (!hasMoreAfterCollapse) {
+-        linkedList.current.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
++        linkedList.current.querySelector<HTMLAnchorElement>("a[href]")?.focus({ preventScroll: true });
+       }
+     }
+     if (linkedQuery && currentLinkedFilter) {
+@@ -572,9 +572,10 @@ export function SpacesPage({
+                       ) : null}
+                       <div ref={linkedList} className="mt-3 max-h-64 space-y-1.5 overflow-y-auto empty:mt-0">
+                         {matchingLinkedThreads.slice(0, linkedLimit).map((thread) => (
+-                          <button
++                          <Link
+                             key={thread.id}
+-                            type="button"
++                            to="/$environmentId/$threadId"
++                            params={{ environmentId: thread.environmentId, threadId: thread.id }}
+                             ref={(row) => {
+                               const pending = pendingLinkedFocus.current;
+                               if (
+@@ -586,7 +587,14 @@ export function SpacesPage({
+                                 row.focus();
+                               }
+                             }}
+-                            onClick={() => openThread(thread.environmentId, thread.id)}
++                            onClick={(event) => {
++                              if (
++                                event.defaultPrevented || event.button !== 0 || event.metaKey ||
++                                event.ctrlKey || event.shiftKey || event.altKey
++                              ) return;
++                              event.preventDefault();
++                              openThread(thread.environmentId, thread.id);
++                            }}
+                             className="flex w-full items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/70 px-3 py-2 text-left text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                           >
+                             <span className="truncate font-medium text-foreground">
+@@ -597,7 +605,7 @@ export function SpacesPage({
+                                 {gt`Lead`}
+                               </span>
+                             ) : null}
+-                          </button>
++                          </Link>
+                         ))}
+                       </div>
+                       {matchingLinkedThreads.length > linkedLimit || linkedLimit > linkedThreadBatchSize ? (

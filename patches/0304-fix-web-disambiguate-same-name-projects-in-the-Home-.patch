@@ -1,0 +1,203 @@
+From e9c25c04d5c5d4a4c65fef5c6e772abeda019abd Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:55 +0800
+Subject: [PATCH 304/317] fix(web): disambiguate same-name projects in the Home
+ decision queue
+
+---
+ .../HomePage.project-labels.browser.test.tsx  | 125 ++++++++++++++++++
+ apps/web/src/workspace/HomePage.tsx           |  26 ++--
+ 2 files changed, 141 insertions(+), 10 deletions(-)
+ create mode 100644 apps/web/src/workspace/HomePage.project-labels.browser.test.tsx
+
+diff --git a/apps/web/src/workspace/HomePage.project-labels.browser.test.tsx b/apps/web/src/workspace/HomePage.project-labels.browser.test.tsx
+new file mode 100644
+index 0000000000..0d5c95c32d
+--- /dev/null
++++ b/apps/web/src/workspace/HomePage.project-labels.browser.test.tsx
+@@ -0,0 +1,125 @@
++import "~/index.css";
++import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
++import {
++  createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider,
++} from "@tanstack/react-router";
++import { Atom } from "effect/reactivity";
++import { expect, it, vi } from "vite-plus/test";
++import { page, userEvent } from "vite-plus/test/browser";
++import { render } from "../../test/render";
++import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
++import { Route as actualHomeRoute } from "../routes/_chat.home";
++import { DISMISSED_STORAGE_KEY } from "./decisionQueue";
++import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
++
++const projectId = ProjectId.make("shared-synthetic-project");
++const threadId = ThreadId.make("shared-synthetic-thread");
++const title = "Release verification";
++const environments = [
++  EnvironmentId.make("fixture-local-id"),
++  EnvironmentId.make("fixture-remote-id"),
++  EnvironmentId.make("fixture-opaque-id"),
++  EnvironmentId.make("fixture-unique-id"),
++  EnvironmentId.make("fixture-same-label-one-id"),
++  EnvironmentId.make("fixture-same-label-two-id"),
++];
++const names = ["Local workspace", "Remote workspace", "/fixture/private/path", "Unique workspace", "Shared workspace", "Shared workspace"];
++const projectTitles = [title, title, title, "Unique project", "Mirror project", "Mirror project"];
++const threadTitles = ["Verify local rollout", "Verify remote rollout", "Verify opaque rollout"];
++
++vi.mock(import("../state/entities"), async (original) => ({
++  ...(await original()),
++  useProjects: (() => environments.map((environmentId, i) => ({ environmentId, id: projectId, title: projectTitles[i] }))) as never,
++}));
++vi.mock(import("../state/presentation"), async (original) => ({
++  ...(await original()),
++  environmentSummaries: {
++    ...(await original()).environmentSummaries,
++    identitiesAtom: Atom.make(() => environments.map((environmentId, i) => ({ environmentId, label: names[i]! }))) as never,
++  },
++}));
++vi.mock(import("../state/threads"), async (original) => ({
++  ...(await original()),
++  environmentThreadShells: {
++    ...(await original()).environmentThreadShells,
++    quietThreadShellsAtom: Atom.make([]) as never,
++    threadShellsAtom: Atom.make(() => environments.slice(0, 3).map((environmentId, i) => ({
++      environmentId, projectId, id: threadId, title: threadTitles[i],
++      archivedAt: null, deletedAt: null, settledAt: null,
++      updatedAt: "2026-12-16T12:00:00Z", hasPendingApprovals: false, hasPendingUserInput: false,
++      latestRun: { status: "failed" }, runtime: { lastError: "Synthetic run failed" },
++    }))) as never,
++  },
++}));
++
++function makeRouter() {
++  const root = createRootRoute({ component: Outlet });
++  const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
++  const component = actualHomeRoute.options.component;
++  if (!component) throw new Error("Missing Home route component");
++  const home = createRoute({ getParentRoute: () => shell, path: "/home", component });
++  const thread = createRoute({
++    getParentRoute: () => shell,
++    path: "/$environmentId/$threadId",
++    component: () => <main>Synthetic destination view</main>,
++  });
++  return createRouter({
++    routeTree: root.addChildren([shell.addChildren([home, thread])]),
++    history: createMemoryHistory({ initialEntries: ["/home"] }),
++    disableGlobalCatchBoundary: true,
++  });
++}
++
++it.each([
++  { width: 390, style: "liquid-glass" },
++  { width: 1390, style: "flat" },
++] as const)("lets the user identify and inspect the right same-name Home project at $width", async ({width,style}) => {
++  const prefs = readUiStylePreferences();
++  const appearance = getThemeSnapshot().appearanceMode;
++  const previousDismissed = localStorage.getItem(DISMISSED_STORAGE_KEY);
++  localStorage.removeItem(DISMISSED_STORAGE_KEY);
++  try {
++    await page.viewport(width,844);
++    setAppearanceMode(style === "flat" ? "light" : "dark");
++    updateUiStylePreferences({uiStyle:style,reducedMotion:true,reducedTransparency:false});
++    const router = makeRouter();
++    await using screen = await render(<div style={{height:"100dvh",width:"100%"}}><RouterProvider router={router}/></div>, {router:false});
++    const picker = screen.getByRole("combobox",{name:"Filter by project",exact:true});
++    await expect.element(picker).toHaveValue("all");
++    for (const item of threadTitles) await expect.element(screen.getByText(item,{exact:true})).toBeVisible();
++    const options = Array.from((picker.element() as HTMLSelectElement).options);
++    const remoteKey = `${environments[1]}:${projectId}`;
++    const remoteLabel = `${title} · ${names[1]}`;
++    const publicRemoteOption = options.find((option) => option.label === remoteLabel);
++    const labels = options.map((option) => option.label);
++    const select = picker.element() as HTMLSelectElement;
++    const computed = getComputedStyle(select);
++    const canvas = document.createElement("canvas").getContext("2d");
++    if (!canvas) throw new Error("Could not measure the real selected label");
++    canvas.font = `${computed.fontSize} ${computed.fontFamily}`;
++    const usableWidth = select.clientWidth - parseFloat(computed.paddingLeft) - parseFloat(computed.paddingRight) - 20;
++    if (publicRemoteOption) expect(canvas.measureText(remoteLabel).width).toBeLessThanOrEqual(usableWidth);
++    const projectBounds=select.getBoundingClientRect();
++    expect(projectBounds.right).toBeLessThanOrEqual(width);
++    // Use exact accessible label when present. On the old version, prove the same
++    // scoped value still routes correctly before failing on its unreadable label.
++    await picker.selectOptions(publicRemoteOption?.value ?? remoteKey);
++    await expect.element(picker).toHaveValue(remoteKey);
++    await expect.element(screen.getByText(threadTitles[1]!,{exact:true})).toBeVisible();
++    await expect.element(screen.getByText(threadTitles[0]!,{exact:true})).not.toBeInTheDocument();
++    // R254_FIXED_PHOTO
++    const inspect = screen.getByRole("button",{name:"Inspect",exact:true});
++    (inspect.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(screen.getByText("Synthetic destination view")).toBeVisible();
++    expect(router.state.location.pathname).toBe(`/${environments[1]}/${threadId}`);
++    expect(router.history.length).toBe(2);
++    expect(localStorage.getItem(DISMISSED_STORAGE_KEY)).toBeNull();
++    expect(labels,"Home must expose unique public labels for same-name projects without inventing unavailable names")
++      .toEqual(["All projects",`${title} · ${names[0]}`,remoteLabel,title,"Unique project","Mirror project","Mirror project"]);
++  } finally {
++    if (previousDismissed !== null) localStorage.setItem(DISMISSED_STORAGE_KEY, previousDismissed);
++    updateUiStylePreferences(prefs);
++    setAppearanceMode(appearance);
++  }
++},20000);
+diff --git a/apps/web/src/workspace/HomePage.tsx b/apps/web/src/workspace/HomePage.tsx
+index 4660ff463d..ddb0fbc38d 100644
+--- a/apps/web/src/workspace/HomePage.tsx
++++ b/apps/web/src/workspace/HomePage.tsx
+@@ -49,7 +49,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
+ import { useStableCallback } from "../hooks/useStableCallback";
+ import { m } from "../i18n/messages";
+ import { useProjects, useThreadProjection } from "../state/entities";
+-import { environmentPresentations } from "../state/presentation";
++import { environmentPresentations, environmentSummaries } from "../state/presentation";
+ import { readEnvironmentScope } from "../state/session";
+ import { environmentThreadShells, threadEnvironment } from "../state/threads";
+ import { useOrchestrationCommand } from "../state/use-orchestration-command";
+@@ -71,6 +71,7 @@ import {
+   T3GlassToolbarLayer,
+   useWebGL2GlassActive,
+ } from "./liquid-glass-ui/T3LiquidGlassAdapter";
++import { projectEnvironmentLabels } from "./projectEnvironmentLabel";
+ import { useUiStyle } from "./uiStyleStore";
+ 
+ const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+@@ -414,6 +415,14 @@ export function HomePage() {
+   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+   const projects = useProjects();
++  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom);
++  const environmentLabel = projectEnvironmentLabels(projects, environmentIdentities);
++  const projectFilterOptions = projects.map((project) => ({
++    key: `${project.environmentId}:${project.id}`,
++    title: project.title,
++    environment: environmentLabel(project),
++  }));
++  const hasDistinctEnvironmentLabels = projectFilterOptions.some((option) => option.environment);
+   const boardTasks = useBoardTasksSnapshot();
+   const dismissedKeys = useDismissedDecisionKeys();
+   const snoozedUntilByKey = useSnoozedDecisions();
+@@ -744,17 +753,14 @@ export function HomePage() {
+                     aria-label={gt`Filter by project`}
+                     value={visibleProjectFilter}
+                     onChange={(event) => setProjectFilter(event.currentTarget.value)}
+-                    className="h-7 max-w-48 rounded-md border border-border bg-background px-2 text-xs text-foreground"
++                    className={`h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground ${hasDistinctEnvironmentLabels ? "max-w-full" : "max-w-48"}`}
+                   >
+                     <option value="all">{gt`All projects`}</option>
+-                    {projects.map((project) => {
+-                      const key = `${project.environmentId}:${project.id}`;
+-                      return (
+-                        <option key={key} value={key}>
+-                          {project.title}
+-                        </option>
+-                      );
+-                    })}
++                    {projectFilterOptions.map(({ key, title, environment }) => (
++                      <option key={key} value={key}>
++                        {environment ? `${title} · ${environment}` : title}
++                      </option>
++                    ))}
+                   </select>
+                 ) : null}
+               </div>

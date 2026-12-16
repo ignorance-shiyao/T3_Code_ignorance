@@ -1,0 +1,412 @@
+From 89f47a2834d762478d2890bbf03a46695908b2e3 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:54 +0800
+Subject: [PATCH 295/317] fix(web): disambiguate same-named board projects
+ across environments
+
+---
+ ...gentBoardPage.space-route.browser.test.tsx | 82 ++++++++++++++++++-
+ .../components/agentBoard/AgentBoardPage.tsx  | 49 ++++++++---
+ apps/web/src/workspace/SpacesPage.tsx         | 28 +------
+ .../workspace/projectEnvironmentLabel.test.ts | 39 +++++++++
+ .../src/workspace/projectEnvironmentLabel.ts  | 43 ++++++++++
+ 5 files changed, 200 insertions(+), 41 deletions(-)
+ create mode 100644 apps/web/src/workspace/projectEnvironmentLabel.test.ts
+ create mode 100644 apps/web/src/workspace/projectEnvironmentLabel.ts
+
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+index 8dd30b2035..2aa1d7c4ac 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
+@@ -11,6 +11,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
+ import { expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+ import "~/index.css";
++import { environmentSummaries } from "../../state/presentation";
+ import { render } from "../../../test/render";
+ import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
+ import { SpacesPage } from "../../workspace/SpacesPage";
+@@ -19,7 +20,7 @@ import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+ import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+ import type { BoardTask } from "./boardState";
+ 
+-const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
++const { startTurn, scopeLabels } = vi.hoisted(() => ({ startTurn: vi.fn(), scopeLabels: { mode: "normal" } }));
+ const alphaEnvironment = EnvironmentId.make("alpha-env");
+ const otherEnvironment = EnvironmentId.make("other-env");
+ const projectId = ProjectId.make("shared-project-id");
+@@ -37,14 +38,14 @@ vi.mock("../../state/entities", () => ({
+     {
+       id: projectId,
+       environmentId: otherEnvironment,
+-      title: "Remote space",
++      title: scopeLabels.mode === "normal" ? "Remote space" : "Shared synthesis",
+       workspaceRoot: "/fixture-remote",
+       defaultModelSelection: { instanceId, model: "fixture" },
+     },
+     {
+       id: projectId,
+       environmentId: alphaEnvironment,
+-      title: "Alpha space",
++      title: scopeLabels.mode === "normal" ? "Alpha space" : "Shared synthesis",
+       workspaceRoot: "/fixture-alpha",
+       defaultModelSelection: { instanceId, model: "fixture" },
+     },
+@@ -57,6 +58,17 @@ vi.mock("../../state/entities", () => ({
+     },
+   ],
+ }));
++vi.mock(import("@effect/atom-react"), async (original) => {
++  const actual=await original();
++  return {
++    ...actual,
++    useAtomValue: ((atom: Parameters<typeof actual.useAtomValue>[0]) =>
++      atom===environmentSummaries.identitiesAtom && scopeLabels.mode!=="normal"
++        ? [{environmentId:otherEnvironment,label:scopeLabels.mode==="unsafe"?"/synthetic/HiddenLabel":"Remote workstation"},
++           {environmentId:alphaEnvironment,label:scopeLabels.mode==="identical"?"Remote workstation":"Local workstation"}]
++        : actual.useAtomValue(atom)) as typeof actual.useAtomValue,
++  };
++});
+ vi.mock("../../state/environments", () => ({
+   useEnvironments: () => ({ environments: [] }),
+   useEnvironmentProviders: () => new Map(),
+@@ -399,3 +411,67 @@ it("does not route an unavailable project's Home review to a different accessibl
+   expect(localStorage.getItem(boardKey)).toBe(fixture.taskJson);
+   expect(startTurn).not.toHaveBeenCalled();
+ });
++
++const filterChoices = [
++  { width: 390, theme: "liquid-glass", action: "filter" },
++  { width: 1390, theme: "flat", action: "new task" },
++] as const;
++
++it.each(filterChoices)("disambiguates same-named scoped projects in $action", async ({width,theme,action}) => {
++  using _storage=arrangeStorage();
++  const appearance=getThemeSnapshot().appearanceMode;
++  const prefs=readUiStylePreferences();
++  scopeLabels.mode="duplicate";
++  try {
++    await page.viewport(width,844);
++    setAppearanceMode(theme==="flat"?"light":"dark");
++    updateUiStylePreferences({uiStyle:theme,reducedTransparency:false,reducedMotion:true});
++    const router=makeRouter(`/agent-board?project=${encodeURIComponent(alphaKey)}`);
++    await using screen=await render(<div style={{height:"100dvh",width:"100%"}}><RouterProvider router={router}/></div>,{router:false});
++    const title=action==="filter"?screen:page.getByRole("dialog",{name:"New task",exact:true});
++    if (action==="new task") await screen.getByRole("button",{name:"New task",exact:true}).filter({hasText:"New task"}).click();
++    const trigger=title.getByRole("button",{name:/^Shared synthesis(?: · Local workstation)?$/});
++    await expect.element(trigger).toBeVisible();
++    (trigger.element() as HTMLElement).focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.poll(()=>document.querySelectorAll('[data-slot="popover-popup"][data-open]').length).toBe(1);
++    const popup=document.querySelector<HTMLElement>('[data-slot="popover-popup"][data-open]');
++    expect(popup).not.toBeNull();
++    const options=[...popup!.querySelectorAll("button")];
++    const labels=options.map((node)=>node.textContent?.trim());
++    expect(labels).toContain("Shared synthesis · Remote workstation");
++    expect(labels).toContain("Shared synthesis · Local workstation");
++    expect(labels).toContain("Sibling space");
++    const target=options.find((node)=>node.textContent?.trim()==="Shared synthesis · Remote workstation")!;
++    target.focus();
++    await userEvent.keyboard("{Enter}");
++    await expect.element(title.getByRole("button",{name:"Shared synthesis · Remote workstation",exact:true})).toBeVisible();
++    if (action==="filter") {
++      await expect.element(screen.getByRole("table").getByText("Remote scope task",{exact:true})).toBeVisible();
++      await expect.element(screen.getByRole("table").getByText("Alpha scope task",{exact:true})).not.toBeInTheDocument();
++      const selected=title.getByRole("button",{name:"Shared synthesis · Remote workstation",exact:true}).element();
++      const priority=screen.getByRole("button",{name:"All priorities",exact:true});
++      await expect.element(priority).toBeVisible();
++      const rect=selected.getBoundingClientRect();
++      const priorityRect=priority.element().getBoundingClientRect();
++      expect(Math.abs(rect.top-priorityRect.top),"Selected project and priority stay on the same 390px row").toBeLessThan(2);
++      expect(rect.right).toBeLessThanOrEqual(priorityRect.left);
++      const scope=[...selected.querySelectorAll('span[aria-hidden="true"] span')].find((el)=>el.textContent==="Remote workstation");
++      expect(scope?.getBoundingClientRect().width,"Visible mobile environment hint").toBeGreaterThan(0);
++      (priority.element() as HTMLElement).focus();
++      await userEvent.keyboard("{Enter}");
++      await expect.element(page.getByRole("button",{name:/P0 · High/})).toBeVisible();
++      await userEvent.keyboard("{Escape}");
++    } else {
++      await page.getByRole("dialog").getByRole("button",{name:"Cancel",exact:true}).click();
++      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
++      await expect.element(screen.getByRole("table").getByText("Alpha scope task",{exact:true})).toBeVisible();
++    }
++    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
++    expect(startTurn).not.toHaveBeenCalled();
++  } finally {
++    scopeLabels.mode="normal";
++    setAppearanceMode(appearance);
++    updateUiStylePreferences(prefs);
++  }
++},20000);
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 3edecfed7c..df546d9bbc 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -56,6 +56,8 @@ import { type FormEvent, useLayoutEffect, useRef, useState, useSyncExternalStore
+ import { cn, randomUUID } from "../../lib/utils";
+ import { useProjects, useThreadProjection } from "../../state/entities";
+ import { useEnvironmentProviders } from "../../state/environments";
++import { environmentSummaries } from "../../state/presentation";
++import { projectEnvironmentLabels } from "../../workspace/projectEnvironmentLabel";
+ import {
+   environmentThreadShells,
+   environmentThreadStateAtom,
+@@ -111,6 +113,7 @@ interface BoardSelectOption {
+   readonly value: string;
+   readonly label: string;
+   readonly dotClass?: string;
++  readonly scopeLabel?: { readonly project: string; readonly environment: string };
+ }
+ 
+ function BoardSelect({
+@@ -132,15 +135,20 @@ function BoardSelect({
+ }) {
+   const [open, setOpen] = useState(false);
+   const selected = options.find((opt) => opt.value === value);
++  const compactScopeLabel = compact ? selected?.scopeLabel : undefined;
+   return (
+     <Popover open={open} onOpenChange={setOpen}>
+       <PopoverTrigger
+         render={
+           <button
+             type="button"
+-            className={`inline-flex items-center justify-between gap-2 rounded-lg border border-input bg-background text-left shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none ${
+-              compact ? "h-8 px-2.5 text-xs font-medium" : "h-9 w-full px-3 text-sm"
+-            } ${className}`}
++            aria-label={compactScopeLabel ? selected?.label : undefined}
++            className={cn(
++              "inline-flex items-center justify-between gap-2 rounded-lg border border-input bg-background text-left shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none",
++              compact ? "h-8 px-2.5 text-xs font-medium" : "h-9 w-full px-3 text-sm",
++              className,
++              compactScopeLabel && "max-[480px]:max-w-36",
++            )}
+           />
+         }
+       >
+@@ -149,10 +157,19 @@ function BoardSelect({
+             <span className={`size-2 shrink-0 rounded-full ${selected.dotClass}`} />
+           )}
+           <span
+-            className={selected ? "truncate text-foreground" : "truncate text-muted-foreground"}
++            className={cn(
++              selected ? "truncate text-foreground" : "truncate text-muted-foreground",
++              compactScopeLabel && "max-[480px]:hidden",
++            )}
+           >
+             {selected?.label ?? placeholder ?? ""}
+           </span>
++          {compactScopeLabel ? (
++            <span aria-hidden="true" className="grid min-w-0 grid-rows-2 leading-3 min-[481px]:hidden">
++              <span className="truncate text-foreground">{compactScopeLabel.project}</span>
++              <span className="truncate text-3xs text-muted-foreground">{compactScopeLabel.environment}</span>
++            </span>
++          ) : null}
+         </span>
+         <ChevronDownIcon
+           aria-hidden="true"
+@@ -350,6 +367,16 @@ export function AgentBoardPage({
+   const tasks = readTasks(snapshot);
+   const entryTask = tasks?.find((task) => task.id === initialTaskId);
+   const projects = useProjects().filter((project) => !project.archivedAt && !project.isScratch);
++  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom);
++  const environmentLabel = projectEnvironmentLabels(projects, environmentIdentities);
++  const projectOptions = projects.map((project) => {
++    const display = environmentLabel(project);
++    return {
++      value: scopedKey(project.environmentId, project.id),
++      label: display ? `${project.title} · ${display}` : project.title,
++      ...(display ? { scopeLabel: { project: project.title, environment: display } } : {}),
++    };
++  });
+   const providers = useEnvironmentProviders();
+   const live = useAtomValue(environmentThreadShells.threadShellsAtom);
+   const quiet = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
+@@ -1161,10 +1188,7 @@ export function AgentBoardPage({
+                   onChange={setFilter}
+                   options={[
+                     { value: "", label: gt`All projects` },
+-                    ...projects.map((project) => ({
+-                      value: projectKey(project),
+-                      label: project.title,
+-                    })),
++                    ...projectOptions,
+                   ]}
+                 />
+                 <BoardSelect
+@@ -1644,6 +1668,7 @@ export function AgentBoardPage({
+       {creating && (
+         <CreateTaskModal
+           projects={projects}
++          projectOptions={projectOptions}
+           providers={providers}
+           defaultProjectKey={filter || (projects[0] ? projectKey(projects[0]) : "")}
+           priorityLabels={priorityLabels}
+@@ -2636,6 +2661,7 @@ function TaskDetails({
+ 
+ function CreateTaskModal({
+   projects,
++  projectOptions,
+   providers,
+   defaultProjectKey,
+   priorityLabels,
+@@ -2645,6 +2671,7 @@ function CreateTaskModal({
+   onSubmit,
+ }: {
+   projects: readonly EnvironmentProject[];
++  projectOptions: readonly BoardSelectOption[];
+   providers: ReadonlyMap<string, readonly ServerProvider[]>;
+   defaultProjectKey: string;
+   priorityLabels: Record<BoardPriority, string>;
+@@ -2842,10 +2869,8 @@ function CreateTaskModal({
+                   value={projectKeyValue}
+                   onChange={setProjectKeyValue}
+                   placeholder={gt`Choose a project`}
+-                  options={projects.map((project) => ({
+-                    value: scopedKey(project.environmentId, project.id),
+-                    label: project.title,
+-                  }))}
++                  wrapOptions
++                  options={projectOptions}
+                 />
+               </div>
+ 
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index d677d17441..308596af71 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -26,6 +26,7 @@ import { useProjects } from "../state/entities";
+ import { environmentSummaries } from "../state/presentation";
+ import { environmentThreadShells } from "../state/threads";
+ import { useBoardTasksSnapshot } from "./decisionQueue";
++import { projectEnvironmentLabels } from "./projectEnvironmentLabel";
+ import { resolveEffectiveHarness, updateProjectHarness, useHarnessStore } from "./harnessStore";
+ import { T3GlassToolbarLayer, useWebGL2GlassActive } from "./liquid-glass-ui/T3LiquidGlassAdapter";
+ import {
+@@ -106,32 +107,7 @@ export function SpacesPage({
+   }
+   const uniqueThreads = [...uniqueThreadMap.values()].filter((thread) => thread.archivedAt == null);
+ 
+-  // Labels distinguish only same-named spaces across connections. Never use a raw
+-  // identity, URL or filesystem path as substitute display text.
+-  const environmentLabels = new Map(
+-    environmentIdentities.flatMap(({ environmentId, label }) => {
+-      const name = label.trim();
+-      const opaque = !name || name.toLowerCase() === environmentId.toLowerCase() ||
+-        name.includes("://") || /^(?:[~/\\]|[a-z]:[\\/])/i.test(name);
+-      return opaque ? [] : [[environmentId, name] as const];
+-    }),
+-  );
+-  const scopesByTitle = new Map<string, Set<EnvironmentId>>();
+-  for (const project of projects) {
+-    const name = project.title.trim().toLowerCase();
+-    const scopes = scopesByTitle.get(name) ?? new Set<EnvironmentId>();
+-    scopes.add(project.environmentId);
+-    scopesByTitle.set(name, scopes);
+-  }
+-  const projectEnvironmentLabel = (project: (typeof projects)[number]) => {
+-    const scopes = scopesByTitle.get(project.title.trim().toLowerCase());
+-    const label = environmentLabels.get(project.environmentId);
+-    if (!scopes || scopes.size < 2 || !label) return "";
+-    return [...scopes].some(
+-      (scope) => scope !== project.environmentId &&
+-        environmentLabels.get(scope)?.toLowerCase() === label.toLowerCase(),
+-    ) ? "" : label;
+-  };
++  const projectEnvironmentLabel = projectEnvironmentLabels(projects, environmentIdentities);
+ 
+   const normalizedSearch = search.trim().toLowerCase();
+   const filteredProjects = normalizedSearch
+diff --git a/apps/web/src/workspace/projectEnvironmentLabel.test.ts b/apps/web/src/workspace/projectEnvironmentLabel.test.ts
+new file mode 100644
+index 0000000000..d1249cd593
+--- /dev/null
++++ b/apps/web/src/workspace/projectEnvironmentLabel.test.ts
+@@ -0,0 +1,39 @@
++import { EnvironmentId } from "@t3tools/contracts";
++import { describe, expect, it } from "vite-plus/test";
++import { projectEnvironmentLabels } from "./projectEnvironmentLabel";
++
++const local = EnvironmentId.make("opaque-local");
++const remote = EnvironmentId.make("opaque-remote");
++const left = { environmentId: local, title: "Shared Project" };
++const right = { environmentId: remote, title: " shared PROJECT " };
++const unique = { environmentId: local, title: "Unrelated title" };
++
++describe("public project environment labels", () => {
++  it("disambiguates existing public names only when project titles collide across scopes", () => {
++    const label = projectEnvironmentLabels([left, right, unique], [
++      { environmentId: local, label: " Local Desk " },
++      { environmentId: remote, label: "Remote Workstation" },
++    ]);
++    expect(label(left)).toBe("Local Desk");
++    expect(label(right)).toBe("Remote Workstation");
++    expect(label(unique)).toBe("");
++  });
++
++  it.each(["opaque-remote", "/synthetic/private", "C:\\synthetic\\private", "https://synthetic.invalid", ""])(
++    "never publishes a raw, absent or private-looking fallback name (%s)",
++    (label) => {
++      const resolved = projectEnvironmentLabels([left, right], [{ environmentId: remote, label }]);
++      expect(resolved(left)).toBe("");
++      expect(resolved(right)).toBe("");
++    },
++  );
++
++  it("does not repeat identical display names as a false distinction", () => {
++    const resolved = projectEnvironmentLabels([left, right], [
++      { environmentId: local, label: "Workstation" },
++      { environmentId: remote, label: "workstation" },
++    ]);
++    expect(resolved(left)).toBe("");
++    expect(resolved(right)).toBe("");
++  });
++});
+diff --git a/apps/web/src/workspace/projectEnvironmentLabel.ts b/apps/web/src/workspace/projectEnvironmentLabel.ts
+new file mode 100644
+index 0000000000..2f48331cc9
+--- /dev/null
++++ b/apps/web/src/workspace/projectEnvironmentLabel.ts
+@@ -0,0 +1,43 @@
++import type { EnvironmentId } from "@t3tools/contracts";
++
++interface ProjectIdentity {
++  readonly title: string;
++  readonly environmentId: EnvironmentId;
++}
++
++interface EnvironmentIdentity {
++  readonly environmentId: EnvironmentId;
++  readonly label: string;
++}
++
++export function projectEnvironmentLabels(
++  projects: readonly ProjectIdentity[],
++  environmentIdentities: readonly EnvironmentIdentity[],
++): (project: ProjectIdentity) => string {
++  // Labels distinguish only same-named spaces across connections. Never use a raw
++  // identity, URL or filesystem path as substitute display text.
++  const environmentLabels = new Map(
++    environmentIdentities.flatMap(({ environmentId, label }) => {
++      const name = label.trim();
++      const opaque = !name || name.toLowerCase() === environmentId.toLowerCase() ||
++        name.includes("://") || /^(?:[~/\\]|[a-z]:[\\/])/i.test(name);
++      return opaque ? [] : [[environmentId, name] as const];
++    }),
++  );
++  const scopesByTitle = new Map<string, Set<EnvironmentId>>();
++  for (const project of projects) {
++    const name = project.title.trim().toLowerCase();
++    const scopes = scopesByTitle.get(name) ?? new Set<EnvironmentId>();
++    scopes.add(project.environmentId);
++    scopesByTitle.set(name, scopes);
++  }
++  return (project: ProjectIdentity): string => {
++    const scopes = scopesByTitle.get(project.title.trim().toLowerCase());
++    const label = environmentLabels.get(project.environmentId);
++    if (!scopes || scopes.size < 2 || !label) return "";
++    return [...scopes].some(
++      (scope) => scope !== project.environmentId &&
++        environmentLabels.get(scope)?.toLowerCase() === label.toLowerCase(),
++    ) ? "" : label;
++  };
++}

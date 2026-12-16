@@ -1,0 +1,120 @@
+From 7b0cd51f981cb12d247f767f62c44dd0fb3cf96e Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Wed, 16 Dec 2026 15:10:54 +0800
+Subject: [PATCH 294/317] fix(web): show why project conversations need
+ attention
+
+---
+ .../SpacesPage.new-thread.browser.test.tsx    | 52 ++++++++++++++++++-
+ apps/web/src/workspace/SpacesPage.tsx         | 16 ++++--
+ 2 files changed, 63 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx b/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx
+index 86f7fd5fd2..0059b24559 100644
+--- a/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx
++++ b/apps/web/src/workspace/SpacesPage.new-thread.browser.test.tsx
+@@ -22,7 +22,7 @@ import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore
+ import { resolveThreadRouteTarget } from "../threadRoutes";
+ 
+ const fixtureHistory=vi.hoisted(() => ({projectVisible:true, threadAtom:null as Atom.Writable<readonly FixtureThread[], readonly FixtureThread[]> | null}));
+-interface FixtureThread {readonly id:string; readonly environmentId:string; readonly projectId:string; readonly title:string; readonly updatedAt:string;}
++interface FixtureThread {readonly id:string; readonly environmentId:string; readonly projectId:string; readonly title:string; readonly updatedAt:string; readonly hasPendingApprovals?:boolean; readonly hasPendingUserInput?:boolean;}
+ const localEnvironment = EnvironmentId.make("fixture-space-local");
+ const remoteEnvironment = EnvironmentId.make("fixture-space-remote");
+ const projectId = ProjectId.make("fixture-shared-project-id");
+@@ -249,3 +249,53 @@ it.each(historyCases)("uses only the actual Spaces history entry at $width px ($
+     updateUiStylePreferences(previous);
+   }
+ });
++
++it.each([{width:390,css:"liquid-glass"},{width:1390,css:"flat"}] as const)(
++  "explains why the scoped conversation needs attention at $width px", async ({width,css}) => {
++    fixtureHistory.projectVisible=true;
++    await import("../state/threads");
++    const atom=fixtureHistory.threadAtom;
++    if (!atom) throw new Error("Expected synthetic shell atom");
++    const release=appAtomRegistry.mount(atom);
++    const before=readUiStylePreferences();
++    const appearance=getThemeSnapshot().appearanceMode;
++    const rows=[
++      {id:"shared-thread",environmentId:localEnvironment,projectId,title:"Other scope",updatedAt:"2026-03-03",hasPendingUserInput:true},
++      {id:"shared-thread",environmentId:remoteEnvironment,projectId,title:"Verify notes",updatedAt:"2026-03-02",hasPendingApprovals:true,hasPendingUserInput:true},
++      {id:"remote-question",environmentId:remoteEnvironment,projectId,title:"Check rollout",updatedAt:"2026-03-01",hasPendingUserInput:true},
++    ];
++    appAtomRegistry.set(atom,rows);
++    try {
++      await page.viewport(width,844);
++      setAppearanceMode(css==="flat"?"light":"dark");
++      updateUiStylePreferences({uiStyle:css,reducedTransparency:false,reducedMotion:true});
++      const router=makeRouter();
++      await using screen=await render(
++        <div style={{width:"100%",height:"100dvh"}}><RegistryContext.Provider value={appAtomRegistry}><RouterProvider router={router}/></RegistryContext.Provider></div>,
++        {router:false},
++      );
++      await screen.getByRole("button",{name:new RegExp("^"+remoteTitle)}).click();
++      const heading=screen.getByText("Needs You in this space (2)",{exact:true});
++      await expect.element(heading).toBeVisible();
++      const panel=heading.element().closest("section")!;
++      const forTitle=(title:string)=>[...panel.querySelectorAll("button")].find((button)=>button.textContent?.includes(title));
++      expect(forTitle("Other scope")).toBeUndefined();
++      expect(forTitle("Verify notes")?.textContent).toContain("Pending Approval");
++      expect(forTitle("Verify notes")?.textContent).not.toContain("Awaiting Input");
++      expect(forTitle("Check rollout")?.textContent).toContain("Awaiting Input");
++      await act(()=>appAtomRegistry.set(atom,rows.map((row)=>row.id==="remote-question"?{...row,hasPendingUserInput:false}:row)));
++      await expect.element(screen.getByText("Needs You in this space (1)",{exact:true})).toBeVisible();
++      expect(forTitle("Check rollout")).toBeUndefined();
++      const approval=forTitle("Verify notes")!;
++      approval.focus();
++      await userEvent.keyboard("{Enter}");
++      await expect.poll(()=>router.state.location.pathname).toBe("/"+remoteEnvironment+"/shared-thread");
++      expect(startTurn).not.toHaveBeenCalled();
++    } finally {
++      setAppearanceMode(appearance);
++      updateUiStylePreferences(before);
++      appAtomRegistry.set(atom,[]);
++      release();
++    }
++  },
++);
+diff --git a/apps/web/src/workspace/SpacesPage.tsx b/apps/web/src/workspace/SpacesPage.tsx
+index 01d8e4a078..d677d17441 100644
+--- a/apps/web/src/workspace/SpacesPage.tsx
++++ b/apps/web/src/workspace/SpacesPage.tsx
+@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
+ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+ import { Link, useNavigate } from "@tanstack/react-router";
+ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+-import { T, useGT } from "gt-react";
++import { msg, T, useGT, useMessages } from "gt-react";
+ import {
+   ArrowUpRightIcon,
+   BookmarkCheckIcon,
+@@ -57,6 +57,7 @@ export function SpacesPage({
+   readonly saveEntryContext?: ((context: SpacesEntryContext) => Promise<void>) | undefined;
+ } = {}) {
+   const gt = useGT();
++  const m = useMessages();
+   const taskDecisionLabels = {
+     open: gt`Open`,
+     done: gt`Done`,
+@@ -516,10 +517,17 @@ export function SpacesPage({
+                         key={thread.id}
+                         type="button"
+                         onClick={() => openThread(thread.environmentId, thread.id)}
+-                        className="flex w-full items-center justify-between rounded-lg bg-background/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
++                        className="flex w-full items-center justify-between gap-2 rounded-lg bg-background/80 px-3 py-2 text-left text-xs transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                       >
+-                        <span className="truncate font-medium text-foreground">{thread.title}</span>
+-                        <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
++                        <span className="grid min-w-0 gap-0.5">
++                          <span className="truncate font-medium text-foreground">{thread.title}</span>
++                          <span className="text-3xs text-muted-foreground">
++                            {thread.hasPendingApprovals
++                              ? m(msg("Pending Approval"))
++                              : m(msg("Awaiting Input"))}
++                          </span>
++                        </span>
++                        <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                       </button>
+                     ))}
+                   </div>
