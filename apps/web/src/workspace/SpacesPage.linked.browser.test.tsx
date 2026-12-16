@@ -3,10 +3,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
+import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { SpacesPage } from "./SpacesPage";
+import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
 
 const navigate = vi.hoisted(() => vi.fn(async () => {}));
-const fixture = vi.hoisted(() => ({ count: 16, second: false }));
+const fixture = vi.hoisted(() => ({ count: 16, second: false, projectTitle: undefined as string | undefined }));
 vi.mock(import("@tanstack/react-router"), async (original) => ({
   ...(await original()),
   useNavigate: (() => navigate) as never,
@@ -14,7 +16,7 @@ vi.mock(import("@tanstack/react-router"), async (original) => ({
 vi.mock(import("../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => [
-    { environmentId: "spaces-visual-fixture", id: "project-a", title: "Sample operations" },
+    { environmentId: "spaces-visual-fixture", id: "project-a", title: fixture.projectTitle ?? "Sample operations" },
     ...(fixture.second ? [
       { environmentId: "spaces-visual-other", id: "project-a", title: "Second project space" },
     ] : []),
@@ -188,5 +190,66 @@ it("isolates a linked search from another environment with the same project and 
     });
   } finally {
     fixture.second = false;
+  }
+});
+
+const headerViews = [
+  { width: 320, title: "SyntheticWorkspaceInventoryAndDeploymentValidationNorthAmerica", uiStyle: "flat", locale: "en", createLabel: "New thread", leadLabel: "Open lead thread" },
+  { width: 390, title: "华东数据中心资产盘点与工单联动系统交付验证项目第二阶段", uiStyle: "liquid-glass", locale: "zh", createLabel: "新建会话", leadLabel: "进入主会话" },
+  { width: 1390, title: "Synthetic operations space legal project title", uiStyle: "flat", locale: "en", createLabel: "New thread", leadLabel: "Open lead thread" },
+] as const;
+
+it.each(headerViews)("gives the selected Space title and its real actions room at $width px", async ({width, title, uiStyle, locale, createLabel, leadLabel}) => {
+  const appearance = getThemeSnapshot().appearanceMode;
+  const preferences = readUiStylePreferences();
+  fixture.projectTitle = title;
+  navigate.mockClear();
+  try {
+    setAppearanceMode(uiStyle === "flat" ? "light" : "dark");
+    updateUiStylePreferences({ uiStyle, reducedMotion: true, reducedTransparency: false });
+    await page.viewport(width, 844);
+    await using screen = await render(
+      <div style={{ width: "100%", height: "100dvh" }}>
+        <SpacesPage />
+      </div>,
+      {locale},
+    );
+    const heading = screen.getByRole("heading", { name: title, exact: true });
+    const create = screen.getByRole("button", { name: createLabel, exact: true });
+    const lead = screen.getByRole("button", { name: leadLabel, exact: true });
+    await expect.element(heading).toBeVisible();
+    await expect.element(create).toBeVisible();
+    await expect.element(lead).toBeVisible();
+    const headline = heading.element();
+    const titleColumn = headline.parentElement;
+    const row = titleColumn?.parentElement;
+    if (!row) throw new Error("Missing Space title row");
+    const headingBounds = headline.getBoundingClientRect();
+    const rowBounds = row.getBoundingClientRect();
+    const leadBounds = lead.element().getBoundingClientRect();
+    const createBounds = create.element().getBoundingClientRect();
+    const createHit = document.elementFromPoint(createBounds.x + createBounds.width / 2, createBounds.y + createBounds.height / 2);
+    expect(create.element().contains(createHit), "the existing new-thread action must retain a reachable center").toBe(true);
+    const hit = document.elementFromPoint(leadBounds.x + leadBounds.width / 2, leadBounds.y + leadBounds.height / 2);
+    console.info("R238 actual active Space heading", { width, titleWidth: headingBounds.width, available: rowBounds.width, textWidth: headline.scrollWidth, leadWidth: leadBounds.width, leadHit: lead.element().contains(hit) });
+    expect(lead.element().contains(hit), "the existing lead action must be visible and the center hit must reach it").toBe(true);
+    if (width < 600) {
+      expect(headingBounds.width, "the narrow project title must not surrender its row to two actions").toBeGreaterThanOrEqual(rowBounds.width - 1);
+      expect(headline.scrollWidth, "the long project title needs to wrap inside the header").toBeLessThanOrEqual(Math.ceil(headingBounds.width) + 1);
+    } else {
+      expect(headingBounds.y, "the wide header keeps its single-row control layout").toBeLessThan(leadBounds.bottom);
+    }
+    (create.element() as HTMLElement).focus();
+    await userEvent.tab();
+    await expect.element(lead).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: "spaces-visual-fixture", threadId: "session-1" },
+    });
+  } finally {
+    fixture.projectTitle = undefined;
+    setAppearanceMode(appearance);
+    updateUiStylePreferences(preferences);
   }
 });

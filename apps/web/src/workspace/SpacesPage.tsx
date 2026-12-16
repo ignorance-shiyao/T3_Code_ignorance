@@ -364,17 +364,17 @@ export function SpacesPage() {
             </div>
           ) : (
             <div className="mx-auto max-w-4xl space-y-5">
-              <section className="ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
+              <section className="@container/space-summary ade-glass-surface rounded-xl border border-border/80 bg-card p-4 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-base font-semibold text-foreground">
+                  <div className="min-w-0 flex-1 @max-[20rem]/space-summary:basis-full">
+                    <h2 className="text-base font-semibold text-foreground @max-[20rem]/space-summary:[overflow-wrap:anywhere]">
                       {activeProject.title}
                     </h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {gt`${spaceThreads.length} threads · ${spaceTasks.length} tasks`}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 @max-[20rem]/space-summary:max-w-full">
                     <Button
                       type="button"
                       size="xs"
