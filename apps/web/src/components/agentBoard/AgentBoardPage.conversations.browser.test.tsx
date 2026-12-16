@@ -958,32 +958,40 @@ it.each([
   refineConversationList(width, height),
 );
 
-it.each([{width:390,height:620,uiStyle:"liquid-glass"},{width:1024,height:720,uiStyle:"flat"}] as const)(
+it.each([
+  { width: 390, height: 620, uiStyle: "liquid-glass" },
+  { width: 1024, height: 720, uiStyle: "flat" },
+] as const)(
   "can collapse a partially revealed board conversation list at $width px",
-  async ({width,height,uiStyle}) => {
-    using _storage=arrangeStorage();
-    const prefs=readUiStylePreferences();
-    extraOlderCount.current=14;
+  async ({ width, height, uiStyle }) => {
+    using _storage = arrangeStorage();
+    const prefs = readUiStylePreferences();
+    extraOlderCount.current = 14;
     try {
-      await page.viewport(width,height);
-      await act(()=>updateUiStylePreferences({uiStyle,reducedMotion:true,reducedTransparency:false}));
-      const router=makeRouter();
-      await using screen=await renderIsolatedBoard(router,"en");
-      const region=screen.getByRole("region",{name:"Threads",exact:true});
-      await region.getByRole("button",{name:/^Threads 29$/}).click();
-      const rows=region.getByRole("listitem");
-      const list=region.getByRole("list").element() as HTMLUListElement;
-      const more=region.getByRole("button",{name:"Show more",exact:true});
-      const fewer=region.getByRole("button",{name:"Show fewer",exact:true});
+      await page.viewport(width, height);
+      await act(() =>
+        updateUiStylePreferences({ uiStyle, reducedMotion: true, reducedTransparency: false }),
+      );
+      const router = makeRouter();
+      await using screen = await renderIsolatedBoard(router, "en");
+      const region = screen.getByRole("region", { name: "Threads", exact: true });
+      await region.getByRole("button", { name: /^Threads 29$/ }).click();
+      const rows = region.getByRole("listitem");
+      const list = region.getByRole("list").element() as HTMLUListElement;
+      const more = region.getByRole("button", { name: "Show more", exact: true });
+      const fewer = region.getByRole("button", { name: "Show fewer", exact: true });
       await expect.element(rows).toHaveLength(12);
       await expect.element(fewer).not.toBeInTheDocument();
       (more.element() as HTMLElement).focus();
       await userEvent.keyboard("{Enter}");
       await expect.element(rows).toHaveLength(24);
       await expect.element(more).toBeVisible();
-      expect(fewer.elements().length,"Show fewer must be available before all 29 threads have been exposed").toBe(1);
-      for (const control of [more,fewer]) {
-        const bounds=control.element().getBoundingClientRect();
+      expect(
+        fewer.elements().length,
+        "Show fewer must be available before all 29 threads have been exposed",
+      ).toBe(1);
+      for (const control of [more, fewer]) {
+        const bounds = control.element().getBoundingClientRect();
         expect(bounds.left).toBeGreaterThanOrEqual(0);
         expect(bounds.right).toBeLessThanOrEqual(width);
       }
@@ -1003,7 +1011,7 @@ it.each([{width:390,height:620,uiStyle:"liquid-glass"},{width:1024,height:720,ui
       await userEvent.keyboard("{Enter}");
       await expect.element(rows).toHaveLength(12);
       await expect.element(more).toHaveFocus();
-      const search=region.getByRole("searchbox",{name:"Search threads"});
+      const search = region.getByRole("searchbox", { name: "Search threads" });
       await search.fill("Older synthetic");
       await expect.element(rows).toHaveLength(12);
       await more.click();
@@ -1015,47 +1023,52 @@ it.each([{width:390,height:620,uiStyle:"liquid-glass"},{width:1024,height:720,ui
       expect(localStorage.getItem(boardKey)).toBe(boardFixture);
       expect(startTurn).not.toHaveBeenCalled();
     } finally {
-      extraOlderCount.current=0;
-      await act(()=>updateUiStylePreferences(prefs));
+      extraOlderCount.current = 0;
+      await act(() => updateUiStylePreferences(prefs));
     }
   },
 );
 
-it.each([390, 960])("restores the thread search and revealed page after returning from a board thread at %i px", async (width) => {
-  using _storage = arrangeStorage();
-  await page.viewport(width, 720);
-  const router = makeRouter();
-  await using screen = await render(<RouterProvider router={router} />, { router: false });
-  const originalIndex = router.state.location.state.__TSR_index;
-  await screen.getByRole("button", { name: /^Threads 15$/ }).click();
-  const region = screen.getByRole("region", { name: "Threads", exact: true });
-  const search = region.getByRole("searchbox", { name: "Search threads" });
-  await search.fill("Alpha");
-  const target = region.getByRole("link", { name: /Older synthetic thread 2\b/ });
-  await expect.element(target).not.toBeInTheDocument();
-  await region.getByRole("button", { name: "Show more", exact: true }).click();
-  await expect.element(target).toBeVisible();
-  if (width === 390) await target.click();
-  else {
-    (target.element() as HTMLAnchorElement).focus();
-    await userEvent.keyboard("{Enter}");
-  }
-  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
-  const threadHref = router.state.location.href;
-  expect(router.state.location.state.__TSR_index).toBe(originalIndex + 1);
-  router.history.back();
-  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
-  await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
-  expect(search.query(), "return keeps the open thread panel").not.toBeNull();
-  await expect.element(search).toHaveValue("Alpha");
-  expect(region.getByRole("list").element().scrollTop).toBeGreaterThan(0);
-  await expect.element(target).toHaveAttribute("href", threadHref);
-  expect(router.state.location.href).toBe("/agent-board");
-  expect(router.state.location.state.__TSR_index).toBe(originalIndex);
-  await router.navigate({ href: threadHref });
-  await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
-  await router.navigate({ to: "/agent-board" });
-  await expect.element(screen.getByRole("button", { name: /^Threads 15$/ })).toHaveAttribute("aria-expanded", "false");
-  expect(localStorage.getItem(boardKey)).toBe(boardFixture);
-  expect(startTurn).not.toHaveBeenCalled();
-});
+it.each([390, 960])(
+  "restores the thread search and revealed page after returning from a board thread at %i px",
+  async (width) => {
+    using _storage = arrangeStorage();
+    await page.viewport(width, 720);
+    const router = makeRouter();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
+    const originalIndex = router.state.location.state.__TSR_index;
+    await screen.getByRole("button", { name: /^Threads 15$/ }).click();
+    const region = screen.getByRole("region", { name: "Threads", exact: true });
+    const search = region.getByRole("searchbox", { name: "Search threads" });
+    await search.fill("Alpha");
+    const target = region.getByRole("link", { name: /Older synthetic thread 2\b/ });
+    await expect.element(target).not.toBeInTheDocument();
+    await region.getByRole("button", { name: "Show more", exact: true }).click();
+    await expect.element(target).toBeVisible();
+    if (width === 390) await target.click();
+    else {
+      (target.element() as HTMLAnchorElement).focus();
+      await userEvent.keyboard("{Enter}");
+    }
+    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+    const threadHref = router.state.location.href;
+    expect(router.state.location.state.__TSR_index).toBe(originalIndex + 1);
+    router.history.back();
+    await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+    await expect.element(screen.getByRole("searchbox", { name: "Search tasks" })).toBeVisible();
+    expect(search.query(), "return keeps the open thread panel").not.toBeNull();
+    await expect.element(search).toHaveValue("Alpha");
+    expect(region.getByRole("list").element().scrollTop).toBeGreaterThan(0);
+    await expect.element(target).toHaveAttribute("href", threadHref);
+    expect(router.state.location.href).toBe("/agent-board");
+    expect(router.state.location.state.__TSR_index).toBe(originalIndex);
+    await router.navigate({ href: threadHref });
+    await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+    await router.navigate({ to: "/agent-board" });
+    await expect
+      .element(screen.getByRole("button", { name: /^Threads 15$/ }))
+      .toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  },
+);

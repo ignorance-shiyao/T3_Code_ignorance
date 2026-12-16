@@ -201,8 +201,14 @@ export function BoardConversations({
                         to="/$environmentId/$threadId"
                         params={{ environmentId: thread.environmentId, threadId: thread.id }}
                         onClick={(event) => {
-                          if (!event.defaultPrevented && event.button === 0 && !event.metaKey &&
-                              !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                          if (
+                            !event.defaultPrevented &&
+                            event.button === 0 &&
+                            !event.metaKey &&
+                            !event.ctrlKey &&
+                            !event.shiftKey &&
+                            !event.altKey
+                          ) {
                             rememberThreadPanel();
                           }
                         }}
@@ -256,7 +262,8 @@ export function BoardConversations({
                 })}
               </ul>
             )}
-            {visible.length > limit || (limit > threadPageSize && visible.length > threadPageSize) ? (
+            {visible.length > limit ||
+            (limit > threadPageSize && visible.length > threadPageSize) ? (
               <div className="mt-1 flex flex-wrap gap-x-1">
                 <Button
                   ref={paginationButton}

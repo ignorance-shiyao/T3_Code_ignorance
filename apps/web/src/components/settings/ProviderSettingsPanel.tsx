@@ -1,6 +1,20 @@
-import { DndContext, PointerSensor, KeyboardSensor, closestCenter, pointerWithin, useSensor, useSensors } from "@dnd-kit/core";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  pointerWithin,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { SettingsGroup } from "./SettingsGroup";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -574,15 +588,25 @@ const PROVIDER_KEYBOARD = { coordinateGetter: sortableKeyboardCoordinates };
 const PROVIDER_DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
 
 function SortableProviderRow({
-  instanceId, label, disabled, children,
+  instanceId,
+  label,
+  disabled,
+  children,
 }: {
   readonly instanceId: ProviderInstanceId;
   readonly label: string;
   readonly disabled: boolean;
   readonly children: (handle: ReactNode) => ReactNode;
 }) {
-  const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } =
-    useSortable({ id: instanceId, disabled });
+  const {
+    setNodeRef,
+    setActivatorNodeRef,
+    attributes,
+    listeners,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: instanceId, disabled });
   if (disabled) return children(null);
   return (
     <div
@@ -883,7 +907,8 @@ export function EnvironmentProviderSettings({
   const orderIndex = new Map(listPreferences.order.map((id, index) => [id, index]));
   rows.sort(
     (left, right) =>
-      (orderIndex.get(left.instanceId) ?? Number.MAX_SAFE_INTEGER) - (orderIndex.get(right.instanceId) ?? Number.MAX_SAFE_INTEGER),
+      (orderIndex.get(left.instanceId) ?? Number.MAX_SAFE_INTEGER) -
+      (orderIndex.get(right.instanceId) ?? Number.MAX_SAFE_INTEGER),
   );
   const moveInstance = (instanceId: ProviderInstanceId, offset: number) => {
     const ids = rows.map((row) => row.instanceId);
@@ -1113,33 +1138,54 @@ export function EnvironmentProviderSettings({
   const favorites = settings.favorites.length > 0 ? settings.favorites : NO_FAVORITES;
 
   const representativeProjectId = projectIds[0];
-  const renderProviderInstance = (row: InstanceRow, mode: "list" | "editor", handle?: ReactNode) => {
+  const renderProviderInstance = (
+    row: InstanceRow,
+    mode: "list" | "editor",
+    handle?: ReactNode,
+  ) => {
     const index = rows.indexOf(row);
     const instance = row.explicitInstance ?? { driver: row.driver };
     const name = providerInstanceName(instance);
-    const listAction = mode === "list" && !readOnly ? (
-      <>
-        {handle}
-        <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={gt`More actions for ${{ name }}`} />}>
-            <MoreVertical />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
-              <T>Move up</T>
-            </MenuItem>
-            <MenuItem disabled={index >= rows.length - 1} onClick={() => moveInstance(row.instanceId, 1)}>
-              <T>Move down</T>
-            </MenuItem>
-            {!row.isDefault && canManageProviderInstances && representativeProjectId === undefined ? (
-              <MenuItem variant="destructive" onClick={() => void deleteInstance(row.instanceId, instance)}>
-                <T>Delete provider</T>
+    const listAction =
+      mode === "list" && !readOnly ? (
+        <>
+          {handle}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`More actions for ${{ name }}`}
+                />
+              }
+            >
+              <MoreVertical />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
+                <T>Move up</T>
               </MenuItem>
-            ) : null}
-          </MenuPopup>
-        </Menu>
-      </>
-    ) : undefined;
+              <MenuItem
+                disabled={index >= rows.length - 1}
+                onClick={() => moveInstance(row.instanceId, 1)}
+              >
+                <T>Move down</T>
+              </MenuItem>
+              {!row.isDefault &&
+              canManageProviderInstances &&
+              representativeProjectId === undefined ? (
+                <MenuItem
+                  variant="destructive"
+                  onClick={() => void deleteInstance(row.instanceId, instance)}
+                >
+                  <T>Delete provider</T>
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        </>
+      ) : undefined;
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
     return (
@@ -1273,7 +1319,8 @@ export function EnvironmentProviderSettings({
                   sensors={providerDragSensors}
                   modifiers={PROVIDER_DRAG_MODIFIERS}
                   collisionDetection={(args) =>
-                    args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)}
+                    args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)
+                  }
                   onDragEnd={({ active, over }) => {
                     if (!over || active.id === over.id) return;
                     const origin = rows.findIndex((row) => row.instanceId === active.id);
@@ -1282,7 +1329,10 @@ export function EnvironmentProviderSettings({
                     if (row && target >= 0) moveInstance(row.instanceId, target - origin);
                   }}
                 >
-                  <SortableContext items={rows.map((row) => row.instanceId)} strategy={verticalListSortingStrategy}>
+                  <SortableContext
+                    items={rows.map((row) => row.instanceId)}
+                    strategy={verticalListSortingStrategy}
+                  >
                     {rows.map((row) => (
                       <SortableProviderRow
                         key={row.instanceId}
