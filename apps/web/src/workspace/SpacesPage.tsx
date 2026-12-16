@@ -613,7 +613,14 @@ export function SpacesPage() {
                         className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs"
                       >
                         <div className="text-2xs font-medium text-muted-foreground">
-                          {entry.taskTitle} · {entry.stage}
+                          <Link
+                            to="/agent-board"
+                            search={{ task: entry.id, ...(activeSpaceKey ? { project: activeSpaceKey } : {}) }}
+                            className="rounded-sm text-primary underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          >
+                            {entry.taskTitle}
+                          </Link>
+                          {" · "}{entry.stage}
                         </div>
                         <p className="mt-1 whitespace-pre-wrap text-foreground">{entry.summary}</p>
                       </div>

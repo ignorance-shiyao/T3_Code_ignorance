@@ -167,3 +167,46 @@ it.each([
   expect(localStorage.getItem(boardKey)).toBe(boardFixture);
   expect(startTurn).not.toHaveBeenCalled();
 }, 20000);
+
+const handoffText = "Fixture handoff: verify the pending inventory check.";
+const remoteHandoffText = "Fixture handoff from the separate remote project.";
+const handoffFixture = JSON.stringify(JSON.parse(boardFixture).map((task: { id: string }) => ({
+  ...task,
+  ...(task.id === alphaTask ? { handoffSummary: handoffText } : {}),
+  ...(task.id === "task-remote" ? { handoffSummary: remoteHandoffText } : {}),
+})));
+
+it("opens a handoff task from its own Space summary without dispatching", async () => {
+  using _storage = arrangeStorage();
+  localStorage.setItem(boardKey, handoffFixture);
+  const initialSpacesState = localStorage.getItem("t3code:spaces:v1");
+  const router = makeRouter("/spaces");
+  await page.viewport(1280, 820);
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  await screen.getByRole("button", { name: /^Alpha space/ }).click();
+
+  const summary = screen.getByText(handoffText, { exact: true });
+  await expect.element(summary).toBeVisible();
+  await expect.element(screen.getByText(remoteHandoffText, { exact: true })).not.toBeInTheDocument();
+  const handoffCard = summary.element().parentElement!;
+  const title = page.elementLocator(handoffCard).getByRole("link", { name: "Alpha scope task", exact: true });
+  expect(title.query(), "the displayed handoff needs its own exact task link").not.toBeNull();
+  expect(new URL((title.element() as HTMLAnchorElement).href).searchParams.get("task")).toBe(alphaTask);
+  expect(new URL((title.element() as HTMLAnchorElement).href).searchParams.get("project")).toBe(alphaKey);
+
+  const note = screen.getByRole("textbox", { name: "Record an architectural decision or handoff note for this space..." });
+  (note.element() as HTMLInputElement).focus({ preventScroll: true });
+  await userEvent.tab();
+  await expect.element(title).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => router.state.location.pathname).toBe("/agent-board");
+  const inspector = screen.getByRole("complementary", { name: "Task details" });
+  await expect.element(inspector.getByRole("heading", { name: "Alpha scope task", exact: true })).toBeVisible();
+  expect(router.state.location.search).toEqual({ task: alphaTask, project: alphaKey });
+  const table = screen.getByRole("table");
+  await expect.element(table.getByText("Alpha scope task", { exact: true })).toBeVisible();
+  await expect.element(table.getByText("Remote scope task", { exact: true })).not.toBeInTheDocument();
+  expect(localStorage.getItem(boardKey)).toBe(handoffFixture);
+  expect(localStorage.getItem("t3code:spaces:v1")).toBe(initialSpacesState);
+  expect(startTurn).not.toHaveBeenCalled();
+});
