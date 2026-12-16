@@ -1,5 +1,6 @@
 import "~/index.css";
 
+import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   createMemoryHistory,
@@ -9,20 +10,26 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { Route as agentBoardFileRoute } from "../../routes/_chat.agent-board";
 import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
 
-const { startTurn } = vi.hoisted(() => ({ startTurn: vi.fn() }));
+const { startTurn, duplicatesEnabled } = vi.hoisted(() => ({
+  startTurn: vi.fn(),
+  duplicatesEnabled: { current: false },
+}));
 const alpha = EnvironmentId.make("alpha-fixture");
 const beta = EnvironmentId.make("beta-fixture");
 const sharedProject = ProjectId.make("shared-fixture-project");
 const sharedThread = ThreadId.make("same-fixture-thread");
 const alphaThread = ThreadId.make("alpha-only");
 const provider = ProviderInstanceId.make("fixture-provider");
+const duplicateTitle = "Identical deployment review";
+const duplicateProject = ProjectId.make("duplicate-project");
+const duplicateThread = ThreadId.make("duplicate-thread");
 const activeTime = "2026-12-14T09:15:00Z";
 const linkedTitle = "Linked task conversation";
 const independentTitle = "Independent alpha conversation";
@@ -53,6 +60,15 @@ function conversation(
 vi.mock("../../state/entities", () => ({
   useThreadProjection: () => undefined,
   useProjects: () => [
+    ...(duplicatesEnabled.current
+      ? [alpha, beta].map((environmentId) => ({
+          id: duplicateProject,
+          environmentId,
+          title: "Deployment project",
+          workspaceRoot: "/synthetic-private-worktree",
+          defaultModelSelection: { instanceId: provider, model: "fixture" },
+        }))
+      : []),
     { id: ProjectId.make("no-threads"), environmentId: alpha, title: "Empty project",
       workspaceRoot: "/synthetic-empty", defaultModelSelection: { instanceId: provider, model: "fixture" } },
     {
@@ -70,10 +86,21 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/environments", () => ({
   useEnvironments: () => ({ environments: [] }),
   useEnvironmentProviders: () => new Map(),
+  useEnvironmentIdentities: () => [
+    { environmentId: alpha, label: "Desk station", displayUrl: "https://desk.example.invalid" },
+    { environmentId: beta, label: "Build lab", displayUrl: "https://lab.example.invalid" },
+  ],
 }));
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: {
-    threadShellsAtom: Atom.make([
+    threadShellsAtom: Atom.make(() => [
+      ...(duplicatesEnabled.current
+        ? [alpha, beta].map((environmentId) =>
+            conversation(environmentId, duplicateThread, duplicateTitle, "2026-12-15T09:15:00Z", {
+              projectId: duplicateProject,
+            }),
+          )
+        : []),
       conversation(alpha, sharedThread, linkedTitle, activeTime, { hasPendingUserInput: true }),
       conversation(beta, sharedThread, remoteTitle, "2026-12-12T09:15:00Z"),
       conversation(alpha, ThreadId.make("archived"), archivedTitle, activeTime, { archivedAt: activeTime }),
@@ -260,6 +287,82 @@ it.each([
     expect(localStorage.getItem(boardKey)).toBe(boardFixture);
     expect(startTurn).not.toHaveBeenCalled();
   } finally {
+    await act(() => updateUiStylePreferences(oldStyle));
+    await page.viewport(previousViewport.width, previousViewport.height);
+  }
+});
+
+// The default global registry can retain the first spec's static fixture for a later mount.
+function renderIsolatedBoard(router: ReturnType<typeof makeRouter>, locale: string) {
+  const registry = AtomRegistry.make();
+  return render(
+    <RegistryContext.Provider value={registry}><RouterProvider router={router} /></RegistryContext.Provider>,
+    { router: false, locale },
+  );
+}
+
+it.each([
+  { width: 320, height: 620, locale: "zh", uiStyle: "liquid-glass" },
+  { width: 1390, height: 850, locale: "en", uiStyle: "flat" },
+] as const)("distinguishes same-name board conversations across environments at $width px", async ({
+  width, height, locale, uiStyle,
+}) => {
+  using _storage = arrangeStorage();
+  const oldStyle = readUiStylePreferences();
+  const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+  const labels = locale === "zh" ? { threads: "会话", search: "搜索会话" } : { threads: "Threads", search: "Search threads" };
+  duplicatesEnabled.current = true;
+  try {
+    await page.viewport(width, height);
+    await act(() => updateUiStylePreferences({ uiStyle, reducedTransparency: false, reducedMotion: true }));
+    const router = makeRouter();
+    {
+      await using screen = await renderIsolatedBoard(router, locale);
+      const region = screen.getByRole("region", { name: labels.threads, exact: true });
+      await region.getByRole("button", { name: new RegExp(`^${labels.threads} 17$`) }).click();
+      const identicalTitleRows = region.getByRole("link", { name: new RegExp(duplicateTitle) });
+      const rows = identicalTitleRows.elements();
+      expect(rows).toHaveLength(2);
+      expect(rows.map((row) => row.getAttribute("href"))).toEqual([
+        "/alpha-fixture/duplicate-thread", "/beta-fixture/duplicate-thread",
+      ]);
+      expect(rows[0]?.textContent, "visible label on alpha row").toContain("Desk station");
+      expect(rows[1]?.textContent, "visible label on beta row").toContain("Build lab");
+      const desk = region.getByRole("link", { name: new RegExp(`${duplicateTitle}.*Desk station`) });
+      const lab = region.getByRole("link", { name: new RegExp(`${duplicateTitle}.*Build lab`) });
+      await expect.element(desk).toHaveAttribute("href", "/alpha-fixture/duplicate-thread");
+      await expect.element(lab).toHaveAttribute("href", "/beta-fixture/duplicate-thread");
+      expect(region.element().textContent).not.toMatch(/example\.invalid|private-worktree|fixture.*duplicate-thread/);
+      const list = region.getByRole("list").element();
+      expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+      const taskSearch = screen.getByRole("searchbox", { name: locale === "zh" ? "搜索任务" : "Search tasks" });
+      const search = region.getByRole("searchbox", { name: labels.search, exact: true });
+      await search.fill("Build lab");
+      await expect.element(desk).not.toBeInTheDocument();
+      await expect.element(lab).toBeVisible();
+      await expect.element(taskSearch).toHaveValue("");
+      await expect.element(screen.getByRole("button", { name: new RegExp(taskTitle) })).toBeVisible();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(lab).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await expect.element(screen.getByText("Synthetic conversation destination")).toBeVisible();
+      expect(router.state.location.pathname).toBe("/beta-fixture/duplicate-thread");
+    }
+    {
+      const scope = new URLSearchParams({ project: `${alpha}:${duplicateProject}` });
+      const localRouter = makeRouter(`/agent-board?${scope}`);
+      await using screen = await renderIsolatedBoard(localRouter, locale);
+      const region = screen.getByRole("region", { name: labels.threads, exact: true });
+      await region.getByRole("button", { name: new RegExp(`^${labels.threads} 1$`) }).click();
+      await expect.element(region.getByRole("link", { name: new RegExp(duplicateTitle) })).toHaveAttribute(
+        "href", "/alpha-fixture/duplicate-thread",
+      );
+      expect(region.element().textContent).not.toMatch(/Desk station|Build lab/);
+    }
+    expect(localStorage.getItem(boardKey)).toBe(boardFixture);
+    expect(startTurn).not.toHaveBeenCalled();
+  } finally {
+    duplicatesEnabled.current = false;
     await act(() => updateUiStylePreferences(oldStyle));
     await page.viewport(previousViewport.width, previousViewport.height);
   }

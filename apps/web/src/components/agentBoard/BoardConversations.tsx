@@ -5,6 +5,7 @@ import { ArrowUpRightIcon, ChevronDownIcon, MessageSquareIcon } from "lucide-rea
 import { useId, useMemo, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { useEnvironmentIdentities } from "../../state/environments";
 import { resolveThreadStatusPill } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -33,6 +34,7 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
+  const environments = useEnvironmentIdentities();
   const formatActivity = useMemo(
     () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
     [locale],
@@ -42,10 +44,16 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(threadPageSize);
   const query = search.trim().toLocaleLowerCase();
+  const showEnvironment = new Set(entries.map(({ thread }) => thread.environmentId)).size > 1;
+  const labelsByEnvironment = new Map(
+    environments.map(({ environmentId, label }) => [environmentId, label.trim()] as const),
+  );
+  const environmentLabel = (thread: EnvironmentThreadShell) =>
+    showEnvironment ? labelsByEnvironment.get(thread.environmentId) ?? "" : "";
   const visible = expanded
     ? entries
         .filter(({ thread, projectTitle }) =>
-          [thread.title, projectTitle].some((name) => name.toLocaleLowerCase().includes(query)),
+          [thread.title, projectTitle, environmentLabel(thread)].some((name) => name.toLocaleLowerCase().includes(query)),
         )
         .toSorted((a, b) => b.thread.updatedAt.localeCompare(a.thread.updatedAt) || a.key.localeCompare(b.key))
     : [];
@@ -88,6 +96,7 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
               <ul className="max-h-[min(13rem,27dvh)] min-w-0 space-y-1 overflow-y-auto py-0.5">
                 {visible.slice(0, limit).map(({ key, projectTitle, thread }) => {
                   const badge = resolveThreadStatusPill({ thread });
+                  const environment = environmentLabel(thread);
                   const updatedAt = Date.parse(thread.updatedAt);
                   const timestamp = Number.isFinite(updatedAt) ? formatActivity.format(updatedAt) : "";
                   return (
@@ -103,6 +112,14 @@ export function BoardConversations({ entries }: { readonly entries: readonly Boa
                           </div>
                           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
                             <span className="max-w-full truncate" title={projectTitle}>{projectTitle}</span>
+                            {environment ? (
+                              <span
+                                className="max-w-full truncate rounded-sm border border-border/65 px-1"
+                                title={environment}
+                              >
+                                {environment}
+                              </span>
+                            ) : null}
                             {badge ? (
                               <span className={cn("inline-flex items-center gap-1", badge.colorClass)}>
                                 <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", badge.dotClass)} />
