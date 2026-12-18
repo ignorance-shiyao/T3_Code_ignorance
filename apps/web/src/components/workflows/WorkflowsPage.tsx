@@ -5,6 +5,8 @@ import { T, useGT } from "gt-react";
 import { FileCode2Icon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 
+import { isLocalEnvironmentDisabled } from "../../localEnvironment";
+import { LocalWorkflowEditor } from "./LocalWorkflowEditor";
 import { isElectron } from "~/env";
 import { type FileContextMenuAction, useFileContextMenu } from "../../fileContextMenu";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
@@ -314,6 +316,13 @@ export function WorkflowsPage() {
                 </Toggle>
               </ToggleGroup>
             )}
+            {!editing &&
+            environmentId !== null &&
+            environmentId === primaryEnvironmentId &&
+            !isLocalEnvironmentDisabled() &&
+            (isElectron || window.location.hostname === "127.0.0.1") ? (
+              <LocalWorkflowEditor onRun={(id) => go({ ...env, run: id })} />
+            ) : null}
             {environmentId === null || editing ? null : (
               <Button
                 size="sm"
