@@ -207,6 +207,7 @@ export function ActivityCenterButton({
           </div>
           <div
             role="radiogroup"
+            data-activity-filter=""
             aria-label={gt`Activity filter`}
             data-glass-host={webglGlassActive ? "" : undefined}
             className="relative isolate flex flex-wrap gap-1 border-b border-border/50 pb-2 text-3xs"

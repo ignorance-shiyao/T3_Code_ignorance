@@ -145,7 +145,7 @@ export function WorkspaceNavRail() {
         data-glass-host={webglGlassActive ? "" : undefined}
         className="ade-glass-rail ade-optic-dynamic fixed inset-y-0 left-0 z-30 hidden h-dvh w-11 shrink-0 flex-col items-center border-r border-border/60 bg-sidebar pb-2.5 select-none md:flex"
       >
-        <T3GlassPanelLayer tint={0.76} blur={4} optics={{ dark: { tint: 0.9 } }} />
+        <T3GlassPanelLayer tint={0.38} blur={3} optics={{ dark: { tint: 0.52 } }} />
         {/* Reserve topbar height so macOS traffic lights never overlap rail icons. */}
         <div
           data-rail-titlebar=""

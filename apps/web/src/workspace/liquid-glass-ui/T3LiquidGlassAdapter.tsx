@@ -200,15 +200,15 @@ export function T3GlassButton({
 
 const TOOLBAR_OPTICS: GlassOptics = {
   bendMode: "bezel",
-  bendDepth: 0.36,
-  refraction: 1.6,
-  dispersion: 0.28,
-  rimShine: 0.72,
-  light: 0.38,
+  bendDepth: 0.3,
+  refraction: 1.4,
+  dispersion: 0.08,
+  rimShine: 0.4,
+  light: 0.3,
   borderColor: "#ffffff",
-  borderAlpha: 0.42,
+  borderAlpha: 0.26,
   cursorLight: false,
-  dark: { tint: 0.84, borderAlpha: 0.24 },
+  dark: { tint: 0.86, borderAlpha: 0.1 },
 };
 
 export function T3GlassToolbarLayer() {
@@ -222,7 +222,7 @@ export function T3GlassToolbarLayer() {
       blur={3}
       optics={{
         ...TOOLBAR_OPTICS,
-        tintColor: appearance === "dark" ? "#202a3a" : "#f5f9ff",
+        tintColor: appearance === "dark" ? "#1c1d22" : "#f6f6f8",
       }}
     />
   );

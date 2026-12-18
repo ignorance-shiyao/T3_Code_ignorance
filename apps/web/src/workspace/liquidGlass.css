@@ -217,7 +217,7 @@ html[data-ui-style="liquid-glass"] [data-glass-host][data-glass-ready] {
 }
 
 /* ============================================================================
- * 2. Dynamic ResizeObserver Optical Surfaces & Verification Lens
+ * 2. Dynamic ResizeObserver Optical Surfaces
  * ============================================================================ */
 html[data-ui-style="liquid-glass"][data-optical-glass="svg"] .ade-optic-dynamic,
 html[data-ui-style="liquid-glass"][data-optical-glass="webgl2"]
@@ -237,14 +237,6 @@ html[data-ui-style="liquid-glass"] .ade-optical-pill {
 html[data-ui-style="liquid-glass"][data-optical-glass="svg"] .ade-optical-pill {
   backdrop-filter: url(#lg-optical-pill);
   -webkit-backdrop-filter: url(#lg-optical-pill);
-}
-
-html[data-ui-style="liquid-glass"] .ade-optical-lens {
-  background-color: color-mix(in srgb, var(--lg-surface-optical) 34%, transparent);
-  border: 1px solid var(--lg-highlight);
-  backdrop-filter: var(--lg-blur-floating);
-  -webkit-backdrop-filter: var(--lg-blur-floating);
-  box-shadow: var(--lg-specular-bezel), var(--lg-shadow-floating);
 }
 
 /* ============================================================================
@@ -743,7 +735,7 @@ html[data-ui-style="liquid-glass"] [data-settings-section][data-active="true"] {
  * 9. Interactive Glass Controls: Switches, Toggle Groups, Segmented Radiogroups
  * ============================================================================ */
 html[data-ui-style="liquid-glass"] [data-slot="toggle-group"],
-html[data-ui-style="liquid-glass"] [role="radiogroup"] {
+html[data-ui-style="liquid-glass"] [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) {
   border-radius: 12px;
   background-color: var(--lg-surface-subtle) !important;
   border-color: var(--lg-line) !important;
@@ -752,7 +744,7 @@ html[data-ui-style="liquid-glass"] [role="radiogroup"] {
     inset 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
-html[data-ui-style="liquid-glass"] [role="radiogroup"] [role="radio"],
+html[data-ui-style="liquid-glass"] [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"],
 html[data-ui-style="liquid-glass"] [data-slot="toggle"] {
   border-radius: 8px;
   transition:
@@ -762,7 +754,7 @@ html[data-ui-style="liquid-glass"] [data-slot="toggle"] {
     transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html[data-ui-style="liquid-glass"] [role="radiogroup"] [role="radio"]:active,
+html[data-ui-style="liquid-glass"] [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"]:active,
 html[data-ui-style="liquid-glass"] [data-slot="toggle"]:active {
   transform: scale(0.96);
 }
@@ -775,7 +767,7 @@ html[data-ui-style="liquid-glass"] input[type="range"]:active::-webkit-slider-th
   transform: scale(1.14);
 }
 
-html[data-ui-style="liquid-glass"] [role="radiogroup"] [role="radio"][aria-checked="true"],
+html[data-ui-style="liquid-glass"] [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"][aria-checked="true"],
 html[data-ui-style="liquid-glass"] [data-slot="toggle"][data-pressed],
 html[data-ui-style="liquid-glass"] [data-slot="toggle"][aria-pressed="true"] {
   background-color: var(--lg-surface-pill-active) !important;
@@ -878,7 +870,7 @@ html[data-ui-style="liquid-glass"] .ade-glass-surface:hover {
  * 10b. Usage Page Dedicated Floating Optical Toolbar, Chart Tooltip & Solid Data Cards
  * ============================================================================ */
 html[data-ui-style="liquid-glass"] :is(.ade-page-header, [data-workspace-toolbar]) {
-  margin: 10px 14px 2px;
+  margin: 14px 24px 0;
   border-radius: var(--lg-radius-overlay);
   border: 1px solid var(--lg-border-outer) !important;
   background-color: var(--lg-surface-optical) !important;
@@ -1081,7 +1073,7 @@ html[data-ui-style="liquid-glass"] .ade-workspace-canvas .ade-glass-surface.bord
 
 @media (max-width: 767px) {
   html[data-ui-style="liquid-glass"] :is(.ade-page-header, [data-workspace-toolbar]) {
-    margin: 6px 6px 2px;
+    margin: 8px 12px 0;
   }
 }
 
@@ -1131,7 +1123,7 @@ html[data-ui-style="liquid-glass"]
 }
 
 html[data-ui-style="liquid-glass"] [data-spaces-navigation] {
-  margin: 0.75rem 0 0.75rem 0.875rem;
+  margin: 20px 0 12px 24px;
 }
 
 html[data-ui-style="liquid-glass"] [data-spaces-navigation] [aria-current] {
@@ -1141,7 +1133,7 @@ html[data-ui-style="liquid-glass"] [data-spaces-navigation] [aria-current] {
 
 @media (max-width: 767px) {
   html[data-ui-style="liquid-glass"] [data-spaces-navigation] {
-    margin: 0.5rem;
+    margin: 12px 12px 0;
     width: auto;
   }
 }
@@ -1265,5 +1257,603 @@ html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
     .sidebar-stage-backdrop {
     left: max(0px, calc(var(--workspace-controls-left) - var(--lg-rail-width, 0px) - 4px));
     border-start-start-radius: var(--lg-radius-control);
+  }
+}
+
+/* ============================================================================
+ * 13. Layered glass surfaces and controls
+ * ============================================================================ */
+@media not (prefers-reduced-transparency: reduce) {
+html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"]) {
+  --lg-canvas: #e6e9ef;
+  --lg-glint: rgb(255 255 255 / 36%);
+  --lg-paper-translucent: rgba(246, 246, 248, 0.38);
+  /* Keep blur off repeated surfaces in long lists. */
+  --lg-card-base: transparent;
+  --lg-card-fill:
+    radial-gradient(ellipse 75% 120% at 0% 0%, var(--lg-glint), transparent 72%),
+    linear-gradient(
+    160deg,
+    rgb(255 255 255 / 53%) 0%,
+    rgb(255 255 255 / 32%) 55%,
+    rgb(255 255 255 / 49%) 100%
+  );
+  --lg-card-edge:
+    inset 0 1px 0 rgb(255 255 255 / 95%), inset 0 0 0 1px rgb(255 255 255 / 40%),
+    inset 0 -1px 0 rgb(255 255 255 / 28%), 0 0 0 0.5px rgb(15 20 35 / 13%),
+    0 1px 2px rgb(0 0 0 / 4%), 0 8px 22px -14px rgb(30 40 70 / 26%);
+  --lg-card-edge-hover:
+    inset 0 1px 0 rgb(255 255 255 / 100%), inset 0 0 0 1px rgb(255 255 255 / 55%),
+    inset 0 -1px 0 rgb(255 255 255 / 32%), 0 0 0 0.5px rgb(15 20 35 / 15%),
+    0 2px 4px rgb(0 0 0 / 5%), 0 12px 30px -16px rgb(30 40 70 / 32%);
+  --lg-well-fill: rgb(255 255 255 / 34%);
+  --lg-field: rgb(255 255 255 / 52%);
+  --lg-field-edge: inset 0 0 0 0.5px rgb(15 20 35 / 10%), inset 0 1px 1px rgb(15 20 35 / 4%);
+  --lg-well-edge: inset 0 0 0 0.5px rgb(255 255 255 / 55%), inset 0 1px 2px rgb(15 20 35 / 6%);
+  --lg-surface-card: rgba(255, 255, 255, 0.94);
+  --lg-surface-standard: rgba(255, 255, 255, 0.42);
+  --lg-surface-rail: rgba(255, 255, 255, 0.42);
+  --lg-surface-floating: rgba(255, 255, 255, 0.6);
+  --lg-surface-optical: rgba(255, 255, 255, 0.36);
+  --lg-surface-pill-active: rgba(255, 255, 255, 0.96);
+  --lg-line: rgba(60, 60, 67, 0.1);
+  --lg-border-outer: rgba(255, 255, 255, 0.6);
+  --lg-blur-standard: blur(30px) saturate(190%);
+  --lg-blur-floating: blur(36px) saturate(200%);
+
+  /* Glass edge: one bright hairline that fades, plus a faint inner lift. */
+  --lg-glass-edge:
+    inset 0 0.5px 0 rgb(255 255 255 / 95%), inset 0 0 0 0.5px rgb(255 255 255 / 45%),
+    inset 0 -0.5px 0 rgb(0 0 0 / 5%);
+  --lg-glass-shadow: 0 1px 1px rgb(0 0 0 / 3%), 0 10px 30px -8px rgb(30 35 50 / 16%);
+  --lg-content-shadow: 0 0 0 0.5px rgb(0 0 0 / 5%), 0 1px 2px rgb(0 0 0 / 4%);
+
+  /* iOS system fills for controls on content. */
+  --lg-fill: rgba(118, 118, 128, 0.12);
+  --lg-fill-hover: rgba(118, 118, 128, 0.18);
+  --lg-fill-quiet: rgba(0, 0, 0, 0.055);
+  --lg-thumb: #ffffff;
+  /* Underdamped spring (omega 16, zeta 0.6) sampled for CSS. */
+  --lg-spring: linear(0, 0.09 4%, 0.33 9%, 0.66 15%, 0.93 21%, 1.08 27%, 1.12 32%, 1.1 37%, 1.04 44%, 0.99 52%, 0.975 60%, 0.985 70%, 1 82%, 1);
+  --lg-spring-duration: 520ms;
+
+  --lg-workspace-light: none;
+  --lg-ambient-bg:
+    radial-gradient(ellipse 55% 50% at 14% 6%, rgba(150, 186, 242, 0.62) 0%, transparent 70%),
+    radial-gradient(ellipse 45% 45% at 78% 34%, rgba(166, 226, 214, 0.42) 0%, transparent 70%),
+    radial-gradient(ellipse 55% 50% at 90% 96%, rgba(206, 180, 242, 0.55) 0%, transparent 70%),
+    var(--lg-canvas);
+}
+}
+
+@media not (prefers-reduced-transparency: reduce) {
+html.dark[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"]) {
+  --lg-canvas: #15171d;
+  --lg-glint: rgb(208 230 255 / 7%);
+  --lg-paper-translucent: rgba(22, 23, 28, 0.46);
+  --lg-card-base: transparent;
+  --lg-card-fill:
+    radial-gradient(ellipse 75% 120% at 0% 0%, var(--lg-glint), transparent 72%),
+    linear-gradient(
+    160deg,
+    rgb(255 255 255 / 9%) 0%,
+    rgb(255 255 255 / 5%) 55%,
+    rgb(255 255 255 / 8%) 100%
+  );
+  --lg-card-edge:
+    inset 0 1px 0 rgb(255 255 255 / 20%), inset 0 0 0 1px rgb(255 255 255 / 6%),
+    0 0 0 0.5px rgb(0 0 0 / 60%), 0 9px 24px -16px rgb(0 0 0 / 65%);
+  --lg-card-edge-hover:
+    inset 0 1px 0 rgb(255 255 255 / 26%), inset 0 0 0 1px rgb(255 255 255 / 9%),
+    0 0 0 0.5px rgb(0 0 0 / 65%), 0 14px 32px -18px rgb(0 0 0 / 72%);
+  --lg-well-fill: rgb(0 0 0 / 18%);
+  --lg-field: rgb(0 0 0 / 22%);
+  --lg-field-edge: inset 0 0 0 0.5px rgb(255 255 255 / 8%), inset 0 1px 2px rgb(0 0 0 / 22%);
+  --lg-well-edge: inset 0 0 0 0.5px rgb(255 255 255 / 6%), inset 0 1px 2px rgb(0 0 0 / 25%);
+  --lg-surface-card: rgba(40, 41, 48, 0.92);
+  --lg-surface-standard: rgba(40, 42, 50, 0.48);
+  --lg-surface-rail: rgba(40, 42, 50, 0.46);
+  --lg-surface-floating: rgba(44, 46, 54, 0.66);
+  --lg-surface-optical: rgba(44, 46, 54, 0.4);
+  --lg-surface-pill-active: rgba(255, 255, 255, 0.12);
+  --lg-line: rgba(255, 255, 255, 0.08);
+  --lg-border-outer: rgba(255, 255, 255, 0.1);
+
+  --lg-glass-edge:
+    inset 0 0.5px 0 rgb(255 255 255 / 26%), inset 0 0 0 0.5px rgb(255 255 255 / 9%),
+    inset 0 -0.5px 0 rgb(0 0 0 / 30%);
+  --lg-glass-shadow: 0 1px 1px rgb(0 0 0 / 30%), 0 12px 36px -8px rgb(0 0 0 / 55%);
+  --lg-content-shadow: 0 0 0 0.5px rgb(255 255 255 / 6%), 0 1px 2px rgb(0 0 0 / 30%);
+
+  --lg-fill: rgba(118, 118, 128, 0.24);
+  --lg-fill-hover: rgba(118, 118, 128, 0.32);
+  --lg-fill-quiet: rgba(255, 255, 255, 0.06);
+  --lg-thumb: #ffffff;
+
+  --lg-ambient-bg:
+    radial-gradient(ellipse 55% 50% at 14% 6%, rgba(58, 92, 176, 0.5) 0%, transparent 70%),
+    radial-gradient(ellipse 45% 45% at 78% 34%, rgba(34, 116, 118, 0.3) 0%, transparent 70%),
+    radial-gradient(ellipse 55% 50% at 90% 96%, rgba(112, 70, 168, 0.42) 0%, transparent 70%),
+    var(--lg-canvas);
+}
+}
+
+html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
+  --lg-fill: var(--muted);
+  --lg-fill-hover: var(--accent);
+  --lg-fill-quiet: var(--muted);
+  --lg-ambient-bg: var(--background);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-ui-style="liquid-glass"] {
+    --lg-fill: var(--muted);
+    --lg-fill-hover: var(--accent);
+    --lg-fill-quiet: var(--muted);
+    --lg-ambient-bg: var(--background);
+  }
+}
+
+/* --- Glass layer -------------------------------------------------------- */
+html[data-ui-style="liquid-glass"]
+  :is(
+    .ade-glass-rail,
+    [data-slot="sidebar-inner"][data-sidebar="sidebar"],
+    [data-chat-composer-main-surface="true"],
+    .ade-page-header,
+    [data-workspace-toolbar],
+    [data-slot="dialog-popup"],
+    [data-slot="alert-dialog-popup"],
+    [data-slot="command-dialog-popup"],
+    [data-slot="sheet-popup"],
+    [data-slot="popover-popup"],
+    [data-slot="menu-popup"],
+    [data-slot="toast"]
+  ):not([data-glass-host][data-glass-ready]) {
+  border-color: transparent !important;
+  box-shadow: var(--lg-glass-edge), var(--lg-glass-shadow) !important;
+}
+
+/* The island is the content layer: calm, one hairline, no rim stack. */
+html[data-ui-style="liquid-glass"] :is([data-slot="sidebar-inset"], .ade-workspace-canvas) {
+  border-color: var(--lg-line);
+  box-shadow: var(--lg-glass-shadow);
+}
+
+html[data-ui-style="liquid-glass"] :is(.ade-workspace-canvas, [data-slot="sidebar-inset"]) {
+  background: var(--lg-paper-translucent) !important;
+}
+
+/* --- Content layer ------------------------------------------------------ */
+html[data-ui-style="liquid-glass"]
+  :is(
+    .ade-glass-surface,
+    [data-usage-page] [data-pulse-project-strip],
+    [data-usage-page] section.rounded-xl.bg-card\/60,
+    [data-agent-board-page] section.rounded-xl,
+    [data-agent-board-page] div.rounded-xl.bg-card,
+    .ade-workspace-canvas section.rounded-xl,
+    .ade-workspace-canvas div.rounded-xl.border
+  ) {
+  border-color: transparent !important;
+  border-radius: 18px;
+  background-color: var(--lg-card-base, var(--card)) !important;
+  background-image: var(--lg-card-fill, none) !important;
+  box-shadow: var(--lg-card-edge, var(--lg-content-shadow));
+  transition: box-shadow var(--lg-transition);
+}
+
+html[data-ui-style="liquid-glass"] .ade-glass-surface:is(a[href], button, [role="button"]):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
+  box-shadow: var(--lg-card-edge-hover, var(--lg-content-shadow));
+}
+
+html[data-ui-style="liquid-glass"] [data-settings-group-variant] {
+  border-color: transparent;
+  background-color: var(--lg-card-base, var(--card));
+  background-image: var(--lg-card-fill, none);
+  box-shadow: var(--lg-card-edge, var(--lg-content-shadow));
+}
+
+/* Board columns and nested tiles are quiet wells inside content. */
+html[data-ui-style="liquid-glass"] [data-agent-board-page] section.rounded-2xl,
+html[data-ui-style="liquid-glass"]
+  :is(.ade-workspace-canvas, [data-usage-page])
+  :is(div, a).border:is([class*="bg-background/"], [class*="bg-card/"]):not([data-glass-host], .ade-glass-surface, .border-dashed) {
+  border-color: transparent !important;
+  background-color: var(--lg-well-fill, var(--lg-fill-quiet)) !important;
+  box-shadow: var(--lg-well-edge, none);
+}
+
+/* The quick-ask dock lets the composer capsule float instead of a strip. */
+html[data-ui-style="liquid-glass"] [data-quick-ask-dock] {
+  border-top-color: transparent;
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* --- Controls: filled, borderless, capsule ------------------------------ */
+html[data-ui-style="liquid-glass"] :is([data-slot="input-control"], [data-slot="textarea-control"]),
+html[data-ui-style="liquid-glass"] [data-slot="select-trigger"],
+html[data-ui-style="liquid-glass"] :is(input, select, textarea)[class*="border"]:not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"],
+    [type="file"],
+    [data-home-project-filter],
+    [data-space-lead-select],
+    [data-fleet-host-filter],
+    [data-fleet-search],
+    [data-review-select]
+  ) {
+  border-color: transparent !important;
+  border-radius: 10px;
+  background-color: var(--lg-field, var(--lg-fill)) !important;
+  box-shadow: var(--lg-field-edge, none) !important;
+  transition:
+    background-color var(--lg-transition),
+    box-shadow var(--lg-transition);
+}
+
+html[data-ui-style="liquid-glass"] :is([data-slot="input-control"], [data-slot="textarea-control"])::before {
+  box-shadow: none !important;
+}
+
+html[data-ui-style="liquid-glass"]
+  :is(
+    [data-slot="input-control"],
+    [data-slot="textarea-control"],
+    :is(input, select, textarea)[class*="border"]:not(
+        [data-home-project-filter],
+        [data-space-lead-select],
+        [data-fleet-host-filter],
+        [data-fleet-search],
+        [data-review-select]
+      )
+  ):focus-within {
+  background-color: var(--lg-surface-card) !important;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 35%, transparent) !important;
+}
+
+/* Secondary buttons and toolbar triggers: gray glass capsules. */
+html[data-ui-style="liquid-glass"]
+  :is([data-slot="button"], [data-slot="menu-trigger"]):is([class*="bg-background"], [class*="bg-popover"], [class*="border-input"]),
+html[data-ui-style="liquid-glass"]
+  :is(.ade-workspace-canvas, [data-usage-page])
+  [data-slot$="-trigger"]:is(.bg-background, .bg-card) {
+  border-color: transparent !important;
+  border-radius: 999px;
+  background-color: var(--lg-well-fill, var(--lg-fill)) !important;
+  box-shadow: var(--lg-glass-edge, none) !important;
+}
+
+html[data-ui-style="liquid-glass"]
+  :is([data-slot="button"], [data-slot="menu-trigger"]):is([class*="bg-background"], [class*="bg-popover"], [class*="border-input"]):hover:not(:disabled),
+html[data-ui-style="liquid-glass"]
+  :is(.ade-workspace-canvas, [data-usage-page])
+  [data-slot$="-trigger"]:is(.bg-background, .bg-card):hover {
+  background-color: var(--lg-field, var(--lg-fill-hover)) !important;
+}
+
+/* Primary buttons: solid tint, capsule, one soft top highlight. */
+html[data-ui-style="liquid-glass"] :is([data-slot="button"], button)[class*="bg-primary"]:not([class*="bg-primary/"]) {
+  border-radius: 999px;
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 35%);
+}
+
+/* Segmented groups: one fill well, selected segment is a lifted white pill. */
+html[data-ui-style="liquid-glass"] :is([data-slot="toggle-group"], [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg), [data-space-tabs]),
+html[data-ui-style="liquid-glass"]
+  .ade-workspace-canvas
+  :is(div.bg-card, div.bg-background):has(> [aria-pressed]) {
+  border-color: transparent !important;
+  border-radius: 999px;
+  background-color: var(--lg-fill) !important;
+  box-shadow: none !important;
+}
+
+html[data-ui-style="liquid-glass"] [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"],
+html[data-ui-style="liquid-glass"] [data-slot="toggle"],
+html[data-ui-style="liquid-glass"] [data-space-tabs] [role="tab"] {
+  border-radius: 999px;
+}
+
+html[data-ui-style="liquid-glass"] [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"][aria-checked="true"],
+html[data-ui-style="liquid-glass"] [data-slot="toggle"]:is([data-pressed], [aria-pressed="true"]),
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas [aria-pressed="true"],
+html[data-ui-style="liquid-glass"] [data-glass-highlight].bg-background {
+  border-radius: 999px;
+  background-color: var(--lg-surface-pill-active) !important;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%), 0 0.5px 0 rgb(0 0 0 / 4%) !important;
+}
+
+/* Switch: iOS proportions, white thumb, no rims. */
+html[data-ui-style="liquid-glass"] [data-slot="switch"] {
+  box-shadow: none !important;
+}
+
+html[data-ui-style="liquid-glass"] [data-slot="switch"][data-unchecked] {
+  background-color: var(--lg-fill-hover) !important;
+}
+
+html[data-ui-style="liquid-glass"] [data-slot="switch"] [data-slot="switch-thumb"] {
+  background-color: var(--lg-thumb) !important;
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / 16%),
+    0 0 0 0.5px rgb(0 0 0 / 4%) !important;
+}
+
+/* Sidebar selection: a quiet fill, like a source list. */
+html[data-ui-style="liquid-glass"] [data-sidebar-row] {
+  border-radius: 10px;
+}
+
+html[data-ui-style="liquid-glass"] [data-sidebar-row].bg-sidebar-row-active {
+  background-color: var(--lg-field, var(--lg-fill)) !important;
+  box-shadow: var(--lg-glass-edge, none);
+}
+
+html[data-ui-style="liquid-glass"] [data-sidebar-row]:not(.bg-sidebar-row-active):hover {
+  background-color: var(--lg-fill-quiet);
+}
+
+html[data-ui-style="liquid-glass"] [data-settings-section]:is([aria-current="page"], [data-active="true"]) {
+  background-color: var(--lg-fill) !important;
+  box-shadow: none !important;
+}
+
+/* Zero specificity so components that hide or size their own scrollbars still win. */
+:where(html[data-ui-style="liquid-glass"]) :where(*) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+}
+
+/* ============================================================================
+ * 14. Tactile motion: press springs, lens-on-press switch, slider thumb.
+ *     Transform/scale only, so nothing repaints while idle.
+ * ============================================================================ */
+html[data-ui-style="liquid-glass"]
+  :is(
+    [data-slot="button"],
+    [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"],
+    [data-slot="toggle"],
+    [data-space-tabs] [role="tab"],
+    [data-sidebar-row],
+    .ade-glass-rail button
+  ) {
+  transition:
+    background-color var(--lg-transition),
+    color var(--lg-transition),
+    box-shadow var(--lg-transition),
+    scale var(--lg-spring-duration) var(--lg-spring);
+}
+
+html[data-ui-style="liquid-glass"]
+  :is([data-slot="button"], [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg) [role="radio"], [data-slot="toggle"], [data-space-tabs] [role="tab"]):active:not(:disabled) {
+  scale: 0.975;
+  transition-duration: 90ms;
+}
+
+html[data-ui-style="liquid-glass"] [data-sidebar-row]:active {
+  scale: 0.985;
+  transition-duration: 90ms;
+}
+
+/* Switch knob swells into a clear lens while held, then springs back. */
+html[data-ui-style="liquid-glass"] [data-slot="switch"] [data-slot="switch-thumb"] {
+  transition:
+    translate var(--lg-spring-duration) var(--lg-spring),
+    scale var(--lg-spring-duration) var(--lg-spring),
+    background-color 160ms ease,
+    box-shadow 160ms ease !important;
+}
+
+@media not (prefers-reduced-transparency: reduce) {
+html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
+  [data-slot="switch"]:active:not([data-disabled])
+  [data-slot="switch-thumb"] {
+  scale: 1.27 1.16 !important;
+  background-color: rgb(255 255 255 / 30%) !important;
+  -webkit-backdrop-filter: blur(1.5px) saturate(180%);
+  backdrop-filter: blur(1.5px) saturate(180%);
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 95%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 60%),
+    inset 0 -1px 2px rgb(0 0 0 / 10%),
+    0 3px 10px rgb(0 0 0 / 18%) !important;
+}
+
+}
+
+/* Range sliders: white pill thumb on a well track; thumb lifts while dragged. */
+html[data-ui-style="liquid-glass"] input[type="range"] {
+  accent-color: var(--primary);
+}
+
+html[data-ui-style="liquid-glass"] input[type="range"]::-webkit-slider-thumb {
+  transition: scale var(--lg-spring-duration) var(--lg-spring);
+}
+
+html[data-ui-style="liquid-glass"] input[type="range"]:active::-webkit-slider-thumb {
+  scale: 1.25;
+}
+
+/* Hover on floating glass capsules: a slight swell, never a color jump. */
+html[data-ui-style="liquid-glass"]
+  :is(.ade-page-header, [data-workspace-toolbar])
+  [data-slot="button"]:hover:not(:disabled, :active) {
+  scale: 1.015;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui-style="liquid-glass"] * {
+    scale: none !important;
+  }
+}
+
+html[data-reduced-motion="true"][data-ui-style="liquid-glass"] * {
+  scale: none !important;
+}
+
+/* A dialog is already glass; its toolbar is a plain header, not a second lens. */
+html[data-ui-style="liquid-glass"] [role="dialog"] [data-workspace-toolbar] > :is(canvas, span[aria-hidden]) {
+  display: none;
+}
+
+html[data-ui-style="liquid-glass"] [role="dialog"] [data-workspace-toolbar] {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border-width: 0 0 0.5px !important;
+  border-color: color-mix(in oklab, var(--foreground) 9%, transparent) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Chat layout wrappers repaint bg-background over the translucent inset; let the paper show. */
+html[data-ui-style="liquid-glass"] [data-slot="sidebar-inset"] div.flex-1.bg-background {
+  background-color: transparent;
+}
+
+html[data-ui-style="liquid-glass"]
+  :is([data-slot="switch"], [data-slot="button"], [data-slot="menu-trigger"], [role="tab"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+
+html[data-ui-style="liquid-glass"] :is([data-activity-filter], [data-space-tabs]) {
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 14px;
+}
+
+html[data-ui-style="liquid-glass"] [data-activity-filter] > [role="radio"] {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 24px;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+
+html[data-ui-style="liquid-glass"] [data-activity-filter] [data-glass-highlight] {
+  border-radius: inherit;
+  /* GlassLens samples RGB without alpha during travel. */
+  background-color: color-mix(in srgb, var(--card) 94%, var(--primary));
+  box-shadow: var(--lg-shadow-pill);
+}
+
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas > .ade-page-header {
+  padding: 12px 16px;
+  column-gap: 16px;
+}
+
+html[data-ui-style="liquid-glass"] .ade-page-header > div:has(h1 + p) {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+html[data-ui-style="liquid-glass"] .ade-page-header > div:has(h1 + p) > :first-child {
+  flex-shrink: 0;
+}
+
+html[data-ui-style="liquid-glass"] .sidebar-stage-backdrop {
+  filter: saturate(0.52) brightness(0.87);
+}
+
+@media (max-width: 767px) {
+  html[data-ui-style="liquid-glass"] .ade-workspace-canvas :is(.scrollbar-gutter-both.px-6, [data-quick-ask-dock]) {
+    padding-inline: 12px;
+  }
+
+  html[data-ui-style="liquid-glass"] .ade-workspace-canvas > .ade-page-header {
+    padding: 10px 12px;
+  }
+}
+
+
+html[data-ui-style="liquid-glass"] [data-activity-filter] [aria-checked="true"] {
+  color: var(--foreground);
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+html[data-ui-style="liquid-glass"] .ade-workspace-canvas:has([data-review-select]) > .ade-page-header {
+  width: min(calc(100% - 48px), 56rem);
+  margin-inline: auto;
+}
+
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"]) {
+    & [data-thread-details-panel="inline"] [data-thread-details-card].dropdown-glass {
+      background-color: var(--lg-surface-standard) !important;
+      background-image: var(--lg-card-fill) !important;
+      border-color: var(--lg-border-outer) !important;
+      box-shadow: var(--lg-glass-edge), var(--lg-glass-shadow);
+      backdrop-filter: blur(22px) saturate(145%);
+    }
+
+    & [data-slot="popover-popup"]:has([data-thread-details-panel], [data-activity-filter]) {
+      background-image: linear-gradient(145deg, color-mix(in srgb, var(--primary) 7%, transparent), transparent 60%),
+        var(--lg-card-fill);
+    }
+
+    & [data-slot="popover-popup"][data-glass-quiet]:has([data-thread-details-panel], [data-activity-filter]) {
+      background-color: var(--lg-surface-standard) !important;
+    }
+
+    & [data-thread-details-panel="popover"] [data-thread-details-card] {
+      background: transparent !important;
+      box-shadow: none;
+      border-color: transparent !important;
+      backdrop-filter: none;
+    }
+
+    & [data-slot="composer-context-strip"] {
+      background: transparent !important;
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+
+    & [data-thread-details-context-panel] {
+      background-color: var(--lg-well-fill) !important;
+      box-shadow: var(--lg-well-edge);
+    }
+
+    & [data-panel-layout-controls] {
+      height: fit-content;
+      padding: 3px;
+      gap: 2px;
+      border-radius: 999px;
+      background: var(--lg-well-fill);
+      box-shadow: var(--lg-well-edge);
+    }
+
+    & [data-panel-layout-controls] button {
+      border-radius: 50%;
+    }
+
+    & :is(.ade-rail-active-pill, [data-panel-layout-controls] button[aria-pressed="true"]) {
+      background-color: var(--lg-surface-standard) !important;
+      background-image: var(--lg-card-fill);
+      box-shadow: var(--lg-glass-edge), var(--lg-shadow-pill) !important;
+      color: color-mix(in srgb, var(--foreground) 60%, var(--primary));
+    }
+
+    & .ade-glass-rail::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: var(--lg-glass-edge);
+    }
+  }
+}
+
+@media (max-width: 767px) {
+  html[data-ui-style="liquid-glass"] .ade-workspace-canvas:has([data-review-select]) > .ade-page-header {
+    width: calc(100% - 24px);
   }
 }

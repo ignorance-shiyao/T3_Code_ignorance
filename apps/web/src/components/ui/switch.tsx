@@ -1,10 +1,6 @@
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 import { cn } from "~/lib/utils";
-import {
-  T3GlassLayer,
-  useWebGL2GlassActive,
-} from "~/workspace/liquid-glass-ui/T3LiquidGlassAdapter";
 
 function Switch({
   className,
@@ -12,7 +8,6 @@ function Switch({
   mixed = false,
   ...props
 }: SwitchPrimitive.Root.Props & { size?: "default" | "sm"; mixed?: boolean }) {
-  const webglGlassActive = useWebGL2GlassActive();
   return (
     <SwitchPrimitive.Root
       className={cn(
@@ -30,16 +25,13 @@ function Switch({
       {...props}
     >
       <SwitchPrimitive.Thumb
-        data-glass-host={webglGlassActive ? "" : undefined}
         className={cn(
           "pointer-events-none relative block size-[calc(var(--thumb-size)-2px)] shrink-0 origin-left in-[[role=switch]:active,[data-slot=label]:active,[data-slot=field-label]:active]:not-data-disabled:scale-x-115 in-[[role=switch]:active,[data-slot=label]:active,[data-slot=field-label]:active]:rounded-[var(--thumb-size)/calc(var(--thumb-size)*1.1)] rounded-(--thumb-size) bg-background shadow-sm/5 dark:data-unchecked:bg-muted-foreground [transition:translate_.15s,border-radius_.15s,scale_.1s_.1s,transform-origin_.15s] data-checked:origin-right data-checked:translate-x-[calc(var(--thumb-size)-4px)]",
           mixed &&
             "translate-x-[calc((var(--thumb-size)-4px)/2)] opacity-70 data-checked:translate-x-[calc((var(--thumb-size)-4px)/2)]",
         )}
         data-slot="switch-thumb"
-      >
-        {webglGlassActive ? <T3GlassLayer material="clear" swell={false} pull={false} /> : null}
-      </SwitchPrimitive.Thumb>
+      />
     </SwitchPrimitive.Root>
   );
 }
