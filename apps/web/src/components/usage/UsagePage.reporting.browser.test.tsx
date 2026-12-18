@@ -15,6 +15,7 @@ type Phase = "ready" | "failed" | "recovered" | "partial" | "kept";
 const fixture = vi.hoisted(() => ({
   phase: "ready" as Phase,
   observed: "ready" as Phase,
+  firstDay: null as UsageDay | null,
   observedCost: 0,
   send: vi.fn<(input?: UsageSummaryInput) => void>(),
   advance: null as null | ((phase: Phase) => void),
@@ -34,7 +35,7 @@ function sampleSummary(input: UsageSummaryInput, charged: boolean): UsageSummary
     sinceDay: input.sinceDay,
     untilDay: input.untilDay,
     buckets: charged ? [{
-      day: input.sinceDay,
+      day: fixture.firstDay ?? input.sinceDay,
       provider: "claude",
       model: "synthetic-fixture",
       totals: {uncachedInputTokens:100,cachedInputTokens:0,cacheCreationTokens:0,outputTokens:10,reasoningTokens:0},
@@ -92,6 +93,7 @@ vi.mock(import("./UsageLimits"), () => ({ UsageLimitsSection: () => <p>Limits fi
 
 afterEach(() => {
   fixture.phase = "ready";
+  fixture.firstDay = null;
   fixture.send.mockReset();
   fixture.advance = null;
   fixture.previousWindow = null;
@@ -205,3 +207,30 @@ it.each([{width:320,skin:"liquid-glass"},{width:1390,skin:"flat"}] as const)(
     }
   },
 );
+
+it.each([
+  { firstDay: "2026-01-01", count: 105 },
+  { firstDay: "2026-04-15", count: 1 },
+  { firstDay: "2025-01-01", count: 470 },
+])("shows all $count days from the first reported usage without collapsing cells", async ({ firstDay, count }) => {
+  fixture.firstDay = UsageDay.make(firstDay);
+  await page.viewport(1320, 900);
+  vi.setSystemTime(new Date(2026, 3, 15, 12));
+  fixture.phase = "recovered";
+  saveUsagePagePreferences({ metric: "cost", windowMode: "all", windowDays: 30 });
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}><UsagePage /></RegistryContext.Provider>,
+    { router: "/usage" },
+  );
+  const chart = screen.getByText("Activity heatmap").element().closest("section")!;
+  const cells = chart.querySelectorAll("button[aria-label]");
+  expect(cells.length).toBe(count);
+  expect(cells[0]!.getBoundingClientRect().width).toBeGreaterThanOrEqual(8);
+  expect(cells[0]!.getBoundingClientRect().height).toBeLessThanOrEqual(18);
+  if (count > 1) {
+    expect(getComputedStyle(cells[0]!).backgroundColor).not.toBe(
+      getComputedStyle(cells[1]!).backgroundColor,
+    );
+  }
+  expect(chart.scrollWidth).toBeLessThanOrEqual(chart.clientWidth);
+});

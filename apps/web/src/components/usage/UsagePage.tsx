@@ -103,8 +103,7 @@ import {
   T3GlassToolbarLayer,
   useWebGL2GlassActive,
 } from "../../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
-import { OpticalChartLens, useOpticalGlass } from "../../workspace/useOpticalGlass";
-import { useReducedTransparency, useUiStyle } from "../../workspace/uiStyleStore";
+import { useOpticalGlass } from "../../workspace/useOpticalGlass";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import {
@@ -373,10 +372,6 @@ export function UsagePage() {
   const heatmapMerged = useMainWindowForHeatmap
     ? (shown?.merged ?? answeredUsage)
     : (heatmapShown?.merged ?? heatmapAnsweredUsage);
-  const heatmapWindow = useMainWindowForHeatmap
-    ? (shown?.window ?? window)
-    : (heatmapShown?.window ?? heatmap180dWindow);
-  const heatmapDays = enumerateDays(heatmapWindow.sinceDay, heatmapWindow.untilDay);
   const merged = shown?.merged ?? answeredUsage;
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
@@ -606,6 +601,10 @@ export function UsagePage() {
         ? enumerateDays(allTimeSinceDay, shownWindow.untilDay)
         : enumerateDays(makeWindow(30, undefined, "day").sinceDay, shownWindow.untilDay)
       : enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
+  const contextWindow = heatmapShown?.window ?? heatmap180dWindow;
+  const heatmapDays = useMainWindowForHeatmap
+    ? days
+    : enumerateDays(contextWindow.sinceDay, contextWindow.untilDay);
   const hours =
     shownWindow.sinceTime === undefined || shownWindow.untilTime === undefined
       ? []
@@ -1094,11 +1093,6 @@ function UsageOverview({
     (peak, model) => Math.max(peak, metric === "tokens" ? model.totalTokens : model.costUsd),
     0,
   );
-  const { uiStyle } = useUiStyle();
-  const reducedTransparency = useReducedTransparency();
-  const [showOpticalLens, setShowOpticalLens] = useState(false);
-  const chartAreaRef = useRef<HTMLDivElement | null>(null);
-  const canShowOpticalLens = uiStyle === "liquid-glass" && !reducedTransparency;
 
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
   const totalInputTokens =
@@ -1251,40 +1245,21 @@ function UsageOverview({
                 <span>{PROVIDER_PRESENTATION[provider].label}</span>
               </span>
             ))}
-            {canShowOpticalLens ? (
-              <button
-                type="button"
-                data-usage-optical-lens-toggle="true"
-                aria-pressed={showOpticalLens}
-                onClick={() => setShowOpticalLens((prev) => !prev)}
-                className={cn(
-                  "rounded-md border px-2 py-0.5 text-3xs font-medium transition-colors",
-                  showOpticalLens
-                    ? "border-primary/40 bg-primary/15 text-foreground"
-                    : "border-border/70 bg-background/60 text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {gt`Optical lens`}
-              </button>
-            ) : null}
           </div>
         </div>
-        <div ref={chartAreaRef} className="relative">
-          <UsageProviderChart
-            providers={activeProviders}
-            loadingProviders={chartLoadingProviders}
-            days={days}
-            daily={merged.daily}
-            hours={hours}
-            hourly={merged.hourly}
-            metric={metric}
-            referenceTime={shownWindow.untilTime}
-            resolution={shownHourly ? "hour" : "day"}
-            timeZone={shownWindow.timeZone}
-            hour12={hour12}
-          />
-          <OpticalChartLens active={showOpticalLens} containerRef={chartAreaRef} />
-        </div>
+        <UsageProviderChart
+          providers={activeProviders}
+          loadingProviders={chartLoadingProviders}
+          days={days}
+          daily={merged.daily}
+          hours={hours}
+          hourly={merged.hourly}
+          metric={metric}
+          referenceTime={shownWindow.untilTime}
+          resolution={shownHourly ? "hour" : "day"}
+          timeZone={shownWindow.timeZone}
+          hour12={hour12}
+        />
       </section>
 
       {/* Row 3: Provider ranking (left) + Composition donut (right), naturally matched heights */}

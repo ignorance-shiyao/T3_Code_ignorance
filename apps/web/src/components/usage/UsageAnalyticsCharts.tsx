@@ -569,7 +569,13 @@ export function UsageActivityHeatmap({
       </div>
 
       <div className="overflow-x-auto pb-1">
-        <div className="inline-flex min-w-full flex-col gap-1.5">
+        <div
+          className="mx-auto flex w-full flex-col gap-1.5"
+          style={{
+            minWidth: 32 + weeks.length * (8 + 3),
+            maxWidth: Math.max(200, 32 + weeks.length * (18 + 3)),
+          }}
+        >
           <div className="flex items-stretch gap-2">
             <div
               aria-hidden
@@ -584,7 +590,7 @@ export function UsageActivityHeatmap({
             <div
               className="grid flex-1 gap-0.75"
               style={{
-                gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${Math.max(1, weeks.length)}, minmax(8px, 1fr))`,
               }}
             >
               {weeks.map((week, weekIdx) => {
@@ -598,8 +604,8 @@ export function UsageActivityHeatmap({
                             key={id}
                             className={
                               isLastWeek
-                                ? "aspect-square w-full rounded-xs border border-dashed border-border/50 bg-muted/25"
-                                : "aspect-square w-full"
+                                ? "aspect-square max-h-[18px] w-full rounded-xs border border-dashed border-border/50 bg-muted/25"
+                                : "aspect-square max-h-[18px] w-full"
                             }
                           />
                         );
@@ -612,7 +618,7 @@ export function UsageActivityHeatmap({
                             <button
                               type="button"
                               aria-label={`${cell.label}: ${formatUsd(cell.costUsd, locale)}, ${formatTokens(cell.totalTokens)}`}
-                              className={`aspect-square w-full rounded-xs transition-transform hover:scale-115 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset ${dimmed ? "opacity-55" : "opacity-100"}`}
+                              className={`aspect-square max-h-[18px] w-full rounded-xs transition-transform hover:scale-115 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset ${dimmed ? "opacity-55" : "opacity-100"}`}
                               style={{
                                 backgroundColor: heatmapLevelColor(cell.value, maxVal, dimmed),
                               }}

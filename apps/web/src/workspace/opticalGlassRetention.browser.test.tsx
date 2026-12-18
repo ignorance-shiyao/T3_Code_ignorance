@@ -4,9 +4,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../test/render";
 import { OpticalGlassDefs } from "./OpticalGlassDefs";
 import { getDynamicOpticalFilterCount } from "./opticalGlassEngine";
-import { OpticalChartLens } from "./useOpticalGlass";
+import { useOpticalGlass } from "./useOpticalGlass";
 import { readUiStylePreferences, updateUiStylePreferences } from "./uiStyleStore";
-import { useRef } from "react";
 
 // Force the application's SVG fallback path; browser SVG capability is still live.
 vi.mock(import("./liquid-glass-ui/webGL2Support"), () => ({
@@ -22,12 +21,11 @@ function Scope({
   readonly width?: number;
   readonly occupied?: number;
 }) {
-  const chart = useRef<HTMLDivElement>(null);
+  const toolbarRef = useOpticalGlass<HTMLDivElement>();
   return (
     <>
       <OpticalGlassDefs />
       <div
-        ref={chart}
         style={{
           width,
           maxWidth: "100%",
@@ -54,7 +52,7 @@ function Scope({
         >
           Working
         </div>
-        <OpticalChartLens active containerRef={chart} />
+        <div ref={toolbarRef} data-fixture="toolbar" style={{ width: 120, height: 32 }} />
       </div>
       {Array.from({ length: occupied }, (_, index) => (
         <div
@@ -102,15 +100,12 @@ it.each([320, 980])(
       await using screen = await render(<Scope width={width} />, { router: false });
       const fixed = surface(screen.container, "fixed");
       const resize = surface(screen.container, "resize");
-      const lens = screen
-        .getByText("Optical lens")
-        .element()
-        .closest<HTMLElement>("[data-usage-optical-lens]")!;
+      const toolbar = surface(screen.container, "toolbar");
       await expect
-        .poll(() => Boolean(filterNode(fixed) && filterNode(resize) && filterNode(lens)))
+        .poll(() => Boolean(filterNode(fixed) && filterNode(resize) && filterNode(toolbar)))
         .toBe(true);
       const fixedId = filterId(fixed);
-      const lensId = filterId(lens);
+      const toolbarId = filterId(toolbar);
       const resizeIds = new Set([filterId(resize)]);
       for (let i = 1; i <= 49; i += 1) {
         resize.style.width = `${40 + i * 4}px`;
@@ -122,15 +117,15 @@ it.each([320, 980])(
       expect(resizeIds.size).toBe(50);
       expect(getDynamicOpticalFilterCount()).toBe(CAPACITY);
       expect(filterId(fixed)).toBe(fixedId);
-      expect(filterId(lens)).toBe(lensId);
+      expect(filterId(toolbar)).toBe(toolbarId);
       expect(filterNode(fixed)).not.toBeNull();
-      expect(filterNode(lens)).not.toBeNull();
+      expect(filterNode(toolbar)).not.toBeNull();
 
       await act(() => updateUiStylePreferences({ uiStyle: "flat" }));
       await expect.poll(() => getDynamicOpticalFilterCount()).toBe(0);
       expect(filterId(fixed)).toBeUndefined();
       expect(filterId(resize)).toBeUndefined();
-      expect(filterId(lens)).toBeUndefined();
+      expect(filterId(toolbar)).toBeUndefined();
       expect(document.getElementById("lg-dynamic-optical-defs")).toBeNull();
       expect(getComputedStyle(fixed).backdropFilter).toBe("none");
     } finally {
