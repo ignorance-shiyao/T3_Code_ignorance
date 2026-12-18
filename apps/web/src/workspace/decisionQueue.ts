@@ -85,17 +85,18 @@ export function buildDecisionQueue(input: {
   let snoozedCount = 0;
   const items: DecisionQueueItem[] = [];
 
-  const pushIfActive = (item: DecisionQueueItem) => {
+  const pushIfActive = (item: DecisionQueueItem): boolean => {
     if (dismissed?.has(item.dismissKey)) {
       dismissedCount += 1;
-      return;
+      return false;
     }
     const snoozeUntil = snoozed?.[item.dismissKey];
     if (typeof snoozeUntil === "number" && snoozeUntil > nowMs) {
       snoozedCount += 1;
-      return;
+      return false;
     }
     items.push(item);
+    return true;
   };
 
   for (const [threadKey, thread] of uniqueThreads) {
@@ -105,9 +106,9 @@ export function buildDecisionQueue(input: {
     const baseId = `thread:${threadKey}`;
 
     if (thread.hasPendingApprovals) {
-      pushIfActive({
+      const added = pushIfActive({
         id: baseId,
-        dismissKey: `${baseId}:needs_you:${thread.updatedAt ?? ""}`,
+        dismissKey: `${baseId}:approval:${thread.updatedAt ?? ""}`,
         kind: "approval",
         priority: KIND_PRIORITY.approval,
         title: thread.title,
@@ -117,13 +118,13 @@ export function buildDecisionQueue(input: {
         threadId: thread.id,
         ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}),
       });
-      continue;
+      if (added) continue;
     }
 
     if (thread.hasPendingUserInput) {
-      pushIfActive({
+      const added = pushIfActive({
         id: baseId,
-        dismissKey: `${baseId}:needs_you:${thread.updatedAt ?? ""}`,
+        dismissKey: `${baseId}:question:${thread.updatedAt ?? ""}`,
         kind: "question",
         priority: KIND_PRIORITY.question,
         title: thread.title,
@@ -133,8 +134,10 @@ export function buildDecisionQueue(input: {
         threadId: thread.id,
         ...(thread.updatedAt ? { updatedAt: thread.updatedAt } : {}),
       });
-      continue;
+      if (added) continue;
     }
+
+    if (thread.hasPendingApprovals || thread.hasPendingUserInput) continue;
 
     if (thread.settledAt != null) continue;
     if ((runStatus && FAILED_STATUSES.has(runStatus)) || thread.runtime?.lastError) {
@@ -300,6 +303,33 @@ export function dismissDecisionKey(dismissKey: string, reason?: string): void {
     // Ignore storage quota errors.
   }
   emitDismissedChange();
+}
+
+export function restoreDecisionKey(dismissKey: string): void {
+  if (typeof localStorage === "undefined") return;
+  let changed = false;
+  try {
+    const currentDismissed = new Set(getDismissedKeysSnapshot());
+    if (currentDismissed.delete(dismissKey)) {
+      localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify([...currentDismissed]));
+      const prevMeta = parseDismissedMeta(localStorage.getItem(DISMISSED_META_STORAGE_KEY));
+      const nextMeta = prevMeta.filter((entry) => entry.key !== dismissKey);
+      localStorage.setItem(DISMISSED_META_STORAGE_KEY, JSON.stringify(nextMeta));
+      changed = true;
+    }
+    const currentSnoozed = getSnoozedSnapshot();
+    if (Object.hasOwn(currentSnoozed, dismissKey)) {
+      const nextSnoozed: Record<string, number> = {};
+      for (const [k, v] of Object.entries(currentSnoozed)) {
+        if (k !== dismissKey) nextSnoozed[k] = v;
+      }
+      localStorage.setItem(SNOOZED_STORAGE_KEY, JSON.stringify(nextSnoozed));
+      changed = true;
+    }
+  } catch {
+    // Ignore storage quota errors.
+  }
+  if (changed) emitDismissedChange();
 }
 
 export function restoreAllDismissedDecisions(): void {

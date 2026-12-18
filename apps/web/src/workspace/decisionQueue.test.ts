@@ -129,4 +129,35 @@ describe("buildDecisionQueue", () => {
     expect(afterExpiry.items).toHaveLength(1);
     expect(afterExpiry.snoozedCount).toBe(0);
   });
+
+  it("keeps a pending question visible when an approval on the same thread with the same updatedAt is dismissed", () => {
+    const thread = {
+      id: "t-both" as ThreadId,
+      environmentId: envA,
+      projectId: projA,
+      title: "Approval then question",
+      hasPendingApprovals: true,
+      hasPendingUserInput: true,
+      updatedAt: "2026-12-16T12:00:00Z",
+    };
+
+    const initial = buildDecisionQueue({
+      threads: [thread],
+      quotaAlerts: [],
+      projectTitleOf: () => "Demo",
+    });
+    expect(initial.items).toHaveLength(1);
+    expect(initial.items[0]?.kind).toBe("approval");
+
+    const afterDismissApproval = buildDecisionQueue({
+      threads: [thread],
+      quotaAlerts: [],
+      projectTitleOf: () => "Demo",
+      dismissedKeys: new Set([initial.items[0]!.dismissKey]),
+    });
+
+    expect(afterDismissApproval.items).toHaveLength(1);
+    expect(afterDismissApproval.items[0]?.kind).toBe("question");
+    expect(afterDismissApproval.items[0]?.dismissKey).not.toBe(initial.items[0]!.dismissKey);
+  });
 });

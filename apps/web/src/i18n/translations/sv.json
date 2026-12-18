@@ -16522,6 +16522,7 @@
   "49413c094f376c9d": "Den här miljön kunde inte rapportera användning.",
   "78a3c5c5e2ef4710": "Den här anslutningen kan inte ändra trådar eller projekt.",
   "c3c37871e6b66c3d": "Read-only permission in this environment.",
+  "2d61e7e2db6db415": "Action was interrupted. Check the thread to verify the latest state.",
   "a78c8455ab1af621": "Det gick inte att skicka godkännandebeslutet.",
   "1f32b7e1e6d4ccc2": [
     "Declined request for \"",
@@ -16545,11 +16546,24 @@
     ],
     "\"."
   ],
+  "2afcab42fb6826b6": "Already handled",
+  "a0edf03e706fffa0": "Stale suggestion",
+  "d8d944d196bf409a": "Not relevant",
+  "840c1d1aa83924d4": "Wrong context",
   "27164853a02e45f0": "Approval required",
   "0ad4b4b2e27c9320": "Ignore",
+  "10117df64e752eff": "Snooze for 1 hour",
   "ebdacb96fa2d82b1": "Allow for session",
   "b3b64259d6648e1d": "Decline",
   "2d2814ca4841c714": "Open the thread to inspect and respond to this pending request.",
+  "c9e4c94faa492770": [
+    [
+      "_gt_1"
+    ],
+    " questions require your input"
+  ],
+  "ab7469fdf9840e0f": "Open the thread to answer all questions in one submission.",
+  "fa9bd1a16bc85e25": "Answer in thread",
   "470f6a02a8e09f00": "Write a quick reply...",
   "9a726dafca1759f6": "Reply",
   "20025080a6232b35": "Open the thread to review the latest state.",
@@ -16562,6 +16576,7 @@
   "41f15351cf357553": "Spaces",
   "6a08107c63873051": "Liquid Glass",
   "c1cd9d047be551f3": "T3 Flat",
+  "559b9c2584333c37": "View",
   "2a9c07a24fdd5586": "Dismiss receipt",
   "385273b4f0f6e0ff": "Needs You",
   "d3b1a4708d7d361e": [
@@ -16586,10 +16601,35 @@
   "e3269316584cf5ac": "Quotas",
   "4a1c344d4637031c": "No pending decisions",
   "07c86ec747aefdea": "Approvals, questions, review gates, and quota alerts will appear here.",
+  "eb9eb7241f8a04b2": [
+    "Ignored \"",
+    [
+      "_gt_1"
+    ],
+    "\""
+  ],
+  "1bf16329dc7f484b": [
+    "Snoozed \"",
+    [
+      "_gt_1"
+    ],
+    "\" · ",
+    [
+      "_gt_2"
+    ]
+  ],
+  "047a2bdbd8620c79": [
+    "Snoozed \"",
+    [
+      "_gt_1"
+    ],
+    "\""
+  ],
   "454f0bcff9a60feb": "Review task",
   "ea9bc046923d01b7": "Check usage",
   "0635b2d5968758f7": "Granska",
-  "10117df64e752eff": "Snooze for 1 hour",
+  "51a29b3c68459391": "Today index",
+  "db8ee78250a192b1": "Jump to decision",
   "67d2a63f7e9cb961": "Running now",
   "85b968996ca7dced": "No agents are actively running right now.",
   "37004fc77e82680d": "Project spaces",
@@ -16606,6 +16646,27 @@
     ],
     " open tasks"
   ],
+  "522757c2df4fcdbd": [
+    "In 1 hour (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "3417ca9a30f4ef6b": [
+    "Later today (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "8006f2f5dbdf9f97": [
+    "Tomorrow morning (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
   "f106926453c2eece": "WebGL2 Optical Engine Active",
   "8b4ed857a46680f8": "SVG Optical Refraction Active",
   "3a61f6217ab1f4fc": "CSS Material Fallback",
@@ -16619,6 +16680,13 @@
   "ef04ac378740260f": "Shift backdrop",
   "ed897df2c1993d99": "Project Pulse",
   "0958bc320b49585d": "Actual live state",
+  "5ab3d3460e5b22df": [
+    "Open board for ",
+    [
+      "_gt_1"
+    ]
+  ],
+  "8bd7c4a230951341": "Board",
   "27772aaeb1adf8a4": [
     [
       "_gt_1"
@@ -16631,12 +16699,27 @@
     ],
     " needs you"
   ],
-  "5689911f24ebad67": [
+  "e922b87e133321fd": [
     [
       "_gt_1"
     ],
-    " tasks"
+    " board tasks"
   ],
+  "4856825f8141a10d": "Select a project before starting a draft.",
+  "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+  "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+  "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
+  "dcfdc0815b8820fc": [
+    "Ask anything in ",
+    [
+      "_gt_1"
+    ],
+    "..."
+  ],
+  "f86ee6858c4069f0": "Select a project to start a draft...",
+  "579aee6d3c03fabd": "Target project",
+  "1d84355a723ccfc3": "Choose project...",
+  "9271f6464e102e5a": "Start thread",
   "915c92ecde05b381": "Väntar",
   "9f6c523d5c8281ea": "In progress",
   "a335848d945ea677": "Needs reverify",
@@ -16695,6 +16778,12 @@
   "00333f43ca5163ea": "Filter spaces...",
   "7396d44bd1e6a2d7": "Clear search",
   "e988bdd3e48abebd": "No matching project spaces.",
+  "5689911f24ebad67": [
+    [
+      "_gt_1"
+    ],
+    " tasks"
+  ],
   "2ea4df6052c2f2f1": "Select a project to inspect its persistent space.",
   "ef647317ba2cfb5d": [
     [
@@ -16709,6 +16798,23 @@
   "0b4ac8474da21f07": "Open lead thread",
   "2bc2c377d4799388": "Lead agent thread",
   "56798691386f2078": "Switching lead thread preserves all space tasks, threads, and decisions.",
+  "8b0efb03a4f5258b": "Space sections",
+  "2b484472070e9520": [
+    "Threads (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "f399ef751c816cb7": [
+    "Tasks (",
+    [
+      "_gt_1"
+    ],
+    ")"
+  ],
+  "1fe7c628f1ed2e26": "Handoffs & Harness",
+  "5d10a3131a8d5949": "Automatisering",
   "0f05fdd1f08d2a7a": [
     "Needs You in this space (",
     [
@@ -16764,9 +16870,10 @@
   "79c6c4e30c7d7400": "Project harness saved.",
   "dc7ffbb06f449671": "Inherits global defaults unless overridden here.",
   "4be63356312165c8": "Save harness",
+  "015ddc4d69d2ddea": "Project workflows & automation",
+  "e5cb524ed3c192b0": "Manage scheduled tasks and local workflow definitions for this workspace in Workflows.",
   "b555e5ca05217b0c": "Primary workspace navigation",
   "f91ce53d1b7e3647": "Review center",
-  "416a3b6f75fff723": "Optical lens",
   "fc080bc72540abe0": "Activity center",
   "c39444b244ca2f34": "Sidebar filter",
   "9e67c930999d4c56": "Activity filter",
@@ -16798,7 +16905,6 @@
   "4feda8a557b720cc": "Dispatch needs confirmation. Retry checks the same request.",
   "f72f36c80edb106b": "This task is being updated in another window.",
   "aeb7438b06b99553": "Orchestration view",
-  "8bd7c4a230951341": "Board",
   "4978153b67d3abc7": "Topology",
   "0bb229440fb631b5": "Ny uppgift",
   "ac2e0bb90771315e": "Could not read the saved task board.",
@@ -18989,7 +19095,6 @@
       }
     ]
   ],
-  "5d10a3131a8d5949": "Automatisering",
   "5582011065039481": "Agent",
   "d506b798402041ab": "Skicka nu",
   "0a390286be34ef82": "Sparar",
@@ -31387,12 +31492,6 @@
   ],
   "a8c47158ab868bc5": "Den stängs också av.",
   "83df3974f69b8f9e": "Kunde inte återställa leverantörsinstansen",
-  "9f06f839d33cb550": [
-    "Fler åtgärder för ",
-    [
-      "name"
-    ]
-  ],
   "0886ab613479add3": "Uppdaterar leverantörer",
   "70637b2572ccdabd": "Begränsade behörigheter",
   "edfb4e1dda239c75": [
@@ -31426,7 +31525,6 @@
     ],
     " till standard"
   ],
-  "f8527408fca331bd": "Delete provider",
   "5f4280344b1853ea": "Uppdatera leverantörsstatus",
   "2aa206bd0360e04e": [
     "Konfiguration av ",
@@ -34381,6 +34479,12 @@
   "6cb5f2443c1202cc": "Inga textgeneratorer än",
   "797a847b60405422": "Lägg till ett modell-API för att skriva trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent.",
   "6cd8b646b9e46f4f": "Av · ",
+  "9f06f839d33cb550": [
+    "Fler åtgärder för ",
+    [
+      "name"
+    ]
+  ],
   "0faf99576edf98ea": "Lägg till en textgenerator",
   "cb48e98d00817f82": "Skriver trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent. Din API-nyckel lagras i den här miljön.",
   "cb36fd455e309749": "Tjänst",
@@ -37915,6 +38019,14 @@
   "31d67745f32ff01e": "7 dagar",
   "034099202926ab1d": "30 dagar",
   "c641e18bae73f231": "90 dagar",
+  "8150d992887432e5": "工作流编辑器",
+  "18d869358b89a835": "本机编排",
+  "9deb2bad86df374c": "本机工作流编排",
+  "5e6a62226eaff947": "查看运行详情",
+  "08c12d7432f23732": "正在连接本机编排服务…",
+  "585b67006060baa0": "无法连接本机编排服务。请启动服务后重试。",
+  "432c675926b758c5": "重试",
+  "effc12bfd80f9471": "本机编排",
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
   "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",

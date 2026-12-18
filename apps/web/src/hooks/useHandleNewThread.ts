@@ -114,6 +114,11 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /** Optional local callback reporting whether `prompt` was written or skipped due to existing user content. */
+      onPromptSeedResult?: (result: {
+        readonly status: "seeded" | "preserved_existing";
+        readonly draftId: DraftId;
+      }) => void;
       /**
        * Opens the project's draft for this thread group, which joins the group when sent. It is
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
@@ -141,8 +146,12 @@ export function createNewThreadHandler(router: AnyRouter) {
     // Never over text the user wrote: a draft can gain some while this awaits.
     const seedPrompt = (draftId: DraftId) => {
       if (options?.prompt === undefined) return;
-      if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
+      if (composerDraftHasUserContent(getComposerDraft(draftId))) {
+        options.onPromptSeedResult?.({ status: "preserved_existing", draftId });
+        return;
+      }
       setPrompt(draftId, options.prompt);
+      options.onPromptSeedResult?.({ status: "seeded", draftId });
     };
     const currentRouteTarget = getCurrentRouteTarget();
     const carrySourceShell =
