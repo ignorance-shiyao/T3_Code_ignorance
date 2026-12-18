@@ -2,7 +2,7 @@ import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderInstanceId,
+  ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
@@ -88,6 +88,14 @@ import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 
 const ModelPickerSort = Schema.Literals(["default", "nameAsc", "nameDesc", "favorites"]);
+const ProviderOrderPreferences = Schema.Struct({
+  order: Schema.Array(ProviderInstanceId),
+});
+const DEFAULT_PROVIDER_ORDER_PREFERENCES: typeof ProviderOrderPreferences.Type = { order: [] };
+const ModelOrderPreferences = Schema.Struct({
+  order: Schema.Array(Schema.String),
+});
+const DEFAULT_MODEL_ORDER_PREFERENCES: typeof ModelOrderPreferences.Type = { order: [] };
 
 type ModelPickerItem = {
   slug: string;
@@ -420,14 +428,37 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     searchInputRef,
     keybindings: providedKeybindings,
     modelOptionsByInstance,
-    instanceEntries,
+    instanceEntries: rawInstanceEntries,
     getModelDisabledReason,
     onInstanceModelChange,
     onToggleModel,
     onRequestClose,
     onOpenProviderSetup,
   } = props;
+  const storageScope = props.environmentId ?? "unscoped";
+  const [providerOrderPrefs, setProviderOrderPrefs] = useLocalStorage(
+    `t3.providers.settings-order.v1:${storageScope}`,
+    DEFAULT_PROVIDER_ORDER_PREFERENCES,
+    ProviderOrderPreferences,
+  );
+  const [modelOrderPrefs, setModelOrderPrefs] = useLocalStorage(
+    `t3.model-picker.model-order.v1:${storageScope}`,
+    DEFAULT_MODEL_ORDER_PREFERENCES,
+    ModelOrderPreferences,
+  );
+  const instanceEntries = (() => {
+    if (providerOrderPrefs.order.length === 0) return rawInstanceEntries;
+    const rank = new Map(providerOrderPrefs.order.map((id, index) => [id, index] as const));
+    return rawInstanceEntries.toSorted(
+      (left, right) =>
+        (rank.get(left.instanceId) ?? Number.POSITIVE_INFINITY) -
+        (rank.get(right.instanceId) ?? Number.POSITIVE_INFINITY),
+    );
+  })();
   const [searchQuery, setSearchQuery] = useState("");
+  const draggedModelKeyRef = useRef<string | null>(null);
+  const [draggingModelKey, setDraggingModelKey] = useState<string | null>(null);
+  const [dragOverModelKey, setDragOverModelKey] = useState<string | null>(null);
   const modelListRef = useRef<LegendListRef | null>(null);
   const pickerContentRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this picker's mount to global keydown handlers
@@ -744,12 +775,21 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
   const [sortMode, setSortMode] = useLocalStorage(
-    `t3.model-picker.sort.v1:${props.environmentId ?? "unscoped"}`,
+    `t3.model-picker.sort.v1:${storageScope}`,
     "default" as typeof ModelPickerSort.Type,
     ModelPickerSort,
   );
   const orderPickerResults = (models: ModelPickerItem[]) => {
-    if (!props.docked || sortMode === "default") return models;
+    if (sortMode === "default") {
+      if (modelOrderPrefs.order.length === 0) return models;
+      const rank = new Map(modelOrderPrefs.order.map((key, index) => [key, index] as const));
+      return models.toSorted(
+        (left, right) =>
+          (rank.get(providerModelKey(left.instanceId, left.slug)) ?? Number.POSITIVE_INFINITY) -
+          (rank.get(providerModelKey(right.instanceId, right.slug)) ?? Number.POSITIVE_INFINITY),
+      );
+    }
+    if (!props.docked) return models;
     if (sortMode === "favorites") {
       const favorite = (model: ModelPickerItem) =>
         Number(favoritesSet.has(providerModelKey(model.instanceId, model.slug)));
@@ -766,15 +806,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     if (searchQuery.trim()) {
       const candidates =
         lockedProvider !== null ? result.filter((m) => matchesLockedProvider(m)) : result;
-      return orderPickerResults(rankModelPickerSearch(candidates, searchQuery, (model) => ({
-        name: model.name,
-        slug: model.slug,
-        ...(model.shortName ? { shortName: model.shortName } : {}),
-        ...(model.subProvider ? { subProvider: model.subProvider } : {}),
-        driverKind: model.driverKind,
-        providerDisplayName: model.instanceDisplayName,
-        isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
-      })));
+      return orderPickerResults(
+        rankModelPickerSearch(candidates, searchQuery, (model) => ({
+          name: model.name,
+          slug: model.slug,
+          ...(model.shortName ? { shortName: model.shortName } : {}),
+          ...(model.subProvider ? { subProvider: model.subProvider } : {}),
+          driverKind: model.driverKind,
+          providerDisplayName: model.instanceDisplayName,
+          isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
+        })),
+      );
     }
 
     if (lockedProvider !== null) result = result.filter(matchesLockedProvider);
@@ -791,12 +833,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       result = result.filter((m) => m.instanceId === selectedInstanceId);
     }
 
-    return orderPickerResults(sortProviderModelItems(result, {
-      favoriteModelKeys: favoritesSet,
-      groupFavorites: selectedInstanceId !== "favorites" && selectedInstanceId !== "all",
-      instanceOrder:
-        selectedInstanceId === "favorites" || selectedInstanceId === "all" ? instanceOrder : [],
-    }));
+    return orderPickerResults(
+      sortProviderModelItems(result, {
+        favoriteModelKeys: favoritesSet,
+        groupFavorites: selectedInstanceId !== "favorites" && selectedInstanceId !== "all",
+        instanceOrder:
+          selectedInstanceId === "favorites" || selectedInstanceId === "all" ? instanceOrder : [],
+      }),
+    );
   })();
 
   const [pickerView] = useLocalStorage(MODEL_PICKER_VIEW_KEY, "grid", ModelPickerViewSchema);
@@ -954,7 +998,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
     ))();
 
-  const flatTileGroups = isSearching || (sortMode !== "default" && (selectedInstanceId === "all" || selectedInstanceId === "favorites"));
+  const flatTileGroups =
+    isSearching ||
+    ((sortMode !== "default" || modelOrderPrefs.order.length > 0) &&
+      (selectedInstanceId === "all" || selectedInstanceId === "favorites"));
   const tileRows = tiled
     ? modelPickerTileRows(filteredItemKeys, (key) => {
         const model = filteredModelByKey.get(key);
@@ -989,6 +1036,84 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       .filter((entry) => shouldShowInstanceBadge(entry, instanceEntries))
       .map((entry) => entry.instanceId),
   );
+  const handleReorderProviders = (nextVisibleOrder: readonly ProviderInstanceId[]) => {
+    const visibleSet = new Set(nextVisibleOrder);
+    const preserved = providerOrderPrefs.order.filter((id) => !visibleSet.has(id));
+    setProviderOrderPrefs({ order: [...nextVisibleOrder, ...preserved] });
+  };
+
+  const canDragModels = !isSearching && visibleModels.length > 1;
+  const handleReorderModels = (sourceModelKey: string, targetModelKey: string) => {
+    if (sourceModelKey === targetModelKey) return;
+    const sourceParsed = parseModelPickerModelKey(sourceModelKey);
+    const targetParsed = parseModelPickerModelKey(targetModelKey);
+    if (!sourceParsed || !targetParsed) return;
+    const sourceKey = providerModelKey(sourceParsed.instanceId, sourceParsed.slug);
+    const targetKey = providerModelKey(targetParsed.instanceId, targetParsed.slug);
+    const visibleKeys = visibleModels.map((model) =>
+      providerModelKey(model.instanceId, model.slug),
+    );
+    const fromIndex = visibleKeys.indexOf(sourceKey);
+    const toIndex = visibleKeys.indexOf(targetKey);
+    if (fromIndex < 0 || toIndex < 0) return;
+    const reordered = [...visibleKeys];
+    const [moved] = reordered.splice(fromIndex, 1);
+    if (moved === undefined) return;
+    reordered.splice(toIndex, 0, moved);
+    const visibleSet = new Set(reordered);
+    const preserved = modelOrderPrefs.order.filter((key) => !visibleSet.has(key));
+    setModelOrderPrefs({ order: [...reordered, ...preserved] });
+    if (sortMode !== "default") setSortMode("default");
+  };
+
+  const startPointerModelDrag = (sourceModelKey: string, startEvent: React.PointerEvent) => {
+    const ownerWindow = startEvent.currentTarget.ownerDocument.defaultView;
+    const ownerDocument = startEvent.currentTarget.ownerDocument;
+    if (!ownerWindow) return;
+    draggedModelKeyRef.current = sourceModelKey;
+    setDraggingModelKey(sourceModelKey);
+    let activeTarget: string | null = null;
+
+    const resolveModelKeyAtPoint = (clientX: number, clientY: number): string | null => {
+      const elements = ownerDocument.elementsFromPoint(clientX, clientY);
+      for (const el of elements) {
+        if (!(el instanceof HTMLElement)) continue;
+        const row = el.closest<HTMLElement>("[data-model-row-key]");
+        const key = row?.dataset.modelRowKey;
+        if (key) return key;
+      }
+      return null;
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const targetKey = resolveModelKeyAtPoint(moveEvent.clientX, moveEvent.clientY);
+      const nextOver = targetKey && targetKey !== sourceModelKey ? targetKey : null;
+      if (nextOver !== activeTarget) {
+        activeTarget = nextOver;
+        setDragOverModelKey(nextOver);
+      }
+    };
+
+    const finish = (commit: boolean) => {
+      ownerWindow.removeEventListener("pointermove", onPointerMove, true);
+      ownerWindow.removeEventListener("pointerup", onPointerUp, true);
+      ownerWindow.removeEventListener("pointercancel", onPointerCancel, true);
+      draggedModelKeyRef.current = null;
+      setDraggingModelKey(null);
+      setDragOverModelKey(null);
+      if (commit && activeTarget && activeTarget !== sourceModelKey) {
+        handleReorderModels(sourceModelKey, activeTarget);
+      }
+    };
+
+    const onPointerUp = () => finish(true);
+    const onPointerCancel = () => finish(false);
+
+    ownerWindow.addEventListener("pointermove", onPointerMove, true);
+    ownerWindow.addEventListener("pointerup", onPointerUp, true);
+    ownerWindow.addEventListener("pointercancel", onPointerCancel, true);
+  };
+
   const modelListExtraData = {
     badgedInstanceIds,
     tileRows,
@@ -996,6 +1121,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    draggingModelKey,
+    dragOverModelKey,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -1091,6 +1218,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             instanceEntries={sidebarInstanceEntries}
             showFavorites
             showAll={showAllModels}
+            {...(!isLocked ? { onReorderProviders: handleReorderProviders } : {})}
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
@@ -1260,23 +1388,42 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 />
               </div>
               {props.docked ? (
-              <Menu>
-                <MenuTrigger render={
-                  <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Sort models`} />
-                }>
-                  <ArrowDownUpIcon />
-                </MenuTrigger>
-                <MenuPopup align="end" data-model-picker-option-menu>
-                  <MenuRadioGroup value={sortMode} onValueChange={(next) => {
-                    if (next === "default" || next === "nameAsc" || next === "nameDesc" || next === "favorites") setSortMode(next);
-                  }}>
-                    <MenuRadioItem value="default"><T>Default order</T></MenuRadioItem>
-                    <MenuRadioItem value="nameAsc"><T>Name A–Z</T></MenuRadioItem>
-                    <MenuRadioItem value="nameDesc"><T>Name Z–A</T></MenuRadioItem>
-                    <MenuRadioItem value="favorites"><T>Favorites first</T></MenuRadioItem>
-                  </MenuRadioGroup>
-                </MenuPopup>
-              </Menu>
+                <Menu>
+                  <MenuTrigger
+                    render={
+                      <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Sort models`} />
+                    }
+                  >
+                    <ArrowDownUpIcon />
+                  </MenuTrigger>
+                  <MenuPopup align="end" data-model-picker-option-menu>
+                    <MenuRadioGroup
+                      value={sortMode}
+                      onValueChange={(next) => {
+                        if (
+                          next === "default" ||
+                          next === "nameAsc" ||
+                          next === "nameDesc" ||
+                          next === "favorites"
+                        )
+                          setSortMode(next);
+                      }}
+                    >
+                      <MenuRadioItem value="default">
+                        <T>Default order</T>
+                      </MenuRadioItem>
+                      <MenuRadioItem value="nameAsc">
+                        <T>Name A–Z</T>
+                      </MenuRadioItem>
+                      <MenuRadioItem value="nameDesc">
+                        <T>Name Z–A</T>
+                      </MenuRadioItem>
+                      <MenuRadioItem value="favorites">
+                        <T>Favorites first</T>
+                      </MenuRadioItem>
+                    </MenuRadioGroup>
+                  </MenuPopup>
+                </Menu>
               ) : null}
               {props.docked ? props.searchActions : null}
             </div>
@@ -1381,6 +1528,35 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
+                    draggable={canDragModels}
+                    isDragging={draggingModelKey === modelKey}
+                    isDragOver={dragOverModelKey === modelKey}
+                    onPointerDragStart={(event) => startPointerModelDrag(modelKey, event)}
+                    onDragStart={() => {
+                      draggedModelKeyRef.current = modelKey;
+                      setDraggingModelKey(modelKey);
+                    }}
+                    onDragOver={() => {
+                      if (
+                        draggedModelKeyRef.current &&
+                        draggedModelKeyRef.current !== modelKey &&
+                        dragOverModelKey !== modelKey
+                      ) {
+                        setDragOverModelKey(modelKey);
+                      }
+                    }}
+                    onDrop={() => {
+                      const source = draggedModelKeyRef.current;
+                      draggedModelKeyRef.current = null;
+                      setDraggingModelKey(null);
+                      setDragOverModelKey(null);
+                      if (source) handleReorderModels(source, modelKey);
+                    }}
+                    onDragEnd={() => {
+                      draggedModelKeyRef.current = null;
+                      setDraggingModelKey(null);
+                      setDragOverModelKey(null);
+                    }}
                     onToggleFavorite={toggleFavorite}
                   />
                 );

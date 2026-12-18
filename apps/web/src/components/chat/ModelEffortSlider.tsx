@@ -47,7 +47,9 @@ export function ModelEffortSlider({
   const canAnimateDrag = webglGlassActive && !locked && max > 0;
   const dragging = canAnimateDrag && dragPointer !== null;
   const endDrag = (pointerId?: number) => {
-    setDragPointer((current) => (pointerId === undefined || pointerId === current ? null : current));
+    setDragPointer((current) =>
+      pointerId === undefined || pointerId === current ? null : current,
+    );
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settle the visual thumb if native range input loses its pointer or owning window
   useEffect(() => {
@@ -137,7 +139,7 @@ export function ModelEffortSlider({
           aria-hidden
           data-glass-host={webglGlassActive ? "" : undefined}
           className={cn(
-            "pointer-events-none absolute top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 motion-safe:transition-[left,width,height] motion-safe:duration-200 motion-safe:ease-out",
+            "pointer-events-none absolute top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-full motion-safe:transition-[left,width,height] motion-safe:duration-200 motion-safe:ease-out",
             webglGlassActive && dragging ? "h-6 w-9" : "size-(--thumb)",
           )}
           style={{ left: at(fraction) }}

@@ -59,7 +59,7 @@ import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { GripVerticalIcon, MoreVertical, PlusIcon } from "lucide-react";
+import { GripVerticalIcon, PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
@@ -107,7 +107,6 @@ import {
 } from "../ProviderUpdateLaunchNotification.logic";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   Empty,
   EmptyContent,
@@ -619,14 +618,13 @@ function SortableProviderRow({
           type="button"
           size="icon-xs"
           variant="ghost-muted"
-          className="cursor-grab touch-none active:cursor-grabbing"
+          className="size-5 min-h-5 min-w-5 cursor-grab touch-none active:cursor-grabbing"
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
           aria-label={label}
-          title={label}
         >
-          <GripVerticalIcon aria-hidden="true" />
+          <GripVerticalIcon className="size-3.5" aria-hidden="true" />
         </Button>,
       )}
     </div>
@@ -660,7 +658,6 @@ export function EnvironmentProviderSettings({
   const canAddProvider =
     !readOnly && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const canManageProviderInstances = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const [listPreferences, setListPreferences] = useLocalStorage(
     `t3.providers.settings-order.v1:${environmentId}`,
     DEFAULT_PROVIDER_LIST_PREFERENCES,
@@ -1143,49 +1140,7 @@ export function EnvironmentProviderSettings({
     mode: "list" | "editor",
     handle?: ReactNode,
   ) => {
-    const index = rows.indexOf(row);
-    const instance = row.explicitInstance ?? { driver: row.driver };
-    const name = providerInstanceName(instance);
-    const listAction =
-      mode === "list" && !readOnly ? (
-        <>
-          {handle}
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gt`More actions for ${{ name }}`}
-                />
-              }
-            >
-              <MoreVertical />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem disabled={index <= 0} onClick={() => moveInstance(row.instanceId, -1)}>
-                <T>Move up</T>
-              </MenuItem>
-              <MenuItem
-                disabled={index >= rows.length - 1}
-                onClick={() => moveInstance(row.instanceId, 1)}
-              >
-                <T>Move down</T>
-              </MenuItem>
-              {!row.isDefault &&
-              canManageProviderInstances &&
-              representativeProjectId === undefined ? (
-                <MenuItem
-                  variant="destructive"
-                  onClick={() => void deleteInstance(row.instanceId, instance)}
-                >
-                  <T>Delete provider</T>
-                </MenuItem>
-              ) : null}
-            </MenuPopup>
-          </Menu>
-        </>
-      ) : undefined;
+    const listAction = mode === "list" && !readOnly ? handle : undefined;
     const showProjectOverride =
       representativeProjectId !== undefined && supportsProjectProviderOverrides;
     return (

@@ -1,4 +1,20 @@
 import { Toolbar } from "@base-ui/react/toolbar";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -49,12 +65,15 @@ const PICKER_TOOLTIP_SIDE = "left" as const;
 const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 const RAIL_BUTTON_CLASS_NAME =
   "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
+const SIDEBAR_POINTER = { activationConstraint: { distance: 6 } };
+const SIDEBAR_DRAG_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
 
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   selected: boolean;
   hovered: boolean;
+  sortable: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
@@ -62,6 +81,10 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   onSelectInstance: (instanceId: ModelPickerTab) => void;
   setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
 }) {
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({
+    id: props.entry.instanceId,
+    disabled: !props.sortable,
+  });
   const isUnavailable = !isProviderInstancePickerReady(props.entry);
   const isContextDisabled = props.disabledInstanceIds?.has(props.entry.instanceId) ?? false;
   const unavailableSelectionIsReachable =
@@ -124,7 +147,17 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   const trigger = isDisabled ? <span className="relative block w-full">{button}</span> : button;
 
   return (
-    <div className="relative w-full" data-model-picker-provider={props.entry.instanceId}>
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        "relative w-full",
+        props.sortable && "touch-none",
+        isDragging && "z-40 rounded-md bg-popover/90 opacity-90 shadow-sm",
+      )}
+      data-model-picker-provider={props.entry.instanceId}
+      {...(props.sortable ? listeners : {})}
+    >
       <Tooltip>
         <TooltipTrigger render={trigger} />
         <TooltipPopup
@@ -151,6 +184,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
   /** Pins an Add provider action under the scrolling provider list. */
   onAddProvider?: () => void;
+  /** Reorders providers when the user drags icons vertically in the rail. */
+  onReorderProviders?: (nextOrder: readonly ProviderInstanceId[]) => void;
 }) {
   const m = useMessages();
   const showFavorites = props.showFavorites ?? true;
@@ -158,6 +193,17 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   const gt = useGT();
   const allLabel = gt`All models`;
   const sidebarContentRef = useRef<HTMLDivElement>(null);
+  const sensors = useSensors(useSensor(PointerSensor, SIDEBAR_POINTER));
+  const canReorderProviders =
+    props.onReorderProviders !== undefined && props.instanceEntries.length > 1;
+  const handleProviderDragEnd = (event: DragEndEvent) => {
+    if (!props.onReorderProviders || !event.over || event.active.id === event.over.id) return;
+    const ids = props.instanceEntries.map((entry) => entry.instanceId);
+    const oldIndex = ids.indexOf(event.active.id as ProviderInstanceId);
+    const newIndex = ids.indexOf(event.over.id as ProviderInstanceId);
+    if (oldIndex < 0 || newIndex < 0) return;
+    props.onReorderProviders(arrayMove(ids, oldIndex, newIndex));
+  };
   const [selectedIndicator, setSelectedIndicator] = useState<{
     top: number;
     height: number;
@@ -266,21 +312,34 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             </>
           ) : null}
 
-          {props.instanceEntries.map((entry) => (
-            <ModelPickerSidebarItem
-              key={entry.instanceId}
-              entry={entry}
-              instanceEntries={props.instanceEntries}
-              selected={props.selectedInstanceId === entry.instanceId}
-              hovered={hoveredInstanceId === entry.instanceId}
-              disabledInstanceIds={props.disabledInstanceIds}
-              selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
-              getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
-              messageResolver={m}
-              onSelectInstance={props.onSelectInstance}
-              setHoveredInstanceId={setHoveredInstanceId}
-            />
-          ))}
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={SIDEBAR_DRAG_MODIFIERS}
+            onDragEnd={handleProviderDragEnd}
+          >
+            <SortableContext
+              items={props.instanceEntries.map((entry) => entry.instanceId)}
+              strategy={verticalListSortingStrategy}
+            >
+              {props.instanceEntries.map((entry) => (
+                <ModelPickerSidebarItem
+                  key={entry.instanceId}
+                  entry={entry}
+                  instanceEntries={props.instanceEntries}
+                  selected={props.selectedInstanceId === entry.instanceId}
+                  hovered={hoveredInstanceId === entry.instanceId}
+                  sortable={canReorderProviders}
+                  disabledInstanceIds={props.disabledInstanceIds}
+                  selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
+                  getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
+                  messageResolver={m}
+                  onSelectInstance={props.onSelectInstance}
+                  setHoveredInstanceId={setHoveredInstanceId}
+                />
+              ))}
+            </SortableContext>
+          </DndContext>
         </div>
       </div>
       {props.onAddProvider ? (

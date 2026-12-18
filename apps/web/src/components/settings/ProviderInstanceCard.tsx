@@ -1233,7 +1233,14 @@ export function ProviderInstanceCard({
             aria-label={gt`Select ${{ provider: displayName }}`}
             aria-pressed={selected}
           />
-          {titleIconNode}
+          <span className="flex shrink-0 flex-col items-center justify-between gap-1 self-stretch">
+            {titleIconNode}
+            {listAction ? (
+              <span className="pointer-events-auto relative z-10 flex items-center">
+                {listAction}
+              </span>
+            ) : null}
+          </span>
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
@@ -1295,7 +1302,6 @@ export function ProviderInstanceCard({
               aria-label={gt`Enable ${{ provider: displayName }}`}
             />
           </ManagedControl>
-          {listAction}
         </span>
       </div>
     );

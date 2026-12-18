@@ -1,7 +1,7 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { StarIcon } from "lucide-react";
+import { GripVerticalIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
 import { Button } from "../ui/button";
@@ -35,6 +35,14 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  draggable?: boolean;
+  isDragOver?: boolean;
+  isDragging?: boolean;
+  onPointerDragStart?: (event: React.PointerEvent) => void;
+  onDragStart?: () => void;
+  onDragOver?: () => void;
+  onDrop?: () => void;
+  onDragEnd?: () => void;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
   const gt = useGT();
@@ -81,19 +89,45 @@ export const ModelListRow = memo(function ModelListRow(props: {
   const tone = modelTileTone(props.driverKind);
   const parts = modelTileParts(modelName);
   const repeatsModelName = parts.family === modelName;
+  const modelKey = modelPickerModelKey(props.instanceId, props.slug);
+  const dragProps = props.draggable
+    ? {
+        draggable: true,
+        onDragStart: (event: React.DragEvent) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", modelKey);
+          props.onDragStart?.();
+        },
+        onDragOver: (event: React.DragEvent) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          props.onDragOver?.();
+        },
+        onDrop: (event: React.DragEvent) => {
+          event.preventDefault();
+          props.onDrop?.();
+        },
+        onDragEnd: () => {
+          props.onDragEnd?.();
+        },
+      }
+    : undefined;
   const row = props.tile ? (
     <ComboboxItem
       variant="tile"
       hideIndicator
       selectedFill={false}
       index={props.index}
-      value={modelPickerModelKey(props.instanceId, props.slug)}
+      value={modelKey}
+      data-model-row-key={modelKey}
       disabled={Boolean(props.disabledReason)}
       className={cn(
         "group !min-w-0 max-w-full",
+        props.draggable && "cursor-grab active:cursor-grabbing",
         props.disabledReason &&
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
+      {...dragProps}
     >
       <div
         data-slot="model-picker-grid-card"
@@ -105,6 +139,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "group-hover:border-(--tile)/60 group-hover:shadow-md/10 motion-safe:group-hover:-translate-y-0.5",
           "group-data-highlighted:border-(--tile)/60 motion-safe:group-active:translate-y-0 motion-safe:group-active:scale-[.97]",
           props.isSelected ? "border-(--tile)" : "border-border/80",
+          props.isDragging && "opacity-60",
+          props.isDragOver && "ring-2 ring-primary ring-inset",
         )}
       >
         {parts.version ? (
@@ -168,7 +204,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
               aria-hidden
               className="grid size-5 shrink-0 place-items-center rounded-full bg-(--tile) text-white motion-safe:transition-[scale,opacity] motion-safe:duration-200 motion-safe:ease-out motion-safe:starting:scale-0 motion-safe:starting:opacity-0"
             >
-              <CenteredCheck className="size-3" />
+              <CenteredCheck className="size-3 text-white" />
             </span>
           ) : null}
         </div>
@@ -179,14 +215,22 @@ export const ModelListRow = memo(function ModelListRow(props: {
       hideIndicator
       selectedFill={false}
       index={props.index}
-      value={modelPickerModelKey(props.instanceId, props.slug)}
+      value={modelKey}
+      data-model-row-key={modelKey}
       disabled={Boolean(props.disabledReason)}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
         props.disabledReason &&
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
+      {...dragProps}
     >
+      {props.isDragOver ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-1 top-0 h-0.5 rounded-full bg-primary"
+        />
+      ) : null}
       {props.isSelected ? (
         <span
           aria-hidden
@@ -195,6 +239,27 @@ export const ModelListRow = memo(function ModelListRow(props: {
             modelTileAccent(props.driverKind),
           )}
         />
+      ) : null}
+      {props.draggable ? (
+        <span
+          aria-hidden
+          data-model-drag-handle=""
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            props.onPointerDragStart?.(event);
+          }}
+          onMouseDown={(event) => {
+            event.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+          }}
+          className="relative -ms-1 flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/45 transition-colors hover:text-foreground group-hover:text-muted-foreground/80 active:cursor-grabbing"
+        >
+          <GripVerticalIcon className="size-3.5 text-current" />
+        </span>
       ) : null}
       {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
       <ProviderInstanceIcon
@@ -209,7 +274,12 @@ export const ModelListRow = memo(function ModelListRow(props: {
         indicatorBackground="var(--popover)"
         badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
       />
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2 text-left",
+          props.isDragging && "opacity-60",
+        )}
+      >
         <div
           className={cn(
             "relative min-w-0 truncate text-sm leading-snug",
@@ -233,7 +303,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
               modelTileAccent(props.driverKind),
             )}
           >
-            <CenteredCheck className="size-2.5" />
+            <CenteredCheck className="size-2.5 text-white" />
           </span>
         ) : null}
         {props.subProvider ? (

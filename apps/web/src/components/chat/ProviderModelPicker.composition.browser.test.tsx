@@ -519,43 +519,162 @@ it.each([
           .toHaveTextContent("target");
       }
 
-    await userEvent.keyboard("{Escape}");
-    await expect.element(search).not.toBeInTheDocument();
-    await expect.element(trigger).toHaveFocus();
-  } finally {
-    if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
-    else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);
-    await act(() => updateUiStylePreferences(previousStyle));
-    await page.viewport(previousViewport.width, previousViewport.height);
-  }
-}, 20000);
+      await userEvent.keyboard("{Escape}");
+      await expect.element(search).not.toBeInTheDocument();
+      await expect.element(trigger).toHaveFocus();
+    } finally {
+      if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
+      else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);
+      await act(() => updateUiStylePreferences(previousStyle));
+      await page.viewport(previousViewport.width, previousViewport.height);
+    }
+  },
+  20000,
+);
 
-it.each([320, 390, 1280])("sorts the docked model list and grid with the same keyboard order at %i px", async (width) => {
+it.each([320, 390, 1280])(
+  "sorts the docked model list and grid with the same keyboard order at %i px",
+  async (width) => {
+    const sortKey = "t3.model-picker.sort.v1:unscoped";
+    const previousView = getLocalStorageItem(MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema);
+    await page.viewport(width, 800);
+    removeLocalStorageItem(sortKey);
+    try {
+      await using screen = await render(
+        <Picker
+          docked
+          keybindings={[
+            {
+              command: "modelPicker.jump.1",
+              shortcut: {
+                key: "1",
+                metaKey: true,
+                ctrlKey: false,
+                altKey: false,
+                shiftKey: false,
+                modKey: false,
+              },
+            },
+          ]}
+        />,
+      );
+      await page.getByRole("button", { name: "Choose model", exact: true }).click();
+      const sort = page.getByRole("button", { name: "Sort models", exact: true });
+      const names = () =>
+        page
+          .getByRole("option", { name: /Original model|Target model|Claude Sonnet/ })
+          .elements()
+          .map((item) =>
+            ["Original model", "Target model", "Claude Sonnet"].find((name) =>
+              item.textContent?.includes(name),
+            ),
+          );
+      await sort.click();
+      await page.getByRole("menuitemradio", { name: "Name A–Z", exact: true }).click();
+      await expect.poll(names).toEqual(["Claude Sonnet", "Original model", "Target model"]);
+      await expect
+        .element(screen.getByRole("status", { name: "Selected model" }))
+        .toHaveTextContent("original");
+      await page.getByRole("button", { name: "List view" }).click();
+      await expect.poll(names).toEqual(["Claude Sonnet", "Original model", "Target model"]);
+      await sort.click();
+      await page.getByRole("menuitemradio", { name: "Name Z–A", exact: true }).click();
+      await expect.poll(names).toEqual(["Target model", "Original model", "Claude Sonnet"]);
+      await userEvent.keyboard("{Meta>}1{/Meta}");
+      await expect
+        .element(screen.getByRole("status", { name: "Selected model" }))
+        .toHaveTextContent("target");
+      await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+    } finally {
+      removeLocalStorageItem(sortKey);
+      if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
+      else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);
+    }
+  },
+);
+
+it("reorders providers and models by dragging and persists both orders across reopen", async () => {
+  const providerOrderKey = "t3.providers.settings-order.v1:unscoped";
+  const modelOrderKey = "t3.model-picker.model-order.v1:unscoped";
   const sortKey = "t3.model-picker.sort.v1:unscoped";
   const previousView = getLocalStorageItem(MODEL_PICKER_VIEW_KEY, ModelPickerViewSchema);
-  await page.viewport(width, 800);
+  removeLocalStorageItem(providerOrderKey);
+  removeLocalStorageItem(modelOrderKey);
   removeLocalStorageItem(sortKey);
+  setLocalStorageItem(MODEL_PICKER_VIEW_KEY, "list", ModelPickerViewSchema);
   try {
-    await using screen = await render(<Picker docked keybindings={[
-      { command: "modelPicker.jump.1", shortcut: { key: "1", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, modKey: false } },
-    ]} />);
+    await using screen = await render(<Picker docked />);
     await page.getByRole("button", { name: "Choose model", exact: true }).click();
-    const sort = page.getByRole("button", { name: "Sort models", exact: true });
-    const names = () => page.getByRole("option", { name: /Original model|Target model|Claude Sonnet/ }).elements()
-      .map((item) => ["Original model", "Target model", "Claude Sonnet"].find((name) => item.textContent?.includes(name)));
-    await sort.click();
-    await page.getByRole("menuitemradio", { name: "Name A–Z", exact: true }).click();
-    await expect.poll(names).toEqual(["Claude Sonnet", "Original model", "Target model"]);
-    await expect.element(screen.getByRole("status", { name: "Selected model" })).toHaveTextContent("original");
-    await page.getByRole("button", { name: "List view" }).click();
-    await expect.poll(names).toEqual(["Claude Sonnet", "Original model", "Target model"]);
-    await sort.click();
-    await page.getByRole("menuitemradio", { name: "Name Z–A", exact: true }).click();
-    await expect.poll(names).toEqual(["Target model", "Original model", "Claude Sonnet"]);
-    await userEvent.keyboard("{Meta>}1{/Meta}");
-    await expect.element(screen.getByRole("status", { name: "Selected model" })).toHaveTextContent("target");
     await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+
+    const sidebarProviders = () =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-model-picker-sidebar] [data-model-picker-provider]:not([data-model-picker-provider="all"]):not([data-model-picker-provider="favorites"])',
+        ),
+      ).map((el) => el.dataset.modelPickerProvider);
+
+    const modelNames = () =>
+      page
+        .getByRole("option", { name: /Original model|Target model|Claude Sonnet/ })
+        .elements()
+        .map((item) =>
+          ["Original model", "Target model", "Claude Sonnet"].find((name) =>
+            item.textContent?.includes(name),
+          ),
+        );
+
+    expect(sidebarProviders()).toEqual(["codex", "claude"]);
+    expect(modelNames()).toEqual(["Original model", "Target model", "Claude Sonnet"]);
+
+    // Drag the second provider (claude) above the first provider (codex)
+    const firstProviderEl = document.querySelector<HTMLElement>(
+      '[data-model-picker-sidebar] [data-model-picker-provider="codex"]',
+    )!;
+    const secondProviderEl = document.querySelector<HTMLElement>(
+      '[data-model-picker-sidebar] [data-model-picker-provider="claude"]',
+    )!;
+    const r1 = firstProviderEl.getBoundingClientRect();
+    const r2 = secondProviderEl.getBoundingClientRect();
+    await userEvent.pointer([
+      { coords: { x: r2.left + r2.width / 2, y: r2.top + r2.height / 2 }, keys: "[MouseLeft>]" },
+      { coords: { x: r2.left + r2.width / 2, y: r2.top + r2.height / 2 - 12 } },
+      { coords: { x: r1.left + r1.width / 2, y: r1.top + r1.height / 2 } },
+      { coords: { x: r1.left + r1.width / 2, y: r1.top + r1.height / 2 }, keys: "[/MouseLeft]" },
+    ]);
+    await expect.poll(sidebarProviders).toEqual(["claude", "codex"]);
+
+    // Drag Target model above Claude Sonnet via HTML5 drag & drop
+    const targetOption = page.getByRole("option", { name: /Target model/ }).element();
+    const firstOption = page.getByRole("option", { name: /Claude Sonnet/ }).element();
+    const dt = new DataTransfer();
+    targetOption.dispatchEvent(
+      new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }),
+    );
+    firstOption.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }),
+    );
+    firstOption.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }),
+    );
+    targetOption.dispatchEvent(
+      new DragEvent("dragend", { bubbles: true, cancelable: true, dataTransfer: dt }),
+    );
+    await expect.poll(modelNames).toEqual(["Target model", "Claude Sonnet", "Original model"]);
+
+    // Clicking a reordered model still selects it normally
+    await page.getByRole("option", { name: /Target model/ }).click();
+    await expect
+      .element(screen.getByRole("status", { name: "Selected model" }))
+      .toHaveTextContent("target");
+
+    // Reopen and verify both custom orders persisted
+    await page.getByRole("button", { name: "Choose model", exact: true }).click();
+    await expect.poll(sidebarProviders).toEqual(["claude", "codex"]);
+    await expect.poll(modelNames).toEqual(["Target model", "Claude Sonnet", "Original model"]);
   } finally {
+    removeLocalStorageItem(providerOrderKey);
+    removeLocalStorageItem(modelOrderKey);
     removeLocalStorageItem(sortKey);
     if (previousView === null) removeLocalStorageItem(MODEL_PICKER_VIEW_KEY);
     else setLocalStorageItem(MODEL_PICKER_VIEW_KEY, previousView, ModelPickerViewSchema);

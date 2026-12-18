@@ -710,23 +710,38 @@ describe("provider list actions", () => {
     };
   }
 
-  const actionsFor = (name: string) =>
-    page.getByRole("button", { name: `More actions for ${name}`, exact: true });
+  const handleFor = (name: string) =>
+    page.getByRole("button", { name: `Drag to reorder ${name}`, exact: true });
   const ordered = () =>
     page
       .getByRole("button", { name: /Select (Alpha|Beta) fixture/ })
       .elements()
       .map((x) => x.getAttribute("aria-label"));
 
-  it("moves a provider by instance ID and keeps its position after remount", async () => {
+  it("places the drag handle at the bottom-left without a three-dot menu and reorders via keyboard", async () => {
     await seedList();
     try {
       await using first = await render(panel({ targetInstanceId: beta }));
       expect(ordered()).toEqual(["Select Alpha fixture", "Select Beta fixture"]);
-      const actions = actionsFor("Beta fixture");
-      (actions.element() as HTMLElement).focus();
-      await userEvent.keyboard("{Enter}");
-      await page.getByRole("menuitem", { name: "Move up", exact: true }).click();
+      await expect
+        .element(page.getByRole("button", { name: "More actions for Beta fixture", exact: true }))
+        .not.toBeInTheDocument();
+
+      const handle = handleFor("Beta fixture");
+      const toggle = page.getByRole("switch", { name: "Enable Beta fixture", exact: true });
+      const handleRect = handle.element().getBoundingClientRect();
+      const toggleRect = toggle.element().getBoundingClientRect();
+      const rowRect = handle
+        .element()
+        .closest('[data-slot="settings-row"]')!
+        .getBoundingClientRect();
+      expect(handleRect.left).toBeLessThan(toggleRect.left);
+      expect(handleRect.bottom).toBeGreaterThan(rowRect.top + rowRect.height / 2);
+
+      (handle.element() as HTMLElement).focus();
+      await userEvent.keyboard(" ");
+      await userEvent.keyboard("{ArrowUp}");
+      await userEvent.keyboard(" ");
       await expect.poll(ordered).toEqual(["Select Beta fixture", "Select Alpha fixture"]);
       await expect
         .element(page.getByRole("button", { name: "Select Beta fixture" }))
@@ -741,18 +756,20 @@ describe("provider list actions", () => {
     }
   });
 
-  it("truly removes a confirmed custom provider and does not offer an artificial deletion of the built-in slot", async () => {
+  it("truly removes a confirmed custom provider from the detail header and does not offer deletion on built-in slots", async () => {
     await seedList();
     await page.viewport(390, 844);
     try {
-      await using ui = await render(panel());
-      await actionsFor("Alpha fixture").click();
-      await page.getByRole("menuitem", { name: "Delete provider", exact: true }).click();
+      await using ui = await render(panel({ targetInstanceId: alpha }));
+      const deleteButton = page.getByRole("button", {
+        name: `Delete instance ${alpha}`,
+        exact: true,
+      });
+      await deleteButton.click();
       expect(state.confirm).toHaveBeenCalledOnce();
       expect(state.mutateProviderInstance).not.toHaveBeenCalled();
       state.confirm.mockResolvedValue(true);
-      await actionsFor("Alpha fixture").click();
-      await page.getByRole("menuitem", { name: "Delete provider", exact: true }).click();
+      await deleteButton.click();
       await vi.waitFor(() =>
         expect(state.mutateProviderInstance).toHaveBeenCalledExactlyOnceWith({
           operation: "remove",
@@ -760,19 +777,11 @@ describe("provider list actions", () => {
         }),
       );
 
-      await actionsFor("Codex").click();
+      await page.getByRole("button", { name: "Select Codex", exact: true }).click();
       await expect
-        .element(page.getByRole("menuitem", { name: "Delete provider", exact: true }))
+        .element(page.getByRole("button", { name: /^Delete instance / }))
         .not.toBeInTheDocument();
-      await expect
-        .element(page.getByRole("menuitem", { name: "Hide from provider list", exact: true }))
-        .not.toBeInTheDocument();
-      await userEvent.keyboard("{Escape}");
-      await expect
-        .element(page.getByRole("button", { name: "Select Codex", exact: true }))
-        .toBeVisible();
       expect(new Set(state.mutationEnvironmentIds)).toEqual(new Set(["remote-device"]));
-      // Simulate the updated settings snapshot from the native removal, not a client hide.
       const { [alpha]: _removed, ...providerInstances } = state.settings.providerInstances;
       state.settings = { ...state.settings, providerInstances };
       await ui[Symbol.asyncDispose]();
