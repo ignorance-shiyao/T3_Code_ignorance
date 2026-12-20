@@ -1,7 +1,7 @@
 From ae73a56eb56a8f09a5d7f17d0e8b5fb8823fcce8 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sun, 20 Dec 2026 15:00:57 +0800
-Subject: [PATCH 2/6] chore(web): update i18n translations for custom frontend
+Subject: [PATCH 2/7] chore(web): update i18n translations for custom frontend
 
 Regenerate i18n catalogs against upstream v0.1.18 and restore custom zh-CN translations.
 ---

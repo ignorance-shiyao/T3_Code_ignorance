@@ -1,7 +1,7 @@
 From 5abb213b9eebd3f62b8d3f55a4595966155a370b Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sun, 20 Dec 2026 15:00:59 +0800
-Subject: [PATCH 3/6] docs(web): add custom frontend roadmap, specs, and
+Subject: [PATCH 3/7] docs(web): add custom frontend roadmap, specs, and
  release engineering scripts
 
 Include ADE_ROADMAP.md, CHANGELOG.md, GLASSHOUSE_IMPLEMENTATION.md, ITERATION_PLAN.md, and release-engineering quality gate scripts.

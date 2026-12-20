@@ -1,7 +1,7 @@
 From e465ec7eac84a5024b6713d7ced2bda90cabd5a7 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <13855111342@163.com>
 Date: Sun, 20 Dec 2026 15:00:59 +0800
-Subject: [PATCH 4/6] test(web): add unit and browser regression tests for
+Subject: [PATCH 4/7] test(web): add unit and browser regression tests for
  custom frontend
 
 Keep custom regression coverage for sidebar working-thread pinning, docked model picker favorites/sorting, preview popout, and workspace interactions.
