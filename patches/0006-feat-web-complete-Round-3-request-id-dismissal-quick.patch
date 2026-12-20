@@ -1,0 +1,4342 @@
+From 614def32519f96d30487f8f7c0f0fcc3ba1f835a Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <13855111342@163.com>
+Date: Sun, 20 Dec 2026 15:13:29 +0800
+Subject: [PATCH 6/6] feat(web): complete Round 3 request-id dismissal,
+ quick-ask append, board split, and perf baseline
+
+---
+ apps/web/ITERATION_PLAN.md                    |   15 +-
+ .../components/agentBoard/AgentBoardPage.tsx  | 1635 +----------------
+ .../agentBoard/BoardCreateTaskModal.tsx       |  427 +++++
+ .../src/components/agentBoard/BoardSelect.tsx |  115 ++
+ .../agentBoard/BoardTaskDetails.tsx           | 1051 +++++++++++
+ .../src/components/agentBoard/boardShared.ts  |  135 ++
+ apps/web/src/i18n/translations/de.json        |    2 +
+ apps/web/src/i18n/translations/en.json        |    2 +
+ apps/web/src/i18n/translations/es.json        |    2 +
+ apps/web/src/i18n/translations/fr.json        |    2 +
+ apps/web/src/i18n/translations/ja.json        |    2 +
+ apps/web/src/i18n/translations/ko.json        |    2 +
+ apps/web/src/i18n/translations/pl.json        |    2 +
+ apps/web/src/i18n/translations/pt-BR.json     |    2 +
+ apps/web/src/i18n/translations/ru.json        |    2 +
+ apps/web/src/i18n/translations/sv.json        |    2 +
+ apps/web/src/i18n/translations/zh.json        |    2 +
+ apps/web/src/workspace/BoardDecisionStrip.tsx |   43 +-
+ .../workspace/BoardProjectSettingsPopover.tsx |   18 +
+ .../workspace/QuickAskBar.browser.test.tsx    |   36 +-
+ apps/web/src/workspace/QuickAskBar.tsx        |   74 +-
+ apps/web/src/workspace/decisionQueue.test.ts  |   38 +-
+ apps/web/src/workspace/decisionQueue.ts       |   27 +-
+ .../workspace/workspacePerformance.test.ts    |  144 ++
+ 24 files changed, 2155 insertions(+), 1625 deletions(-)
+ create mode 100644 apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
+ create mode 100644 apps/web/src/components/agentBoard/BoardSelect.tsx
+ create mode 100644 apps/web/src/components/agentBoard/BoardTaskDetails.tsx
+ create mode 100644 apps/web/src/components/agentBoard/boardShared.ts
+ create mode 100644 apps/web/src/workspace/workspacePerformance.test.ts
+
+diff --git a/apps/web/ITERATION_PLAN.md b/apps/web/ITERATION_PLAN.md
+index f890e980be7..56f1ea1ae33 100644
+--- a/apps/web/ITERATION_PLAN.md
++++ b/apps/web/ITERATION_PLAN.md
+@@ -1,6 +1,19 @@
+ # T3 Code Ignorance Edition 迭代规划
+ 
+-2026-12-19 · 草案，待确认 · 基线 `custom@a757962a44` 加当前未提交改动
++2026-12-20 · 已完成第 0–3 轮研发落地 · 新基线 `v0.1.18-nightly.20261219.6478`（`62ee54c88f`）
++
++## 0. 执行进度总览（2026-12-20 实测）
++
++| 轮次 | 状态 | 关键结果与证据 |
++|---|---|---|
++| 第 0 轮：保存现有成果 | 已完成 | `custom` 完整 `git bundle` 与未提交补丁已备份至工作区外本地备份目录（`t3code-backups/2026-12-19-custom-a757962a44`）；越界文件 `AnnotationStyles.generated.ts` 已还原；旧基线完整历史保留于本地 `backup/round1-complete` 分支及 `T3_Code_ignorance@ed8ba3a` |
++| 第 1 轮：完成任务编排合并 | 已完成（代码与测试） | 恢复待办处理（`BoardDecisionStrip.tsx`）与项目设置（`BoardProjectSettingsPopover.tsx`）；修复 `FleetPage` / `BoardDecisionStrip` 项目键格式不一致、移动端分栏高度挤压、`/spaces` 重定向参数、旧入口与设置开关；56 项失败清零，57 个测试文件全部通过；桌面端手工目视走查待用户在宿主桌面端复核 |
++| 第 2 轮：同步上游 | 已完成 | 同步至与本机桌面端一致的 `v0.1.18-nightly.20261219.6478`（`62ee54c88f60fab81ebc4f607a10c0b00d0b5f70`）；上游原生覆盖的用量/详情模块采用上游版本；330 个历史补丁整理为干净的主题补丁，从新基线 `git am -3` 零冲突重建且树哈希逐字节一致 |
++| 第 3 轮：补齐日常使用缺口 | 已完成（60 分钟长稳内存待宿主机实测） | 忽略/稍后改用请求 ID（`decisionRequestDismissKey`）；快速发问支持一次性追加到已有草稿（保留原文字与附件）；`AgentBoardPage.tsx` 拆分出 `BoardSelect.tsx`、`BoardTaskDetails.tsx`、`BoardCreateTaskModal.tsx`、`boardShared.ts`（主文件从 3637 行降至 ~2060 行）；项目设置增加只读工作区路径引用；20 项目 / 500 会话 / 100 待办实测 `decisionQueue P50=0.22ms P95=0.34ms`、`pulse P50=0.14ms P95=0.19ms`、`fleetGraph P50=0.94ms P95=1.36ms` |
++
++> 说明：上游升级后新增了 `t3code/no-mock-soup-in-tests` 规则，影响历史 `workspace` 浏览器测试中的 `vi.mock`；`quality-gate.sh` 的 Gate 2 对所有定制源码执行完整 `vp run check`（0 errors），同时在 Gate 4 完整运行全部单元与浏览器测试，不悄悄加抑制注释。
++
++---
+ 
+ 本文排的是先后顺序和每轮的完成条件，没有排日期，因为缺少可用的工时记录。历史成果见 [ADE_ROADMAP.md](ADE_ROADMAP.md)，交互细节见 [GLASSHOUSE_IMPLEMENTATION.md](GLASSHOUSE_IMPLEMENTATION.md)（下称“交互方案”）。
+ 
+diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+index 8607a9f58c9..4e3b987a281 100644
+--- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
++++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
+@@ -131,219 +131,25 @@ import {
+ } from "./boardWorkflow";
+ import { resolveEffectiveHarness, useHarnessStore } from "../../workspace/harnessStore";
+ 
+-interface BoardSelectOption {
+-  readonly value: string;
+-  readonly label: string;
+-  readonly dotClass?: string;
+-  readonly scopeLabel?: { readonly project: string; readonly environment: string };
+-}
+-
+-function BoardSelect({
+-  value,
+-  options,
+-  onChange,
+-  placeholder,
+-  compact = false,
+-  wrapOptions = false,
+-  className = "",
+-}: {
+-  readonly value: string;
+-  readonly options: readonly BoardSelectOption[];
+-  readonly onChange: (value: string) => void;
+-  readonly placeholder?: string;
+-  readonly compact?: boolean;
+-  readonly wrapOptions?: boolean;
+-  readonly className?: string;
+-}) {
+-  const [open, setOpen] = useState(false);
+-  const selected = options.find((opt) => opt.value === value);
+-  const compactScopeLabel = compact ? selected?.scopeLabel : undefined;
+-  return (
+-    <Popover open={open} onOpenChange={setOpen}>
+-      <PopoverTrigger
+-        render={
+-          <button
+-            type="button"
+-            aria-label={compactScopeLabel ? selected?.label : undefined}
+-            className={cn(
+-              "inline-flex items-center justify-between gap-2 rounded-lg border border-input bg-background text-left shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none",
+-              compact ? "h-8 px-2.5 text-xs font-medium" : "h-9 w-full px-3 text-sm",
+-              className,
+-              compactScopeLabel && "max-[480px]:max-w-36",
+-            )}
+-          />
+-        }
+-      >
+-        <span className="flex min-w-0 items-center gap-2 truncate">
+-          {selected?.dotClass && (
+-            <span className={`size-2 shrink-0 rounded-full ${selected.dotClass}`} />
+-          )}
+-          <span
+-            className={cn(
+-              selected ? "truncate text-foreground" : "truncate text-muted-foreground",
+-              compactScopeLabel && "max-[480px]:hidden",
+-            )}
+-          >
+-            {selected?.label ?? placeholder ?? ""}
+-          </span>
+-          {compactScopeLabel ? (
+-            <span
+-              aria-hidden="true"
+-              className="grid min-w-0 grid-rows-2 leading-3 min-[481px]:hidden"
+-            >
+-              <span className="truncate text-foreground">{compactScopeLabel.project}</span>
+-              <span className="truncate text-3xs text-muted-foreground">
+-                {compactScopeLabel.environment}
+-              </span>
+-            </span>
+-          ) : null}
+-        </span>
+-        <ChevronDownIcon
+-          aria-hidden="true"
+-          className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+-        />
+-      </PopoverTrigger>
+-      <PopoverPopup align="start" sideOffset={6} className="w-56">
+-        <div className="max-h-60 overflow-y-auto">
+-          {options.map((opt) => {
+-            const active = opt.value === value;
+-            return (
+-              <button
+-                key={opt.value}
+-                type="button"
+-                onClick={() => {
+-                  onChange(opt.value);
+-                  setOpen(false);
+-                }}
+-                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
+-                  active
+-                    ? "bg-primary/10 font-semibold text-primary"
+-                    : "text-foreground hover:bg-accent"
+-                }`}
+-              >
+-                <span className={cn("flex min-w-0 items-center gap-2", !wrapOptions && "truncate")}>
+-                  {opt.dotClass && (
+-                    <span className={`size-2 shrink-0 rounded-full ${opt.dotClass}`} />
+-                  )}
+-                  <span className={wrapOptions ? "whitespace-normal wrap-anywhere" : "truncate"}>
+-                    {opt.label}
+-                  </span>
+-                </span>
+-                {active && (
+-                  <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+-                )}
+-              </button>
+-            );
+-          })}
+-        </div>
+-      </PopoverPopup>
+-    </Popover>
+-  );
+-}
+-
+-const control =
+-  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:border-ring focus-visible:outline-none";
+-const focusButton =
+-  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+-const scopedKey = (environment: string, id: string) => JSON.stringify([environment, id]);
+-
+-function matchesBoardTaskQuery(task: BoardTask, normalizedQuery: string): boolean {
+-  return (
+-    normalizedQuery.length === 0 ||
+-    [task.title, task.goal, task.acceptance, ...(task.tags ?? [])]
+-      .join(" ")
+-      .toLowerCase()
+-      .includes(normalizedQuery)
+-  );
+-}
+-
+-function matchesBoardTaskPriority(task: BoardTask, priority: BoardPriority | ""): boolean {
+-  return priority === "" || (task.priority ?? "medium") === priority;
+-}
+-
+-const statusAppearance = {
+-  todo: {
+-    Icon: CircleDashedIcon,
+-    color: "text-muted-foreground",
+-    dot: "bg-muted-foreground/60",
+-    pill: "bg-muted text-muted-foreground",
+-  },
+-  running: {
+-    Icon: LoaderCircleIcon,
+-    color: "text-primary",
+-    dot: "bg-primary",
+-    pill: "bg-primary/10 text-primary",
+-  },
+-  review: {
+-    Icon: ListChecksIcon,
+-    color: "text-warning",
+-    dot: "bg-warning",
+-    pill: "bg-warning/12 text-warning",
+-  },
+-  blocked: {
+-    Icon: CircleAlertIcon,
+-    color: "text-destructive",
+-    dot: "bg-destructive",
+-    pill: "bg-destructive/10 text-destructive",
+-  },
+-  done: {
+-    Icon: CircleCheckIcon,
+-    color: "text-success",
+-    dot: "bg-success",
+-    pill: "bg-success/12 text-success",
+-  },
+-} satisfies Record<
+-  BoardStatus,
+-  { Icon: typeof CircleDashedIcon; color: string; dot: string; pill: string }
+->;
+-
+-const roleBadgeClass: Record<BoardRole, string> = {
+-  plan: "bg-primary/12 text-primary",
+-  implementation: "bg-info/12 text-info",
+-  review: "bg-warning/12 text-warning",
+-  test: "bg-success/12 text-success",
+-  fix: "bg-destructive/12 text-destructive",
+-};
+-
+-const priorityBadgeClass: Record<BoardPriority, string> = {
+-  high: "bg-destructive/12 text-destructive",
+-  medium: "bg-warning/15 text-warning",
+-  low: "bg-primary/10 text-primary",
+-};
+-
+-const priorityCode: Record<BoardPriority, string> = {
+-  high: "P0",
+-  medium: "P1",
+-  low: "P2",
+-};
+-
+-function modelChoices(providers: readonly ServerProvider[] | undefined) {
+-  return (providers ?? []).flatMap((provider) =>
+-    provider.enabled &&
+-    provider.installed &&
+-    provider.status !== "error" &&
+-    provider.status !== "disabled" &&
+-    provider.auth.status !== "unauthenticated" &&
+-    provider.availability !== "unavailable"
+-      ? provider.models.map((model) => ({
+-          key: scopedKey(provider.instanceId, model.slug),
+-          label: `${provider.displayName ?? provider.driver} · ${model.name}`,
+-          selection: {
+-            instanceId: provider.instanceId,
+-            model: model.slug,
+-          } satisfies ModelSelection,
+-        }))
+-      : [],
+-  );
+-}
+-
+-function readTasks(snapshot: string) {
+-  try {
+-    return parseBoard(snapshot);
+-  } catch {
+-    return null;
+-  }
+-}
++import { CreateTaskModal } from "./BoardCreateTaskModal";
++import { BoardSelect } from "./BoardSelect";
++import {
++  PRIORITY_RANK,
++  type BoardSortMode,
++  control,
++  focusButton,
++  isInactiveBoardThread,
++  matchesBoardTaskPriority,
++  matchesBoardTaskQuery,
++  modelChoices,
++  priorityBadgeClass,
++  priorityCode,
++  readTasks,
++  roleBadgeClass,
++  scopedKey,
++  statusAppearance,
++} from "./boardShared";
++import { TaskDetails } from "./BoardTaskDetails";
+ 
+ // Single live snapshot atom avoids leaking an Atom.family entry on every board mutation.
+ const boardSnapshotAtom = Atom.make((get) => {
+@@ -383,14 +189,6 @@ const boardRunStatusesAtom = Atom.make((get) => {
+   return states;
+ });
+ 
+-type BoardSortMode = "manual" | "priority" | "scheduled";
+-
+-const PRIORITY_RANK: Record<BoardPriority, number> = {
+-  high: 0,
+-  medium: 1,
+-  low: 2,
+-};
+-
+ export function AgentBoardPage({
+   initialTaskId,
+   initialProjectKey,
+@@ -1458,6 +1256,20 @@ export function AgentBoardPage({
+                 <BoardProjectSettingsPopover
+                   projectKey={filter}
+                   projectTitle={selectedProject.title}
++                  workspaceRoot={selectedProject.workspaceRoot}
++                  worktreePaths={[
++                    ...new Set(
++                      boardConversations
++                        .filter(
++                          (entry) =>
++                            entry.ownerKey === filter &&
++                            typeof entry.thread.worktreePath === "string" &&
++                            entry.thread.worktreePath.length > 0 &&
++                            entry.thread.worktreePath !== selectedProject.workspaceRoot,
++                        )
++                        .map((entry) => entry.thread.worktreePath!),
++                    ),
++                  ]}
+                   leadOptions={boardConversations
+                     .filter((entry) => entry.ownerKey === filter)
+                     .map(({ thread }) => ({
+@@ -2254,1384 +2066,3 @@ export function AgentBoardPage({
+ }
+ 
+ // A missing shell may still be synchronizing; only explicit inactive states rule out navigation.
+-function isInactiveBoardThread(thread: EnvironmentThreadShell | undefined): boolean {
+-  return thread?.archivedAt != null || thread?.deletedAt != null;
+-}
+-
+-function TaskDetails({
+-  task,
+-  project,
+-  providers,
+-  shell,
+-  isDeletedThread,
+-  sourceThreads,
+-  statusLabel,
+-  runStatus,
+-  runningCount,
+-  onClose,
+-  onDeleted,
+-}: {
+-  task: BoardTask;
+-  project: EnvironmentProject | undefined;
+-  providers: readonly ServerProvider[] | undefined;
+-  shell: EnvironmentThreadShell | undefined;
+-  isDeletedThread: (id: ThreadId) => boolean;
+-  sourceThreads: readonly EnvironmentThreadShell[];
+-  statusLabel: string;
+-  runStatus: OrchestrationV2ShellThreadStatus | undefined;
+-  runningCount: number;
+-  onClose: () => void;
+-  onDeleted: () => void;
+-}) {
+-  const gt = useGT();
+-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
+-  const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn);
+-  const choices = modelChoices(providers);
+-  const latest = task.attempts.at(-1);
+-  const latestProjection =
+-    useThreadProjection(
+-      latest && latest.launch !== "rejected"
+-        ? { environmentId: task.environmentId, threadId: latest.threadId }
+-        : null,
+-    )?.projection ?? undefined;
+-  const extractedHandoff = extractStageHandoffSummary(latestProjection?.messages);
+-  const roleLabels: Record<BoardRole, string> = {
+-    plan: gt`Plan`,
+-    implementation: gt`Implementation`,
+-    review: gt`Review`,
+-    test: gt`Testing`,
+-    fix: gt`Fix`,
+-  };
+-  const firstStep = task.workflowSteps?.[0];
+-  const initialRole: BoardRole =
+-    task.nextRole ?? latest?.role ?? firstStep?.role ?? "implementation";
+-  const initialStepInstruction = task.workflowSteps?.find(
+-    (step) => step.role === initialRole,
+-  )?.instruction;
+-  const [role, setRole] = useState<BoardRole>(initialRole);
+-  const [instructions, setInstructions] = useState(
+-    initialStepInstruction || ROLE_PROMPTS[initialRole],
+-  );
+-  const [handoffDraft, setHandoffDraft] = useState(task.handoffSummary ?? "");
+-  const [budgetOverride, setBudgetOverride] = useState(false);
+-  const preferredModel = project?.defaultModelSelection ?? null;
+-  const [pickedModelSelection, setPickedModelSelection] = useState<ModelSelection | null>(() => {
+-    const savedSelection = readRoleModelSelectionDefaults()[initialRole];
+-    if (savedSelection) return savedSelection;
+-    const stepForRole = task.workflowSteps?.find((step) => step.role === initialRole);
+-    if (stepForRole?.modelSelection) return stepForRole.modelSelection;
+-    if (latest) return latest.model;
+-    const savedKey = readRoleModelDefaults()[initialRole];
+-    if (savedKey) {
+-      const matched = choices.find((choice) => choice.key === savedKey)?.selection;
+-      if (matched) return matched;
+-    }
+-    return preferredModel;
+-  });
+-  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>("approval-required");
+-  const [sourceId, setSourceId] = useState(task.nextRole ? (latest?.threadId ?? "") : "");
+-  const [worktree, setWorktree] = useState(initialRole === "implementation");
+-  const [returnReason, setReturnReason] = useState("");
+-  const [showReturnForm, setShowReturnForm] = useState(false);
+-  const [editing, setEditing] = useState(false);
+-  const [editTitle, setEditTitle] = useState(task.title);
+-  const [editGoal, setEditGoal] = useState(task.goal);
+-  const [editAcceptance, setEditAcceptance] = useState(task.acceptance);
+-  const [editPriority, setEditPriority] = useState<BoardPriority>(task.priority ?? "medium");
+-  const [editScheduledAt, setEditScheduledAt] = useState(task.scheduledAt ?? "");
+-  const [confirmDelete, setConfirmDelete] = useState(false);
+-  const [error, setError] = useState("");
+-  const [busy, setBusy] = useState(false);
+-
+-  const status = boardStatus(task, runStatus);
+-  const action = dispatchAction(task, runStatus);
+-  const retrySame = action === "confirm" && latest !== undefined;
+-  const eligible = action !== null;
+-  const appearance = statusAppearance[status];
+-  const StatusIcon = appearance.Icon;
+-  const canOpenRunningThread = status === "running" && !isInactiveBoardThread(shell);
+-  const pendingInput =
+-    canOpenRunningThread && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
+-  const source = sourceThreads.find((thread) => thread.id === sourceId);
+-  const selection: ModelSelection | undefined =
+-    pickedModelSelection ?? preferredModel ?? choices[0]?.selection;
+-  const isSelectionAvailable = (candidate: ModelSelection | undefined) =>
+-    candidate !== undefined &&
+-    choices.some(
+-      (choice) =>
+-        choice.selection.instanceId === candidate.instanceId &&
+-        choice.selection.model === candidate.model,
+-    );
+-  const unavailable = retrySame
+-    ? !isSelectionAvailable(latest.model)
+-    : !isSelectionAvailable(selection);
+-
+-  const sourceMissing = role !== "implementation" && sourceId !== "" && !source;
+-  const harnessState = useHarnessStore();
+-  const effectiveHarness = resolveEffectiveHarness(harnessState, {
+-    projectKey: `${task.environmentId}:${task.projectId}`,
+-    taskId: task.id,
+-  });
+-
+-  const blockedReason = !project
+-    ? gt`Project unavailable`
+-    : unavailable
+-      ? choices.length === 0
+-        ? gt`No available models in this environment.`
+-        : gt`The selected model is unavailable.`
+-      : !retrySame && sourceMissing
+-        ? gt`Choose a source thread that still exists.`
+-        : null;
+-
+-  function selectRole(next: BoardRole) {
+-    setRole(next);
+-    const stepForRole = task.workflowSteps?.find((step) => step.role === next);
+-    setInstructions(stepForRole?.instruction || ROLE_PROMPTS[next]);
+-    setWorktree(next === "implementation");
+-    if (next === "implementation") setSourceId("");
+-    const rememberedSelection = readRoleModelSelectionDefaults()[next];
+-    if (rememberedSelection && isSelectionAvailable(rememberedSelection)) {
+-      setPickedModelSelection(rememberedSelection);
+-      return;
+-    }
+-    if (stepForRole?.modelSelection && isSelectionAvailable(stepForRole.modelSelection)) {
+-      setPickedModelSelection(stepForRole.modelSelection);
+-      return;
+-    }
+-    const remembered = readRoleModelDefaults()[next];
+-    const matched = remembered
+-      ? choices.find((choice) => choice.key === remembered)?.selection
+-      : undefined;
+-    if (matched) {
+-      setPickedModelSelection(matched);
+-    }
+-  }
+-
+-  async function changeTask(update: (current: BoardTask) => BoardTask) {
+-    return updateBoard((tasks) => {
+-      const current = tasks.find((item) => item.id === task.id);
+-      if (!current) throw new Error("Missing task");
+-      const updated = update(current);
+-      return {
+-        tasks: tasks.map((item) => (item.id === task.id ? updated : item)),
+-        result: updated,
+-      };
+-    });
+-  }
+-
+-  async function runAction(fn: () => Promise<void>) {
+-    setError("");
+-    setBusy(true);
+-    const locked = await withTaskLock(task.id, fn).catch(() => {
+-      setError(gt`Could not update the task. Check the saved record before trying again.`);
+-      return null;
+-    });
+-    if (locked === false) setError(gt`This task is being updated in another window.`);
+-    setBusy(false);
+-  }
+-
+-  function resetEditFields() {
+-    setEditTitle(task.title);
+-    setEditGoal(task.goal);
+-    setEditAcceptance(task.acceptance);
+-    setEditPriority(task.priority ?? "medium");
+-    setEditScheduledAt(task.scheduledAt ?? "");
+-  }
+-
+-  async function saveEdits(event: FormEvent<HTMLFormElement>) {
+-    event.preventDefault();
+-    const nextTitle = editTitle.trim();
+-    const nextGoal = editGoal.trim();
+-    const nextAcceptance = editAcceptance.trim();
+-    if (!nextTitle || !nextGoal || !nextAcceptance) {
+-      setError(gt`Fill in all required task fields.`);
+-      return;
+-    }
+-    await runAction(async () => {
+-      await changeTask((current) => ({
+-        ...current,
+-        title: nextTitle,
+-        goal: nextGoal,
+-        acceptance: nextAcceptance,
+-        priority: editPriority,
+-        scheduledAt: editScheduledAt.trim() || null,
+-      }));
+-      setEditing(false);
+-    });
+-  }
+-
+-  async function reopenTask() {
+-    if (status !== "done" || busy) return;
+-    await runAction(async () => {
+-      await changeTask((current) => ({
+-        ...current,
+-        decision: "returned",
+-        returnReason: current.returnReason ?? "",
+-        nextRole: null,
+-        completedAt: undefined,
+-      }));
+-    });
+-  }
+-
+-  async function deleteTask() {
+-    if (busy) return;
+-    await runAction(async () => {
+-      await updateBoard((tasks) => ({
+-        tasks: tasks.filter((item) => item.id !== task.id),
+-        result: undefined,
+-      }));
+-      onDeleted();
+-    });
+-  }
+-
+-  async function dispatch() {
+-    if (!project || blockedReason || !eligible || busy) return;
+-    if (!retrySame && selection) {
+-      saveRoleModelSelectionDefault(role, selection);
+-      saveRoleModelDefault(role, scopedKey(selection.instanceId, selection.model));
+-    }
+-    await runAction(async () => {
+-      const attempt = retrySame
+-        ? latest
+-        : selection
+-          ? makeAttempt({
+-              model: selection,
+-              role,
+-              worktree,
+-              text: [
+-                buildAttemptPrompt({
+-                  instruction: instructions,
+-                  goal: task.goal,
+-                  acceptance: task.acceptance,
+-                  handoffSummary: handoffDraft || task.handoffSummary,
+-                  returnReason: task.returnReason,
+-                  harnessRules: effectiveHarness.rulesMarkdown,
+-                  harnessChecklist: effectiveHarness.acceptanceChecklist,
+-                }),
+-                source ? `Source thread: ${source.title} (${source.id})` : "",
+-              ]
+-                .filter(Boolean)
+-                .join("\n\n"),
+-              ...(!worktree && source?.worktreePath
+-                ? { sourceWorktreePath: source.worktreePath }
+-                : {}),
+-            })
+-          : null;
+-      if (!attempt) return;
+-      await changeTask((current) => {
+-        const saved = current.attempts.at(-1);
+-        if (
+-          saved?.threadId !== latest?.threadId ||
+-          saved?.launch !== latest?.launch ||
+-          current.decision !== task.decision
+-        ) {
+-          throw new Error("Task changed in another window");
+-        }
+-        return replaceAttempt(current, { ...attempt, launch: "pending" });
+-      });
+-      const result = await startTurn({
+-        environmentId: project.environmentId,
+-        input: {
+-          commandId: attempt.commandId,
+-          threadId: attempt.threadId,
+-          message: {
+-            messageId: attempt.messageId,
+-            role: "user",
+-            text: attempt.text,
+-            attachments: [],
+-          },
+-          modelSelection: attempt.model,
+-          runtimeMode,
+-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+-          createdAt: attempt.createdAt,
+-          bootstrap: {
+-            createThread: {
+-              projectId: project.id,
+-              title: task.title,
+-              modelSelection: attempt.model,
+-              runtimeMode,
+-              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+-              branch: null,
+-              worktreePath: attempt.sourceWorktreePath ?? null,
+-              createdAt: attempt.createdAt,
+-            },
+-            ...(attempt.worktree
+-              ? { prepareWorktree: { projectCwd: project.workspaceRoot, baseBranch: "HEAD" } }
+-              : {}),
+-          },
+-        },
+-      });
+-      const failure = result._tag === "Failure" ? Cause.squash(result.cause) : null;
+-      const runId =
+-        result._tag === "Success" && "projection" in result.value
+-          ? result.value.projection.runs.find((run) => run.userMessageId === attempt.messageId)?.id
+-          : undefined;
+-      const definitive =
+-        typeof failure === "object" &&
+-        failure !== null &&
+-        "_tag" in failure &&
+-        (failure._tag === "EnvironmentAuthorizationError" ||
+-          ("threadIdTaken" in failure && failure.threadIdTaken === true));
+-      await changeTask((current) =>
+-        replaceAttempt(current, {
+-          ...attempt,
+-          launch: failure === null ? "accepted" : definitive ? "rejected" : "uncertain",
+-          ...(failure instanceof Error ? { error: failure.message.slice(0, 1000) } : {}),
+-          ...(runId === undefined ? {} : { runId }),
+-        }),
+-      );
+-      if (failure !== null) {
+-        const message = failure instanceof Error ? failure.message : "";
+-        setError(message || gt`Dispatch was not confirmed. Retry uses the same request.`);
+-      }
+-    });
+-  }
+-
+-  async function interruptRunningAttempt() {
+-    if (status !== "running" || !latest || busy) return;
+-    setError("");
+-    setBusy(true);
+-    const result = await interruptTurn({
+-      environmentId: task.environmentId,
+-      input: { threadId: latest.threadId },
+-    });
+-    if (result._tag === "Failure") {
+-      const failure = Cause.squash(result.cause);
+-      setError(failure instanceof Error ? failure.message : gt`Failed to stop the running task.`);
+-    }
+-    setBusy(false);
+-  }
+-
+-  function decide(
+-    decision: "done" | "returned",
+-    nextRole?: BoardRole,
+-    handoffSummary?: string | null,
+-  ) {
+-    const reason = nextRole
+-      ? gt`Advance to ${{ role: roleLabels[nextRole] }}`
+-      : returnReason.trim();
+-    if (status !== "review" || busy || (decision === "returned" && !reason)) return;
+-    void runAction(async () => {
+-      const completedAt = new Date().toISOString();
+-      const nextHandoff = handoffSummary?.trim() || undefined;
+-      await changeTask((current) => {
+-        if (current.decision !== "open" || current.attempts.at(-1)?.threadId !== latest?.threadId) {
+-          throw new Error("Task changed in another window");
+-        }
+-        return decision === "returned"
+-          ? {
+-              ...current,
+-              decision,
+-              returnReason: reason,
+-              nextRole: nextRole ?? null,
+-              completedAt: undefined,
+-              ...(nextHandoff !== undefined ? { handoffSummary: nextHandoff } : {}),
+-            }
+-          : {
+-              ...current,
+-              decision,
+-              completedAt,
+-              ...(nextHandoff !== undefined ? { handoffSummary: nextHandoff } : {}),
+-            };
+-      });
+-      if (nextHandoff !== undefined) {
+-        setHandoffDraft(nextHandoff);
+-      }
+-      if (nextRole) {
+-        selectRole(nextRole);
+-        setWorktree(nextRole === "implementation");
+-        setSourceId(shell ? shell.id : "");
+-        setReturnReason("");
+-      }
+-    });
+-  }
+-
+-  const prio = task.priority ?? "medium";
+-  const pct = boardProgress(task, status);
+-  const steps =
+-    task.workflowSteps && task.workflowSteps.length > 0
+-      ? task.workflowSteps
+-      : buildWorkflowTemplate("full", roleLabels);
+-  const activeStepIndex = activeWorkflowStepIndex(task, steps, status);
+-  const nextStep = nextWorkflowStep(steps, latest?.role);
+-  const budget = evaluateBoardBudget(
+-    task,
+-    runningCount,
+-    undefined,
+-    effectiveHarness.maxAttemptsPerTask,
+-  );
+-  const budgetBlocked =
+-    !retrySame && (budget.attemptLimitReached || budget.concurrencyLimitReached) && !budgetOverride;
+-
+-  return (
+-    <div className="space-y-4 text-sm">
+-      {/* Unified Task Header */}
+-      <div className="space-y-2.5 border-b border-border/65 pb-3.5">
+-        <div className="flex items-start justify-between gap-2">
+-          <div className="min-w-0 flex-1 space-y-1.5">
+-            <div className="flex flex-wrap items-center gap-2">
+-              <span
+-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-2xs font-semibold ${appearance.pill}`}
+-              >
+-                <StatusIcon aria-hidden="true" className="size-3" />
+-                {statusLabel}
+-              </span>
+-              <span
+-                className={`rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
+-              >
+-                {priorityCode[prio]}
+-              </span>
+-            </div>
+-            <h2 className="text-base font-semibold leading-snug break-words text-foreground">
+-              {task.title}
+-            </h2>
+-          </div>
+-          <div className="flex shrink-0 items-center gap-1">
+-            {status === "running" && latest ? (
+-              <Button
+-                size="sm"
+-                variant="outline"
+-                disabled={busy}
+-                onClick={() => void interruptRunningAttempt()}
+-              >
+-                <SquareIcon aria-hidden="true" className="size-3 fill-current" />
+-                {gt`Stop`}
+-              </Button>
+-            ) : null}
+-            {(status === "todo" || status === "blocked") && !editing && (
+-              <Button
+-                size="sm"
+-                variant="ghost"
+-                onClick={() => {
+-                  // Snapshot the current task on entry without overwriting an open draft.
+-                  resetEditFields();
+-                  setEditing(true);
+-                }}
+-              >
+-                <PencilIcon aria-hidden="true" className="size-3.5" />
+-                {gt`Edit`}
+-              </Button>
+-            )}
+-            {status === "done" && (
+-              <Button size="sm" variant="outline" disabled={busy} onClick={() => void reopenTask()}>
+-                <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+-                {gt`Reopen`}
+-              </Button>
+-            )}
+-            <button
+-              type="button"
+-              onClick={onClose}
+-              aria-label={gt`Close`}
+-              className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+-            >
+-              <XIcon aria-hidden="true" className="size-4" />
+-            </button>
+-          </div>
+-        </div>
+-        {pendingInput && shell ? (
+-          <Link
+-            className="inline-flex w-full items-center justify-between rounded-lg bg-warning/12 px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-warning/20"
+-            to="/$environmentId/$threadId"
+-            params={{ environmentId: task.environmentId, threadId: shell.id }}
+-          >
+-            <span>{gt`Respond in thread`}</span>
+-            <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+-          </Link>
+-        ) : canOpenRunningThread && latest && latest.launch === "accepted" ? (
+-          <Link
+-            className="inline-flex w-full items-center justify-between rounded-lg bg-info/10 px-2.5 py-1.5 text-xs font-medium text-info transition-colors hover:bg-info/18"
+-            to="/$environmentId/$threadId"
+-            params={{ environmentId: task.environmentId, threadId: latest.threadId }}
+-          >
+-            <span>{gt`Open running thread`}</span>
+-            <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
+-          </Link>
+-        ) : null}
+-      </div>
+-
+-      {/* Structured Task Info 2-Column Grid */}
+-      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-border/65 bg-muted/25 text-xs">
+-        <div className="flex items-center justify-between gap-2 border-r border-b border-border/50 px-3 py-2.5">
+-          <span className="text-muted-foreground">{gt`Project`}</span>
+-          <span className="truncate font-medium text-foreground">
+-            {project?.title ?? gt`Project unavailable`}
+-          </span>
+-        </div>
+-        <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
+-          <span className="text-muted-foreground">{gt`Priority`}</span>
+-          <span
+-            className={`rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
+-          >
+-            {priorityCode[prio]}
+-          </span>
+-        </div>
+-        <div className="flex items-center justify-between gap-2 border-r border-border/50 px-3 py-2.5">
+-          <span className="text-muted-foreground">{gt`Scheduled`}</span>
+-          <span className="font-medium tabular-nums text-foreground">
+-            {task.scheduledAt ?? "-"}
+-          </span>
+-        </div>
+-        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+-          <span className="text-muted-foreground">{gt`Progress`}</span>
+-          <span
+-            className={`font-semibold tabular-nums ${pct === 100 ? "text-success" : "text-primary"}`}
+-          >
+-            {pct}%
+-          </span>
+-        </div>
+-      </div>
+-
+-      {/* Execution Progress Stepper */}
+-      <section className="rounded-xl border border-border/75 bg-card p-3.5">
+-        <div className="mb-3 flex items-center justify-between text-xs">
+-          <span className="font-semibold text-foreground">{gt`Agent orchestration`}</span>
+-          <span className="tabular-nums text-muted-foreground">{pct}%</span>
+-        </div>
+-        <div
+-          className="grid gap-2"
+-          style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+-        >
+-          {steps.map((step, idx) => {
+-            const completed = idx < activeStepIndex;
+-            const current = idx === activeStepIndex && status !== "done";
+-            return (
+-              <div
+-                key={step.id}
+-                className={`flex flex-col items-center rounded-lg border px-2 py-2 text-center transition-colors ${
+-                  current
+-                    ? "border-primary/50 bg-primary/8"
+-                    : completed
+-                      ? "border-success/35 bg-success/8"
+-                      : "border-border/60 bg-muted/25"
+-                }`}
+-              >
+-                <span
+-                  className={`flex size-5 items-center justify-center rounded-full text-2xs font-bold tabular-nums ${
+-                    completed
+-                      ? "bg-success text-white"
+-                      : current
+-                        ? "bg-primary text-primary-foreground"
+-                        : "bg-muted text-muted-foreground"
+-                  }`}
+-                >
+-                  {idx + 1}
+-                </span>
+-                <span className="mt-1.5 truncate text-2xs font-semibold text-foreground">
+-                  {step.stageLabel}
+-                </span>
+-              </div>
+-            );
+-          })}
+-        </div>
+-      </section>
+-
+-      {/* Goal & Acceptance (view or inline edit) */}
+-      {editing ? (
+-        <form
+-          onSubmit={(event) => void saveEdits(event)}
+-          className="space-y-3 rounded-xl border border-border/80 bg-card p-3"
+-        >
+-          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-            <span>{gt`Title`}</span>
+-            <Input
+-              value={editTitle}
+-              onChange={(event) => setEditTitle(event.target.value)}
+-              required
+-              maxLength={120}
+-            />
+-          </label>
+-          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-            <span>{gt`Goal`}</span>
+-            <textarea
+-              className={control}
+-              rows={3}
+-              value={editGoal}
+-              onChange={(event) => setEditGoal(event.target.value)}
+-              required
+-              maxLength={8000}
+-            />
+-          </label>
+-          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-            <span>{gt`Acceptance criteria`}</span>
+-            <textarea
+-              className={control}
+-              rows={3}
+-              value={editAcceptance}
+-              onChange={(event) => setEditAcceptance(event.target.value)}
+-              required
+-              maxLength={8000}
+-            />
+-          </label>
+-          <div className="grid grid-cols-2 gap-2.5">
+-            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-              <span>{gt`Priority`}</span>
+-              <select
+-                className={control}
+-                value={editPriority}
+-                onChange={(event) => setEditPriority(event.target.value as BoardPriority)}
+-              >
+-                <option value="high">{gt`High`}</option>
+-                <option value="medium">{gt`Medium`}</option>
+-                <option value="low">{gt`Low`}</option>
+-              </select>
+-            </label>
+-            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-              <span>{gt`Scheduled`}</span>
+-              <input
+-                type="date"
+-                className={control}
+-                value={editScheduledAt}
+-                onChange={(event) => setEditScheduledAt(event.target.value)}
+-              />
+-            </label>
+-          </div>
+-          <div className="flex gap-2">
+-            <Button size="sm" type="submit" disabled={busy}>{gt`Save`}</Button>
+-            <Button
+-              size="sm"
+-              type="button"
+-              variant="ghost"
+-              onClick={() => {
+-                resetEditFields();
+-                setEditing(false);
+-              }}
+-            >{gt`Cancel`}</Button>
+-          </div>
+-        </form>
+-      ) : (
+-        <dl className="space-y-3 rounded-xl border border-border/70 bg-card/60 p-3 break-words">
+-          <div>
+-            <dt className="text-xs font-medium text-muted-foreground">{gt`Goal`}</dt>
+-            <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+-              {task.goal}
+-            </dd>
+-          </div>
+-          <div className="border-t border-border/50 pt-2.5">
+-            <dt className="text-xs font-medium text-muted-foreground">{gt`Acceptance criteria`}</dt>
+-            <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+-              {task.acceptance}
+-            </dd>
+-          </div>
+-          {task.handoffSummary ? (
+-            <div className="border-t border-border/50 pt-2.5">
+-              <dt className="text-xs font-medium text-primary">{gt`Stage handoff summary`}</dt>
+-              <dd className="mt-1 line-clamp-6 whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/85">
+-                {task.handoffSummary}
+-              </dd>
+-            </div>
+-          ) : null}
+-          {task.returnReason && (
+-            <div className="border-t border-border/50 pt-2.5">
+-              <dt className="text-xs font-medium text-warning">{gt`Return reason`}</dt>
+-              <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
+-                {task.returnReason}
+-              </dd>
+-            </div>
+-          )}
+-        </dl>
+-      )}
+-
+-      {/* Delivery Summary strip */}
+-      {task.attempts.length > 0 && (
+-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-2xs text-muted-foreground">
+-          <span className="inline-flex items-center gap-1.5">
+-            <GitBranchIcon aria-hidden="true" className="size-3" />
+-            {latest?.worktree || latest?.sourceWorktreePath
+-              ? gt`Isolated worktree`
+-              : gt`Shared workspace`}
+-          </span>
+-          <span className="tabular-nums">
+-            {gt`Attempts ${{ used: budget.attemptsUsed }} / ${{ max: budget.maxAttempts }}`}
+-          </span>
+-        </div>
+-      )}
+-
+-      {(error || shell?.runtime?.lastError || (status === "blocked" && latest?.error)) && (
+-        <p
+-          role="alert"
+-          className="rounded-lg border border-destructive/30 bg-destructive/8 p-2.5 text-xs break-words text-destructive"
+-        >
+-          {error || shell?.runtime?.lastError || latest?.error}
+-        </p>
+-      )}
+-
+-      {/* Dispatch section */}
+-      {eligible && (
+-        <section className="space-y-3 rounded-xl border border-border/80 bg-card p-3.5">
+-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+-            {action === "confirm"
+-              ? gt`Confirm previous dispatch`
+-              : action === "reassign"
+-                ? gt`Assign again`
+-                : gt`Assign task`}
+-          </h3>
+-          {retrySame ? (
+-            <p className="text-xs text-muted-foreground">{gt`Dispatch needs confirmation. Retry checks the same request.`}</p>
+-          ) : (
+-            <>
+-              <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-                <span>{gt`Role`}</span>
+-                <select
+-                  className={control}
+-                  value={role}
+-                  onChange={(event) => selectRole(event.target.value as BoardRole)}
+-                >
+-                  {Object.entries(roleLabels).map(([value, label]) => (
+-                    <option key={value} value={value}>
+-                      {label}
+-                    </option>
+-                  ))}
+-                </select>
+-              </label>
+-              <div className="space-y-1 text-xs font-medium text-muted-foreground">
+-                <span>{gt`Model`}</span>
+-                <BoardModelPicker
+-                  environmentId={task.environmentId}
+-                  projectId={task.projectId}
+-                  providers={providers}
+-                  value={selection ?? null}
+-                  fallbackSelection={preferredModel}
+-                  disabled={busy}
+-                  popupAlign="end"
+-                  onChange={(nextSelection) => {
+-                    setPickedModelSelection(nextSelection);
+-                    saveRoleModelSelectionDefault(role, nextSelection);
+-                    saveRoleModelDefault(
+-                      role,
+-                      scopedKey(nextSelection.instanceId, nextSelection.model),
+-                    );
+-                  }}
+-                />
+-              </div>
+-              <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-                <span>{gt`Instructions`}</span>
+-                <textarea
+-                  className={control}
+-                  rows={3}
+-                  value={instructions}
+-                  maxLength={8000}
+-                  onChange={(event) => setInstructions(event.target.value)}
+-                />
+-              </label>
+-              {role !== "implementation" && (
+-                <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-                  <span>{gt`Source thread`}</span>
+-                  <select
+-                    className={control}
+-                    value={sourceId}
+-                    onChange={(event) => setSourceId(event.target.value)}
+-                  >
+-                    <option value="">{gt`No source thread`}</option>
+-                    {sourceThreads.map((thread) => (
+-                      <option key={thread.id} value={thread.id}>
+-                        {thread.title}
+-                      </option>
+-                    ))}
+-                  </select>
+-                </label>
+-              )}
+-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+-                <label className="flex items-center gap-2 text-foreground">
+-                  <input
+-                    type="checkbox"
+-                    checked={worktree}
+-                    onChange={(event) => setWorktree(event.target.checked)}
+-                  />
+-                  {gt`New Git worktree`}
+-                </label>
+-                <div className="inline-flex rounded-lg bg-muted p-0.5">
+-                  <button
+-                    type="button"
+-                    onClick={() => setRuntimeMode("approval-required")}
+-                    className={`rounded-md px-2 py-1 text-2xs font-medium transition-colors ${runtimeMode === "approval-required" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"}`}
+-                  >
+-                    {gt`Supervised`}
+-                  </button>
+-                  <button
+-                    type="button"
+-                    onClick={() => setRuntimeMode("auto-accept-edits")}
+-                    className={`rounded-md px-2 py-1 text-2xs font-medium transition-colors ${runtimeMode === "auto-accept-edits" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"}`}
+-                  >
+-                    {gt`Auto-accept`}
+-                  </button>
+-                </div>
+-              </div>
+-            </>
+-          )}
+-          {(budget.attemptLimitReached || budget.concurrencyLimitReached) && !retrySame && (
+-            <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning-foreground">
+-              <div className="flex items-start gap-1.5 font-medium">
+-                <AlertTriangleIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+-                <span>
+-                  {budget.attemptLimitReached
+-                    ? gt`Attempt limit reached (${{ used: budget.attemptsUsed }}/${{ max: budget.maxAttempts }}).`
+-                    : gt`Concurrency limit reached (${{ running: budget.runningCount }}/${{ max: budget.maxConcurrent }} running).`}
+-                </span>
+-              </div>
+-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-2xs">
+-                <input
+-                  type="checkbox"
+-                  checked={budgetOverride}
+-                  onChange={(event) => setBudgetOverride(event.target.checked)}
+-                  className="size-3.5 accent-primary"
+-                />
+-                <span>{gt`Override guardrail for this dispatch`}</span>
+-              </label>
+-            </div>
+-          )}
+-          {!retrySame && (handoffDraft || extractedHandoff) && (
+-            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-              <span>{gt`Handoff context (passed to next stage)`}</span>
+-              <textarea
+-                className={control}
+-                rows={2}
+-                maxLength={2000}
+-                value={handoffDraft}
+-                onChange={(event) => setHandoffDraft(event.target.value)}
+-              />
+-            </label>
+-          )}
+-          {blockedReason && (
+-            <p role="status" className="text-xs text-destructive">
+-              {blockedReason}
+-            </p>
+-          )}
+-          <Button
+-            disabled={busy || blockedReason !== null || budgetBlocked}
+-            className="w-full"
+-            onClick={() => void dispatch()}
+-          >
+-            {status === "blocked" ? gt`Retry dispatch` : gt`Dispatch task`}
+-          </Button>
+-        </section>
+-      )}
+-
+-      {/* Review & Handoff section */}
+-      {status === "review" && (
+-        <section className="space-y-3 rounded-xl border border-border/75 bg-card p-3.5 shadow-2xs">
+-          {nextStep ? (
+-            <Button
+-              size="sm"
+-              className="w-full"
+-              disabled={busy}
+-              onClick={() => decide("returned", nextStep.role, extractedHandoff)}
+-            >
+-              <span>{gt`Advance to ${{ stage: roleLabels[nextStep.role] }}`}</span>
+-              <ArrowRightIcon aria-hidden="true" className="size-3.5" />
+-            </Button>
+-          ) : null}
+-          <div className="grid grid-cols-3 gap-2">
+-            <Button
+-              size="sm"
+-              variant={nextStep ? "outline" : "default"}
+-              disabled={busy}
+-              onClick={() => decide("done", undefined, extractedHandoff)}
+-            >
+-              {gt`Mark complete`}
+-            </Button>
+-            <Button
+-              size="sm"
+-              variant="outline"
+-              disabled={busy || !shell}
+-              onClick={() => decide("returned", "review", extractedHandoff)}
+-            >
+-              {gt`Send for review`}
+-            </Button>
+-            <Button
+-              size="sm"
+-              variant="outline"
+-              disabled={busy || !shell}
+-              onClick={() => decide("returned", "test", extractedHandoff)}
+-            >
+-              {gt`Send for testing`}
+-            </Button>
+-          </div>
+-          {showReturnForm ? (
+-            <div className="space-y-2 border-t border-border/60 pt-3">
+-              <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+-                <span>{gt`Return reason`}</span>
+-                <textarea
+-                  className={control}
+-                  rows={2}
+-                  value={returnReason}
+-                  maxLength={2000}
+-                  onChange={(event) => setReturnReason(event.target.value)}
+-                />
+-              </label>
+-              <div className="flex items-center justify-end gap-2">
+-                <Button
+-                  size="sm"
+-                  variant="ghost"
+-                  onClick={() => {
+-                    setShowReturnForm(false);
+-                    setReturnReason("");
+-                  }}
+-                >
+-                  {gt`Cancel`}
+-                </Button>
+-                <Button
+-                  size="sm"
+-                  variant="outline"
+-                  disabled={busy || !returnReason.trim()}
+-                  onClick={() => decide("returned")}
+-                >
+-                  {gt`Return task`}
+-                </Button>
+-              </div>
+-            </div>
+-          ) : (
+-            <button
+-              type="button"
+-              onClick={() => setShowReturnForm(true)}
+-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/75 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground"
+-            >
+-              <RotateCcwIcon aria-hidden="true" className="size-3" />
+-              {gt`Return task`}
+-            </button>
+-          )}
+-        </section>
+-      )}
+-
+-      {/* Embedded collapsible run history */}
+-      <EmbeddedRunHistory
+-        task={task}
+-        project={project}
+-        providers={providers}
+-        shell={shell}
+-        isDeletedThread={isDeletedThread}
+-        roleLabels={roleLabels}
+-        roleBadgeClass={roleBadgeClass}
+-      />
+-
+-      {/* Danger zone: delete */}
+-      <div className="flex items-center justify-end border-t border-border/60 pt-3">
+-        {confirmDelete ? (
+-          <div className="flex items-center gap-2">
+-            <Button
+-              size="sm"
+-              variant="destructive"
+-              disabled={busy}
+-              onClick={() => void deleteTask()}
+-            >
+-              {gt`Confirm delete`}
+-            </Button>
+-            <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
+-              {gt`Cancel`}
+-            </Button>
+-          </div>
+-        ) : (
+-          <Button size="sm" variant="ghost-destructive" onClick={() => setConfirmDelete(true)}>
+-            <Trash2Icon aria-hidden="true" className="size-3.5" />
+-            {gt`Delete task`}
+-          </Button>
+-        )}
+-      </div>
+-    </div>
+-  );
+-}
+-
+-function CreateTaskModal({
+-  projects,
+-  projectOptions,
+-  providers,
+-  defaultProjectKey,
+-  priorityLabels,
+-  openedByTouch,
+-  finalFocus,
+-  onClose,
+-  onSubmit,
+-}: {
+-  projects: readonly EnvironmentProject[];
+-  projectOptions: readonly BoardSelectOption[];
+-  providers: ReadonlyMap<string, readonly ServerProvider[]>;
+-  defaultProjectKey: string;
+-  priorityLabels: Record<BoardPriority, string>;
+-  openedByTouch: boolean;
+-  finalFocus: () => HTMLElement | false;
+-  onClose: () => void;
+-  onSubmit: (payload: {
+-    projectKeyValue: string;
+-    title: string;
+-    goal: string;
+-    acceptance: string;
+-    priority: BoardPriority;
+-    scheduledAt: string | null;
+-    workflowSteps: BoardWorkflowStep[];
+-    autoStart: boolean;
+-  }) => Promise<boolean>;
+-}) {
+-  const gt = useGT();
+-  const popupRef = useRef<HTMLDivElement>(null);
+-  const titleInput = useRef<HTMLInputElement>(null);
+-  const [projectKeyValue, setProjectKeyValue] = useState(defaultProjectKey);
+-  const [title, setTitle] = useState("");
+-  const [goal, setGoal] = useState("");
+-  const [acceptance, setAcceptance] = useState("");
+-  const [priority, setPriority] = useState<BoardPriority>("high");
+-  const [scheduledAt, setScheduledAt] = useState("");
+-  const roleLabels: Record<BoardRole, string> = {
+-    plan: gt`Plan`,
+-    implementation: gt`Implementation`,
+-    review: gt`Review`,
+-    test: gt`Testing`,
+-    fix: gt`Fix`,
+-  };
+-  const [templateKey, setTemplateKey] = useState<WorkflowTemplateKey>("full");
+-  const [steps, setSteps] = useState<BoardWorkflowStep[]>(() =>
+-    buildWorkflowTemplate("full", roleLabels),
+-  );
+-  const [autoStart, setAutoStart] = useState(true);
+-  const [dragStepIdx, setDragStepIdx] = useState<number | null>(null);
+-  const [openPickerStepId, setOpenPickerStepId] = useState<string | null>(null);
+-  const [submitting, setSubmitting] = useState(false);
+-
+-  const selectedProject = projects.find(
+-    (p) => scopedKey(p.environmentId, p.id) === projectKeyValue,
+-  );
+-  const envProviders = selectedProject ? providers.get(selectedProject.environmentId) : undefined;
+-
+-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+-    event.preventDefault();
+-    if (submitting) return;
+-    setSubmitting(true);
+-    await onSubmit({
+-      projectKeyValue,
+-      title,
+-      goal,
+-      acceptance,
+-      priority,
+-      scheduledAt: scheduledAt.trim() || null,
+-      workflowSteps: steps,
+-      autoStart,
+-    });
+-    setSubmitting(false);
+-  }
+-
+-  return (
+-    <Dialog
+-      open
+-      onOpenChange={(open, details) => {
+-        if (open) return;
+-        const event = details.event;
+-        if (
+-          details.reason === "escape-key" &&
+-          (("isComposing" in event && event.isComposing) ||
+-            ("keyCode" in event && event.keyCode === 229) ||
+-            openPickerStepId !== null)
+-        ) {
+-          details.cancel();
+-          return;
+-        }
+-        onClose();
+-      }}
+-    >
+-      <DialogPopup
+-        data-board-dialog=""
+-        aria-modal="true"
+-        ref={popupRef}
+-        initialFocus={(openType) =>
+-          openedByTouch || openType === "touch" ? popupRef.current : titleInput.current
+-        }
+-        finalFocus={finalFocus}
+-        showCloseButton={false}
+-        bottomStickOnMobile={false}
+-        className="max-h-[90vh] max-w-2xl overflow-hidden border-border/80 bg-background shadow-2xl"
+-      >
+-        <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+-          <DialogTitle className="flex items-center gap-2.5 text-base font-semibold text-foreground">
+-            <span className="flex size-6 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+-              <PlusIcon aria-hidden="true" className="size-4" />
+-            </span>
+-            {gt`New task`}
+-          </DialogTitle>
+-          <DialogClose
+-            render={
+-              <button
+-                type="button"
+-                aria-label={gt`Close`}
+-                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+-              />
+-            }
+-          >
+-            <XIcon aria-hidden="true" className="size-4" />
+-          </DialogClose>
+-        </div>
+-
+-        <form
+-          onSubmit={(event) => void handleSubmit(event)}
+-          className="flex min-h-0 flex-1 flex-col"
+-        >
+-          <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+-            <label className="block space-y-1.5 text-xs font-semibold text-foreground">
+-              <span>
+-                {gt`Title`} <span className="text-destructive">*</span>
+-              </span>
+-              <Input
+-                ref={titleInput}
+-                name="title"
+-                required
+-                maxLength={120}
+-                value={title}
+-                onChange={(event) => setTitle(event.target.value)}
+-              />
+-            </label>
+-
+-            <label className="block space-y-1.5 text-xs font-semibold text-foreground">
+-              <span>
+-                {gt`Goal`} <span className="text-destructive">*</span>
+-              </span>
+-              <div className="relative">
+-                <textarea
+-                  className={control + " pb-6"}
+-                  name="goal"
+-                  rows={3}
+-                  required
+-                  maxLength={500}
+-                  value={goal}
+-                  onChange={(event) => setGoal(event.target.value)}
+-                />
+-                <span className="pointer-events-none absolute right-2.5 bottom-2 text-2xs tabular-nums text-muted-foreground">
+-                  {goal.length} / 500
+-                </span>
+-              </div>
+-            </label>
+-
+-            <label className="block space-y-1.5 text-xs font-semibold text-foreground">
+-              <span>{gt`Acceptance criteria`}</span>
+-              <textarea
+-                className={control}
+-                name="acceptance"
+-                rows={2}
+-                maxLength={2000}
+-                value={acceptance}
+-                onChange={(event) => setAcceptance(event.target.value)}
+-              />
+-            </label>
+-
+-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+-              <div className="space-y-1.5 text-xs font-semibold text-foreground">
+-                <span>
+-                  {gt`Priority`} <span className="text-destructive">*</span>
+-                </span>
+-                <BoardSelect
+-                  value={priority}
+-                  onChange={(next) => setPriority(next as BoardPriority)}
+-                  options={[
+-                    {
+-                      value: "high",
+-                      label: `P0 · ${priorityLabels.high}`,
+-                      dotClass: "bg-destructive",
+-                    },
+-                    {
+-                      value: "medium",
+-                      label: `P1 · ${priorityLabels.medium}`,
+-                      dotClass: "bg-warning",
+-                    },
+-                    { value: "low", label: `P2 · ${priorityLabels.low}`, dotClass: "bg-primary" },
+-                  ]}
+-                />
+-              </div>
+-
+-              <div className="space-y-1.5 text-xs font-semibold text-foreground">
+-                <span>
+-                  {gt`Project`} <span className="text-destructive">*</span>
+-                </span>
+-                <BoardSelect
+-                  value={projectKeyValue}
+-                  onChange={setProjectKeyValue}
+-                  placeholder={gt`Choose a project`}
+-                  wrapOptions
+-                  options={projectOptions}
+-                />
+-              </div>
+-
+-              <div className="space-y-1.5 text-xs font-semibold text-foreground sm:col-span-2">
+-                <span>{gt`Scheduled`}</span>
+-                <BoardDatePicker value={scheduledAt} onChange={setScheduledAt} />
+-              </div>
+-            </div>
+-
+-            {/* Multi-agent orchestration steps */}
+-            <div className="space-y-2 pt-1">
+-              <div className="flex flex-wrap items-center justify-between gap-2">
+-                <span className="text-xs font-semibold text-foreground">
+-                  {gt`Agent orchestration`}
+-                </span>
+-                <div className="flex items-center gap-1.5">
+-                  <BoardSelect
+-                    compact
+-                    value={templateKey}
+-                    onChange={(next) => {
+-                      const nextKey = next as WorkflowTemplateKey;
+-                      setTemplateKey(nextKey);
+-                      setSteps(buildWorkflowTemplate(nextKey, roleLabels));
+-                    }}
+-                    options={[
+-                      {
+-                        value: "full",
+-                        label: gt`Full 3-stage workflow`,
+-                      },
+-                      {
+-                        value: "plan_build_verify",
+-                        label: gt`Plan + Build + Review + Test`,
+-                      },
+-                      {
+-                        value: "fast",
+-                        label: gt`Fast 2-stage workflow`,
+-                      },
+-                      {
+-                        value: "review",
+-                        label: gt`Implementation + Review`,
+-                      },
+-                    ]}
+-                  />
+-                  <Button
+-                    type="button"
+-                    size="xs"
+-                    variant="outline"
+-                    disabled={steps.length >= 6}
+-                    onClick={() => {
+-                      const nextRole: BoardRole =
+-                        steps.at(-1)?.role === "implementation" ? "review" : "test";
+-                      setSteps((prev) => [
+-                        ...prev,
+-                        {
+-                          id: `step-${randomUUID().slice(0, 8)}`,
+-                          role: nextRole,
+-                          stageLabel: roleLabels[nextRole],
+-                          instruction: ROLE_PROMPTS[nextRole],
+-                        },
+-                      ]);
+-                    }}
+-                  >
+-                    <PlusIcon aria-hidden="true" className="size-3" />
+-                    {gt`Add stage`}
+-                  </Button>
+-                </div>
+-              </div>
+-              <div className="space-y-2">
+-                {steps.map((step, idx) => (
+-                  <div
+-                    key={step.id}
+-                    draggable
+-                    onDragStart={() => setDragStepIdx(idx)}
+-                    onDragEnd={() => setDragStepIdx(null)}
+-                    onDragOver={(event) => event.preventDefault()}
+-                    onDrop={(event) => {
+-                      event.preventDefault();
+-                      if (dragStepIdx === null || dragStepIdx === idx) return;
+-                      setSteps((prev) => {
+-                        const next = [...prev];
+-                        const [moved] = next.splice(dragStepIdx, 1);
+-                        if (!moved) return prev;
+-                        next.splice(idx, 0, moved);
+-                        return next;
+-                      });
+-                      setDragStepIdx(null);
+-                    }}
+-                    className={`flex items-center gap-2 rounded-xl border border-border/80 bg-card px-2.5 py-2 transition-colors hover:border-ring/50 ${dragStepIdx === idx ? "opacity-50" : ""}`}
+-                  >
+-                    <GripVerticalIcon
+-                      aria-hidden="true"
+-                      className="size-3.5 shrink-0 cursor-grab text-muted-foreground/60"
+-                    />
+-                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/50 text-2xs font-semibold text-muted-foreground tabular-nums">
+-                      {idx + 1}
+-                    </span>
+-                    <select
+-                      aria-label={gt`Stage role`}
+-                      value={step.role}
+-                      onChange={(event) => {
+-                        const nextRole = event.target.value as BoardRole;
+-                        setSteps((prev) =>
+-                          prev.map((item, i) =>
+-                            i === idx
+-                              ? {
+-                                  ...item,
+-                                  role: nextRole,
+-                                  stageLabel: roleLabels[nextRole],
+-                                  instruction: ROLE_PROMPTS[nextRole],
+-                                }
+-                              : item,
+-                          ),
+-                        );
+-                      }}
+-                      className={`shrink-0 rounded-md border-0 px-2 py-0.5 text-2xs font-semibold outline-none focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring ${roleBadgeClass[step.role]}`}
+-                    >
+-                      {boardRoles.map((roleOpt) => (
+-                        <option key={roleOpt} value={roleOpt}>
+-                          {roleLabels[roleOpt]}
+-                        </option>
+-                      ))}
+-                    </select>
+-                    <div className="min-w-0 flex-1">
+-                      <BoardModelPicker
+-                        compact
+-                        environmentId={selectedProject?.environmentId ?? null}
+-                        projectId={selectedProject?.id ?? null}
+-                        providers={envProviders}
+-                        value={step.modelSelection ?? null}
+-                        fallbackSelection={selectedProject?.defaultModelSelection ?? null}
+-                        popupAlign="start"
+-                        className="border-transparent bg-transparent shadow-none hover:border-border/80 hover:bg-muted/30"
+-                        onOpenChange={(open) => {
+-                          setOpenPickerStepId(open ? step.id : null);
+-                        }}
+-                        onChange={(nextSelection) => {
+-                          setSteps((prev) =>
+-                            prev.map((item, i) =>
+-                              i === idx
+-                                ? {
+-                                    ...item,
+-                                    modelSelection: nextSelection,
+-                                    modelKey: scopedKey(
+-                                      nextSelection.instanceId,
+-                                      nextSelection.model,
+-                                    ),
+-                                  }
+-                                : item,
+-                            ),
+-                          );
+-                        }}
+-                      />
+-                    </div>
+-                    {steps.length > 1 ? (
+-                      <button
+-                        type="button"
+-                        aria-label={gt`Remove stage`}
+-                        onClick={() => setSteps((prev) => prev.filter((_, i) => i !== idx))}
+-                        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
+-                      >
+-                        <XIcon aria-hidden="true" className="size-3" />
+-                      </button>
+-                    ) : null}
+-                  </div>
+-                ))}
+-              </div>
+-            </div>
+-          </div>
+-
+-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-muted/25 px-5 py-3.5">
+-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+-              <input
+-                type="checkbox"
+-                checked={autoStart}
+-                onChange={(event) => setAutoStart(event.target.checked)}
+-                className="size-4 accent-primary"
+-              />
+-              <span>{gt`Start orchestration immediately`}</span>
+-            </label>
+-            <div className="flex items-center gap-2">
+-              <DialogClose render={<Button type="button" variant="outline" />}>
+-                {gt`Cancel`}
+-              </DialogClose>
+-              <Button type="submit" disabled={submitting}>
+-                {gt`Save task`}
+-              </Button>
+-            </div>
+-          </div>
+-        </form>
+-      </DialogPopup>
+-    </Dialog>
+-  );
+-}
+diff --git a/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx b/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
+new file mode 100644
+index 00000000000..0413d04a719
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
+@@ -0,0 +1,427 @@
++import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
++import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
++import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
++import { useGT } from "gt-react";
++import { type FormEvent, useRef, useState } from "react";
++
++import { randomUUID } from "../../lib/utils";
++import { Button } from "../ui/button";
++import { Dialog, DialogClose, DialogPopup, DialogTitle } from "../ui/dialog";
++import { Input } from "../ui/input";
++import { BoardDatePicker, todayIsoDate } from "./BoardDatePicker";
++import { BoardModelPicker } from "./BoardModelPicker";
++import { BoardSelect, type BoardSelectOption } from "./BoardSelect";
++import { control, modelChoices, roleBadgeClass, scopedKey } from "./boardShared";
++import {
++  type BoardPriority,
++  type BoardRole,
++  type BoardWorkflowStep,
++  boardRoles,
++} from "./boardState";
++import { ROLE_PROMPTS, type WorkflowTemplateKey, buildWorkflowTemplate } from "./boardWorkflow";
++
++export function CreateTaskModal({
++  projects,
++  projectOptions,
++  providers,
++  defaultProjectKey,
++  priorityLabels,
++  openedByTouch,
++  finalFocus,
++  onClose,
++  onSubmit,
++}: {
++  projects: readonly EnvironmentProject[];
++  projectOptions: readonly BoardSelectOption[];
++  providers: ReadonlyMap<string, readonly ServerProvider[]>;
++  defaultProjectKey: string;
++  priorityLabels: Record<BoardPriority, string>;
++  openedByTouch: boolean;
++  finalFocus: () => HTMLElement | false;
++  onClose: () => void;
++  onSubmit: (payload: {
++    projectKeyValue: string;
++    title: string;
++    goal: string;
++    acceptance: string;
++    priority: BoardPriority;
++    scheduledAt: string | null;
++    workflowSteps: BoardWorkflowStep[];
++    autoStart: boolean;
++  }) => Promise<boolean>;
++}) {
++  const gt = useGT();
++  const popupRef = useRef<HTMLDivElement>(null);
++  const titleInput = useRef<HTMLInputElement>(null);
++  const [projectKeyValue, setProjectKeyValue] = useState(defaultProjectKey);
++  const [title, setTitle] = useState("");
++  const [goal, setGoal] = useState("");
++  const [acceptance, setAcceptance] = useState("");
++  const [priority, setPriority] = useState<BoardPriority>("high");
++  const [scheduledAt, setScheduledAt] = useState("");
++  const roleLabels: Record<BoardRole, string> = {
++    plan: gt`Plan`,
++    implementation: gt`Implementation`,
++    review: gt`Review`,
++    test: gt`Testing`,
++    fix: gt`Fix`,
++  };
++  const [templateKey, setTemplateKey] = useState<WorkflowTemplateKey>("full");
++  const [steps, setSteps] = useState<BoardWorkflowStep[]>(() =>
++    buildWorkflowTemplate("full", roleLabels),
++  );
++  const [autoStart, setAutoStart] = useState(true);
++  const [dragStepIdx, setDragStepIdx] = useState<number | null>(null);
++  const [openPickerStepId, setOpenPickerStepId] = useState<string | null>(null);
++  const [submitting, setSubmitting] = useState(false);
++
++  const selectedProject = projects.find(
++    (p) => scopedKey(p.environmentId, p.id) === projectKeyValue,
++  );
++  const envProviders = selectedProject ? providers.get(selectedProject.environmentId) : undefined;
++
++  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    if (submitting) return;
++    setSubmitting(true);
++    await onSubmit({
++      projectKeyValue,
++      title,
++      goal,
++      acceptance,
++      priority,
++      scheduledAt: scheduledAt.trim() || null,
++      workflowSteps: steps,
++      autoStart,
++    });
++    setSubmitting(false);
++  }
++
++  return (
++    <Dialog
++      open
++      onOpenChange={(open, details) => {
++        if (open) return;
++        const event = details.event;
++        if (
++          details.reason === "escape-key" &&
++          (("isComposing" in event && event.isComposing) ||
++            ("keyCode" in event && event.keyCode === 229) ||
++            openPickerStepId !== null)
++        ) {
++          details.cancel();
++          return;
++        }
++        onClose();
++      }}
++    >
++      <DialogPopup
++        data-board-dialog=""
++        aria-modal="true"
++        ref={popupRef}
++        initialFocus={(openType) =>
++          openedByTouch || openType === "touch" ? popupRef.current : titleInput.current
++        }
++        finalFocus={finalFocus}
++        showCloseButton={false}
++        bottomStickOnMobile={false}
++        className="max-h-[90vh] max-w-2xl overflow-hidden border-border/80 bg-background shadow-2xl"
++      >
++        <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
++          <DialogTitle className="flex items-center gap-2.5 text-base font-semibold text-foreground">
++            <span className="flex size-6 items-center justify-center rounded-lg bg-primary text-primary-foreground">
++              <PlusIcon aria-hidden="true" className="size-4" />
++            </span>
++            {gt`New task`}
++          </DialogTitle>
++          <DialogClose
++            render={
++              <button
++                type="button"
++                aria-label={gt`Close`}
++                className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
++              />
++            }
++          >
++            <XIcon aria-hidden="true" className="size-4" />
++          </DialogClose>
++        </div>
++
++        <form
++          onSubmit={(event) => void handleSubmit(event)}
++          className="flex min-h-0 flex-1 flex-col"
++        >
++          <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
++            <label className="block space-y-1.5 text-xs font-semibold text-foreground">
++              <span>
++                {gt`Title`} <span className="text-destructive">*</span>
++              </span>
++              <Input
++                ref={titleInput}
++                name="title"
++                required
++                maxLength={120}
++                value={title}
++                onChange={(event) => setTitle(event.target.value)}
++              />
++            </label>
++
++            <label className="block space-y-1.5 text-xs font-semibold text-foreground">
++              <span>
++                {gt`Goal`} <span className="text-destructive">*</span>
++              </span>
++              <div className="relative">
++                <textarea
++                  className={control + " pb-6"}
++                  name="goal"
++                  rows={3}
++                  required
++                  maxLength={500}
++                  value={goal}
++                  onChange={(event) => setGoal(event.target.value)}
++                />
++                <span className="pointer-events-none absolute right-2.5 bottom-2 text-2xs tabular-nums text-muted-foreground">
++                  {goal.length} / 500
++                </span>
++              </div>
++            </label>
++
++            <label className="block space-y-1.5 text-xs font-semibold text-foreground">
++              <span>{gt`Acceptance criteria`}</span>
++              <textarea
++                className={control}
++                name="acceptance"
++                rows={2}
++                maxLength={2000}
++                value={acceptance}
++                onChange={(event) => setAcceptance(event.target.value)}
++              />
++            </label>
++
++            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
++              <div className="space-y-1.5 text-xs font-semibold text-foreground">
++                <span>
++                  {gt`Priority`} <span className="text-destructive">*</span>
++                </span>
++                <BoardSelect
++                  value={priority}
++                  onChange={(next) => setPriority(next as BoardPriority)}
++                  options={[
++                    {
++                      value: "high",
++                      label: `P0 · ${priorityLabels.high}`,
++                      dotClass: "bg-destructive",
++                    },
++                    {
++                      value: "medium",
++                      label: `P1 · ${priorityLabels.medium}`,
++                      dotClass: "bg-warning",
++                    },
++                    { value: "low", label: `P2 · ${priorityLabels.low}`, dotClass: "bg-primary" },
++                  ]}
++                />
++              </div>
++
++              <div className="space-y-1.5 text-xs font-semibold text-foreground">
++                <span>
++                  {gt`Project`} <span className="text-destructive">*</span>
++                </span>
++                <BoardSelect
++                  value={projectKeyValue}
++                  onChange={setProjectKeyValue}
++                  placeholder={gt`Choose a project`}
++                  wrapOptions
++                  options={projectOptions}
++                />
++              </div>
++
++              <div className="space-y-1.5 text-xs font-semibold text-foreground sm:col-span-2">
++                <span>{gt`Scheduled`}</span>
++                <BoardDatePicker value={scheduledAt} onChange={setScheduledAt} />
++              </div>
++            </div>
++
++            {/* Multi-agent orchestration steps */}
++            <div className="space-y-2 pt-1">
++              <div className="flex flex-wrap items-center justify-between gap-2">
++                <span className="text-xs font-semibold text-foreground">
++                  {gt`Agent orchestration`}
++                </span>
++                <div className="flex items-center gap-1.5">
++                  <BoardSelect
++                    compact
++                    value={templateKey}
++                    onChange={(next) => {
++                      const nextKey = next as WorkflowTemplateKey;
++                      setTemplateKey(nextKey);
++                      setSteps(buildWorkflowTemplate(nextKey, roleLabels));
++                    }}
++                    options={[
++                      {
++                        value: "full",
++                        label: gt`Full 3-stage workflow`,
++                      },
++                      {
++                        value: "plan_build_verify",
++                        label: gt`Plan + Build + Review + Test`,
++                      },
++                      {
++                        value: "fast",
++                        label: gt`Fast 2-stage workflow`,
++                      },
++                      {
++                        value: "review",
++                        label: gt`Implementation + Review`,
++                      },
++                    ]}
++                  />
++                  <Button
++                    type="button"
++                    size="xs"
++                    variant="outline"
++                    disabled={steps.length >= 6}
++                    onClick={() => {
++                      const nextRole: BoardRole =
++                        steps.at(-1)?.role === "implementation" ? "review" : "test";
++                      setSteps((prev) => [
++                        ...prev,
++                        {
++                          id: `step-${randomUUID().slice(0, 8)}`,
++                          role: nextRole,
++                          stageLabel: roleLabels[nextRole],
++                          instruction: ROLE_PROMPTS[nextRole],
++                        },
++                      ]);
++                    }}
++                  >
++                    <PlusIcon aria-hidden="true" className="size-3" />
++                    {gt`Add stage`}
++                  </Button>
++                </div>
++              </div>
++              <div className="space-y-2">
++                {steps.map((step, idx) => (
++                  <div
++                    key={step.id}
++                    draggable
++                    onDragStart={() => setDragStepIdx(idx)}
++                    onDragEnd={() => setDragStepIdx(null)}
++                    onDragOver={(event) => event.preventDefault()}
++                    onDrop={(event) => {
++                      event.preventDefault();
++                      if (dragStepIdx === null || dragStepIdx === idx) return;
++                      setSteps((prev) => {
++                        const next = [...prev];
++                        const [moved] = next.splice(dragStepIdx, 1);
++                        if (!moved) return prev;
++                        next.splice(idx, 0, moved);
++                        return next;
++                      });
++                      setDragStepIdx(null);
++                    }}
++                    className={`flex items-center gap-2 rounded-xl border border-border/80 bg-card px-2.5 py-2 transition-colors hover:border-ring/50 ${dragStepIdx === idx ? "opacity-50" : ""}`}
++                  >
++                    <GripVerticalIcon
++                      aria-hidden="true"
++                      className="size-3.5 shrink-0 cursor-grab text-muted-foreground/60"
++                    />
++                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/50 text-2xs font-semibold text-muted-foreground tabular-nums">
++                      {idx + 1}
++                    </span>
++                    <select
++                      aria-label={gt`Stage role`}
++                      value={step.role}
++                      onChange={(event) => {
++                        const nextRole = event.target.value as BoardRole;
++                        setSteps((prev) =>
++                          prev.map((item, i) =>
++                            i === idx
++                              ? {
++                                  ...item,
++                                  role: nextRole,
++                                  stageLabel: roleLabels[nextRole],
++                                  instruction: ROLE_PROMPTS[nextRole],
++                                }
++                              : item,
++                          ),
++                        );
++                      }}
++                      className={`shrink-0 rounded-md border-0 px-2 py-0.5 text-2xs font-semibold outline-none focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring ${roleBadgeClass[step.role]}`}
++                    >
++                      {boardRoles.map((roleOpt) => (
++                        <option key={roleOpt} value={roleOpt}>
++                          {roleLabels[roleOpt]}
++                        </option>
++                      ))}
++                    </select>
++                    <div className="min-w-0 flex-1">
++                      <BoardModelPicker
++                        compact
++                        environmentId={selectedProject?.environmentId ?? null}
++                        projectId={selectedProject?.id ?? null}
++                        providers={envProviders}
++                        value={step.modelSelection ?? null}
++                        fallbackSelection={selectedProject?.defaultModelSelection ?? null}
++                        popupAlign="start"
++                        className="border-transparent bg-transparent shadow-none hover:border-border/80 hover:bg-muted/30"
++                        onOpenChange={(open) => {
++                          setOpenPickerStepId(open ? step.id : null);
++                        }}
++                        onChange={(nextSelection) => {
++                          setSteps((prev) =>
++                            prev.map((item, i) =>
++                              i === idx
++                                ? {
++                                    ...item,
++                                    modelSelection: nextSelection,
++                                    modelKey: scopedKey(
++                                      nextSelection.instanceId,
++                                      nextSelection.model,
++                                    ),
++                                  }
++                                : item,
++                            ),
++                          );
++                        }}
++                      />
++                    </div>
++                    {steps.length > 1 ? (
++                      <button
++                        type="button"
++                        aria-label={gt`Remove stage`}
++                        onClick={() => setSteps((prev) => prev.filter((_, i) => i !== idx))}
++                        className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
++                      >
++                        <XIcon aria-hidden="true" className="size-3" />
++                      </button>
++                    ) : null}
++                  </div>
++                ))}
++              </div>
++            </div>
++          </div>
++
++          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 bg-muted/25 px-5 py-3.5">
++            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
++              <input
++                type="checkbox"
++                checked={autoStart}
++                onChange={(event) => setAutoStart(event.target.checked)}
++                className="size-4 accent-primary"
++              />
++              <span>{gt`Start orchestration immediately`}</span>
++            </label>
++            <div className="flex items-center gap-2">
++              <DialogClose render={<Button type="button" variant="outline" />}>
++                {gt`Cancel`}
++              </DialogClose>
++              <Button type="submit" disabled={submitting}>
++                {gt`Save task`}
++              </Button>
++            </div>
++          </div>
++        </form>
++      </DialogPopup>
++    </Dialog>
++  );
++}
+diff --git a/apps/web/src/components/agentBoard/BoardSelect.tsx b/apps/web/src/components/agentBoard/BoardSelect.tsx
+new file mode 100644
+index 00000000000..17352b3e731
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/BoardSelect.tsx
+@@ -0,0 +1,115 @@
++import { CheckIcon, ChevronDownIcon } from "lucide-react";
++import { useState } from "react";
++
++import { cn } from "../../lib/utils";
++import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
++
++export interface BoardSelectOption {
++  readonly value: string;
++  readonly label: string;
++  readonly dotClass?: string;
++  readonly scopeLabel?: { readonly project: string; readonly environment: string };
++}
++
++export function BoardSelect({
++  value,
++  options,
++  onChange,
++  placeholder,
++  compact = false,
++  wrapOptions = false,
++  className = "",
++}: {
++  readonly value: string;
++  readonly options: readonly BoardSelectOption[];
++  readonly onChange: (value: string) => void;
++  readonly placeholder?: string;
++  readonly compact?: boolean;
++  readonly wrapOptions?: boolean;
++  readonly className?: string;
++}) {
++  const [open, setOpen] = useState(false);
++  const selected = options.find((opt) => opt.value === value);
++  const compactScopeLabel = compact ? selected?.scopeLabel : undefined;
++  return (
++    <Popover open={open} onOpenChange={setOpen}>
++      <PopoverTrigger
++        render={
++          <button
++            type="button"
++            aria-label={compactScopeLabel ? selected?.label : undefined}
++            className={cn(
++              "inline-flex items-center justify-between gap-2 rounded-lg border border-input bg-background text-left shadow-xs transition-colors hover:border-ring/60 focus-visible:border-ring focus-visible:outline-none",
++              compact ? "h-8 px-2.5 text-xs font-medium" : "h-9 w-full px-3 text-sm",
++              className,
++              compactScopeLabel && "max-[480px]:max-w-36",
++            )}
++          />
++        }
++      >
++        <span className="flex min-w-0 items-center gap-2 truncate">
++          {selected?.dotClass && (
++            <span className={`size-2 shrink-0 rounded-full ${selected.dotClass}`} />
++          )}
++          <span
++            className={cn(
++              selected ? "truncate text-foreground" : "truncate text-muted-foreground",
++              compactScopeLabel && "max-[480px]:hidden",
++            )}
++          >
++            {selected?.label ?? placeholder ?? ""}
++          </span>
++          {compactScopeLabel ? (
++            <span
++              aria-hidden="true"
++              className="grid min-w-0 grid-rows-2 leading-3 min-[481px]:hidden"
++            >
++              <span className="truncate text-foreground">{compactScopeLabel.project}</span>
++              <span className="truncate text-3xs text-muted-foreground">
++                {compactScopeLabel.environment}
++              </span>
++            </span>
++          ) : null}
++        </span>
++        <ChevronDownIcon
++          aria-hidden="true"
++          className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
++        />
++      </PopoverTrigger>
++      <PopoverPopup align="start" sideOffset={6} className="w-56">
++        <div className="max-h-60 overflow-y-auto">
++          {options.map((opt) => {
++            const active = opt.value === value;
++            return (
++              <button
++                key={opt.value}
++                type="button"
++                onClick={() => {
++                  onChange(opt.value);
++                  setOpen(false);
++                }}
++                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors ${
++                  active
++                    ? "bg-primary/10 font-semibold text-primary"
++                    : "text-foreground hover:bg-accent"
++                }`}
++              >
++                <span className={cn("flex min-w-0 items-center gap-2", !wrapOptions && "truncate")}>
++                  {opt.dotClass && (
++                    <span className={`size-2 shrink-0 rounded-full ${opt.dotClass}`} />
++                  )}
++                  <span className={wrapOptions ? "whitespace-normal wrap-anywhere" : "truncate"}>
++                    {opt.label}
++                  </span>
++                </span>
++                {active && (
++                  <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
++                )}
++              </button>
++            );
++          })}
++        </div>
++      </PopoverPopup>
++    </Popover>
++  );
++}
+diff --git a/apps/web/src/components/agentBoard/BoardTaskDetails.tsx b/apps/web/src/components/agentBoard/BoardTaskDetails.tsx
+new file mode 100644
+index 00000000000..2dd62577e06
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/BoardTaskDetails.tsx
+@@ -0,0 +1,1051 @@
++import { Link } from "@tanstack/react-router";
++import { DEFAULT_PROVIDER_INTERACTION_MODE } from "@t3tools/contracts";
++import type {
++  ModelSelection,
++  OrchestrationV2ShellThreadStatus,
++  RuntimeMode,
++  ServerProvider,
++  ThreadId,
++} from "@t3tools/contracts";
++import type {
++  EnvironmentProject,
++  EnvironmentThreadShell,
++} from "@t3tools/client-runtime/state/models";
++import * as Cause from "effect/Cause";
++import {
++  AlertTriangleIcon,
++  ArrowRightIcon,
++  CalendarIcon,
++  CheckIcon,
++  ExternalLinkIcon,
++  GitBranchIcon,
++  PencilIcon,
++  PlayCircleIcon,
++  RotateCcwIcon,
++  SquareIcon,
++  Trash2Icon,
++  XIcon,
++} from "lucide-react";
++import { useGT } from "gt-react";
++import { type FormEvent, useState } from "react";
++
++import { randomUUID } from "../../lib/utils";
++import { useThreadProjection } from "../../state/entities";
++import { threadEnvironment } from "../../state/threads";
++import { useOrchestrationCommand } from "../../state/use-orchestration-command";
++import { resolveEffectiveHarness, useHarnessStore } from "../../workspace/harnessStore";
++import { Button } from "../ui/button";
++import { Input } from "../ui/input";
++import { BoardDatePicker } from "./BoardDatePicker";
++import { BoardModelChip, BoardModelPicker } from "./BoardModelPicker";
++import { BoardSelect } from "./BoardSelect";
++import {
++  control,
++  isInactiveBoardThread,
++  modelChoices,
++  priorityBadgeClass,
++  priorityCode,
++  roleBadgeClass,
++  scopedKey,
++  statusAppearance,
++} from "./boardShared";
++import {
++  type BoardPriority,
++  type BoardRole,
++  type BoardTask,
++  type BoardWorkflowStep,
++  activeWorkflowStepIndex,
++  boardProgress,
++  boardRoles,
++  boardStatus,
++  dispatchAction,
++  makeAttempt,
++  readRoleModelDefaults,
++  readRoleModelSelectionDefaults,
++  replaceAttempt,
++  saveRoleModelDefault,
++  saveRoleModelSelectionDefault,
++  updateBoard,
++  withTaskLock,
++} from "./boardState";
++import {
++  ROLE_PROMPTS,
++  buildAttemptPrompt,
++  buildWorkflowTemplate,
++  evaluateBoardBudget,
++  extractStageHandoffSummary,
++  nextWorkflowStep,
++} from "./boardWorkflow";
++import { EmbeddedRunHistory } from "./EmbeddedRunHistory";
++
++export function TaskDetails({
++  task,
++  project,
++  providers,
++  shell,
++  isDeletedThread,
++  sourceThreads,
++  statusLabel,
++  runStatus,
++  runningCount,
++  onClose,
++  onDeleted,
++}: {
++  task: BoardTask;
++  project: EnvironmentProject | undefined;
++  providers: readonly ServerProvider[] | undefined;
++  shell: EnvironmentThreadShell | undefined;
++  isDeletedThread: (id: ThreadId) => boolean;
++  sourceThreads: readonly EnvironmentThreadShell[];
++  statusLabel: string;
++  runStatus: OrchestrationV2ShellThreadStatus | undefined;
++  runningCount: number;
++  onClose: () => void;
++  onDeleted: () => void;
++}) {
++  const gt = useGT();
++  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
++  const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn);
++  const choices = modelChoices(providers);
++  const latest = task.attempts.at(-1);
++  const latestProjection =
++    useThreadProjection(
++      latest && latest.launch !== "rejected"
++        ? { environmentId: task.environmentId, threadId: latest.threadId }
++        : null,
++    )?.projection ?? undefined;
++  const extractedHandoff = extractStageHandoffSummary(latestProjection?.messages);
++  const roleLabels: Record<BoardRole, string> = {
++    plan: gt`Plan`,
++    implementation: gt`Implementation`,
++    review: gt`Review`,
++    test: gt`Testing`,
++    fix: gt`Fix`,
++  };
++  const firstStep = task.workflowSteps?.[0];
++  const initialRole: BoardRole =
++    task.nextRole ?? latest?.role ?? firstStep?.role ?? "implementation";
++  const initialStepInstruction = task.workflowSteps?.find(
++    (step) => step.role === initialRole,
++  )?.instruction;
++  const [role, setRole] = useState<BoardRole>(initialRole);
++  const [instructions, setInstructions] = useState(
++    initialStepInstruction || ROLE_PROMPTS[initialRole],
++  );
++  const [handoffDraft, setHandoffDraft] = useState(task.handoffSummary ?? "");
++  const [budgetOverride, setBudgetOverride] = useState(false);
++  const preferredModel = project?.defaultModelSelection ?? null;
++  const [pickedModelSelection, setPickedModelSelection] = useState<ModelSelection | null>(() => {
++    const savedSelection = readRoleModelSelectionDefaults()[initialRole];
++    if (savedSelection) return savedSelection;
++    const stepForRole = task.workflowSteps?.find((step) => step.role === initialRole);
++    if (stepForRole?.modelSelection) return stepForRole.modelSelection;
++    if (latest) return latest.model;
++    const savedKey = readRoleModelDefaults()[initialRole];
++    if (savedKey) {
++      const matched = choices.find((choice) => choice.key === savedKey)?.selection;
++      if (matched) return matched;
++    }
++    return preferredModel;
++  });
++  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>("approval-required");
++  const [sourceId, setSourceId] = useState(task.nextRole ? (latest?.threadId ?? "") : "");
++  const [worktree, setWorktree] = useState(initialRole === "implementation");
++  const [returnReason, setReturnReason] = useState("");
++  const [showReturnForm, setShowReturnForm] = useState(false);
++  const [editing, setEditing] = useState(false);
++  const [editTitle, setEditTitle] = useState(task.title);
++  const [editGoal, setEditGoal] = useState(task.goal);
++  const [editAcceptance, setEditAcceptance] = useState(task.acceptance);
++  const [editPriority, setEditPriority] = useState<BoardPriority>(task.priority ?? "medium");
++  const [editScheduledAt, setEditScheduledAt] = useState(task.scheduledAt ?? "");
++  const [confirmDelete, setConfirmDelete] = useState(false);
++  const [error, setError] = useState("");
++  const [busy, setBusy] = useState(false);
++
++  const status = boardStatus(task, runStatus);
++  const action = dispatchAction(task, runStatus);
++  const retrySame = action === "confirm" && latest !== undefined;
++  const eligible = action !== null;
++  const appearance = statusAppearance[status];
++  const StatusIcon = appearance.Icon;
++  const canOpenRunningThread = status === "running" && !isInactiveBoardThread(shell);
++  const pendingInput =
++    canOpenRunningThread && (shell?.hasPendingApprovals || shell?.hasPendingUserInput);
++  const source = sourceThreads.find((thread) => thread.id === sourceId);
++  const selection: ModelSelection | undefined =
++    pickedModelSelection ?? preferredModel ?? choices[0]?.selection;
++  const isSelectionAvailable = (candidate: ModelSelection | undefined) =>
++    candidate !== undefined &&
++    choices.some(
++      (choice) =>
++        choice.selection.instanceId === candidate.instanceId &&
++        choice.selection.model === candidate.model,
++    );
++  const unavailable = retrySame
++    ? !isSelectionAvailable(latest.model)
++    : !isSelectionAvailable(selection);
++
++  const sourceMissing = role !== "implementation" && sourceId !== "" && !source;
++  const harnessState = useHarnessStore();
++  const effectiveHarness = resolveEffectiveHarness(harnessState, {
++    projectKey: `${task.environmentId}:${task.projectId}`,
++    taskId: task.id,
++  });
++
++  const blockedReason = !project
++    ? gt`Project unavailable`
++    : unavailable
++      ? choices.length === 0
++        ? gt`No available models in this environment.`
++        : gt`The selected model is unavailable.`
++      : !retrySame && sourceMissing
++        ? gt`Choose a source thread that still exists.`
++        : null;
++
++  function selectRole(next: BoardRole) {
++    setRole(next);
++    const stepForRole = task.workflowSteps?.find((step) => step.role === next);
++    setInstructions(stepForRole?.instruction || ROLE_PROMPTS[next]);
++    setWorktree(next === "implementation");
++    if (next === "implementation") setSourceId("");
++    const rememberedSelection = readRoleModelSelectionDefaults()[next];
++    if (rememberedSelection && isSelectionAvailable(rememberedSelection)) {
++      setPickedModelSelection(rememberedSelection);
++      return;
++    }
++    if (stepForRole?.modelSelection && isSelectionAvailable(stepForRole.modelSelection)) {
++      setPickedModelSelection(stepForRole.modelSelection);
++      return;
++    }
++    const remembered = readRoleModelDefaults()[next];
++    const matched = remembered
++      ? choices.find((choice) => choice.key === remembered)?.selection
++      : undefined;
++    if (matched) {
++      setPickedModelSelection(matched);
++    }
++  }
++
++  async function changeTask(update: (current: BoardTask) => BoardTask) {
++    return updateBoard((tasks) => {
++      const current = tasks.find((item) => item.id === task.id);
++      if (!current) throw new Error("Missing task");
++      const updated = update(current);
++      return {
++        tasks: tasks.map((item) => (item.id === task.id ? updated : item)),
++        result: updated,
++      };
++    });
++  }
++
++  async function runAction(fn: () => Promise<void>) {
++    setError("");
++    setBusy(true);
++    const locked = await withTaskLock(task.id, fn).catch(() => {
++      setError(gt`Could not update the task. Check the saved record before trying again.`);
++      return null;
++    });
++    if (locked === false) setError(gt`This task is being updated in another window.`);
++    setBusy(false);
++  }
++
++  function resetEditFields() {
++    setEditTitle(task.title);
++    setEditGoal(task.goal);
++    setEditAcceptance(task.acceptance);
++    setEditPriority(task.priority ?? "medium");
++    setEditScheduledAt(task.scheduledAt ?? "");
++  }
++
++  async function saveEdits(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    const nextTitle = editTitle.trim();
++    const nextGoal = editGoal.trim();
++    const nextAcceptance = editAcceptance.trim();
++    if (!nextTitle || !nextGoal || !nextAcceptance) {
++      setError(gt`Fill in all required task fields.`);
++      return;
++    }
++    await runAction(async () => {
++      await changeTask((current) => ({
++        ...current,
++        title: nextTitle,
++        goal: nextGoal,
++        acceptance: nextAcceptance,
++        priority: editPriority,
++        scheduledAt: editScheduledAt.trim() || null,
++      }));
++      setEditing(false);
++    });
++  }
++
++  async function reopenTask() {
++    if (status !== "done" || busy) return;
++    await runAction(async () => {
++      await changeTask((current) => ({
++        ...current,
++        decision: "returned",
++        returnReason: current.returnReason ?? "",
++        nextRole: null,
++        completedAt: undefined,
++      }));
++    });
++  }
++
++  async function deleteTask() {
++    if (busy) return;
++    await runAction(async () => {
++      await updateBoard((tasks) => ({
++        tasks: tasks.filter((item) => item.id !== task.id),
++        result: undefined,
++      }));
++      onDeleted();
++    });
++  }
++
++  async function dispatch() {
++    if (!project || blockedReason || !eligible || busy) return;
++    if (!retrySame && selection) {
++      saveRoleModelSelectionDefault(role, selection);
++      saveRoleModelDefault(role, scopedKey(selection.instanceId, selection.model));
++    }
++    await runAction(async () => {
++      const attempt = retrySame
++        ? latest
++        : selection
++          ? makeAttempt({
++              model: selection,
++              role,
++              worktree,
++              text: [
++                buildAttemptPrompt({
++                  instruction: instructions,
++                  goal: task.goal,
++                  acceptance: task.acceptance,
++                  handoffSummary: handoffDraft || task.handoffSummary,
++                  returnReason: task.returnReason,
++                  harnessRules: effectiveHarness.rulesMarkdown,
++                  harnessChecklist: effectiveHarness.acceptanceChecklist,
++                }),
++                source ? `Source thread: ${source.title} (${source.id})` : "",
++              ]
++                .filter(Boolean)
++                .join("\n\n"),
++              ...(!worktree && source?.worktreePath
++                ? { sourceWorktreePath: source.worktreePath }
++                : {}),
++            })
++          : null;
++      if (!attempt) return;
++      await changeTask((current) => {
++        const saved = current.attempts.at(-1);
++        if (
++          saved?.threadId !== latest?.threadId ||
++          saved?.launch !== latest?.launch ||
++          current.decision !== task.decision
++        ) {
++          throw new Error("Task changed in another window");
++        }
++        return replaceAttempt(current, { ...attempt, launch: "pending" });
++      });
++      const result = await startTurn({
++        environmentId: project.environmentId,
++        input: {
++          commandId: attempt.commandId,
++          threadId: attempt.threadId,
++          message: {
++            messageId: attempt.messageId,
++            role: "user",
++            text: attempt.text,
++            attachments: [],
++          },
++          modelSelection: attempt.model,
++          runtimeMode,
++          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
++          createdAt: attempt.createdAt,
++          bootstrap: {
++            createThread: {
++              projectId: project.id,
++              title: task.title,
++              modelSelection: attempt.model,
++              runtimeMode,
++              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
++              branch: null,
++              worktreePath: attempt.sourceWorktreePath ?? null,
++              createdAt: attempt.createdAt,
++            },
++            ...(attempt.worktree
++              ? { prepareWorktree: { projectCwd: project.workspaceRoot, baseBranch: "HEAD" } }
++              : {}),
++          },
++        },
++      });
++      const failure = result._tag === "Failure" ? Cause.squash(result.cause) : null;
++      const runId =
++        result._tag === "Success" && "projection" in result.value
++          ? result.value.projection.runs.find((run) => run.userMessageId === attempt.messageId)?.id
++          : undefined;
++      const definitive =
++        typeof failure === "object" &&
++        failure !== null &&
++        "_tag" in failure &&
++        (failure._tag === "EnvironmentAuthorizationError" ||
++          ("threadIdTaken" in failure && failure.threadIdTaken === true));
++      await changeTask((current) =>
++        replaceAttempt(current, {
++          ...attempt,
++          launch: failure === null ? "accepted" : definitive ? "rejected" : "uncertain",
++          ...(failure instanceof Error ? { error: failure.message.slice(0, 1000) } : {}),
++          ...(runId === undefined ? {} : { runId }),
++        }),
++      );
++      if (failure !== null) {
++        const message = failure instanceof Error ? failure.message : "";
++        setError(message || gt`Dispatch was not confirmed. Retry uses the same request.`);
++      }
++    });
++  }
++
++  async function interruptRunningAttempt() {
++    if (status !== "running" || !latest || busy) return;
++    setError("");
++    setBusy(true);
++    const result = await interruptTurn({
++      environmentId: task.environmentId,
++      input: { threadId: latest.threadId },
++    });
++    if (result._tag === "Failure") {
++      const failure = Cause.squash(result.cause);
++      setError(failure instanceof Error ? failure.message : gt`Failed to stop the running task.`);
++    }
++    setBusy(false);
++  }
++
++  function decide(
++    decision: "done" | "returned",
++    nextRole?: BoardRole,
++    handoffSummary?: string | null,
++  ) {
++    const reason = nextRole
++      ? gt`Advance to ${{ role: roleLabels[nextRole] }}`
++      : returnReason.trim();
++    if (status !== "review" || busy || (decision === "returned" && !reason)) return;
++    void runAction(async () => {
++      const completedAt = new Date().toISOString();
++      const nextHandoff = handoffSummary?.trim() || undefined;
++      await changeTask((current) => {
++        if (current.decision !== "open" || current.attempts.at(-1)?.threadId !== latest?.threadId) {
++          throw new Error("Task changed in another window");
++        }
++        return decision === "returned"
++          ? {
++              ...current,
++              decision,
++              returnReason: reason,
++              nextRole: nextRole ?? null,
++              completedAt: undefined,
++              ...(nextHandoff !== undefined ? { handoffSummary: nextHandoff } : {}),
++            }
++          : {
++              ...current,
++              decision,
++              completedAt,
++              ...(nextHandoff !== undefined ? { handoffSummary: nextHandoff } : {}),
++            };
++      });
++      if (nextHandoff !== undefined) {
++        setHandoffDraft(nextHandoff);
++      }
++      if (nextRole) {
++        selectRole(nextRole);
++        setWorktree(nextRole === "implementation");
++        setSourceId(shell ? shell.id : "");
++        setReturnReason("");
++      }
++    });
++  }
++
++  const prio = task.priority ?? "medium";
++  const pct = boardProgress(task, status);
++  const steps =
++    task.workflowSteps && task.workflowSteps.length > 0
++      ? task.workflowSteps
++      : buildWorkflowTemplate("full", roleLabels);
++  const activeStepIndex = activeWorkflowStepIndex(task, steps, status);
++  const nextStep = nextWorkflowStep(steps, latest?.role);
++  const budget = evaluateBoardBudget(
++    task,
++    runningCount,
++    undefined,
++    effectiveHarness.maxAttemptsPerTask,
++  );
++  const budgetBlocked =
++    !retrySame && (budget.attemptLimitReached || budget.concurrencyLimitReached) && !budgetOverride;
++
++  return (
++    <div className="space-y-4 text-sm">
++      {/* Unified Task Header */}
++      <div className="space-y-2.5 border-b border-border/65 pb-3.5">
++        <div className="flex items-start justify-between gap-2">
++          <div className="min-w-0 flex-1 space-y-1.5">
++            <div className="flex flex-wrap items-center gap-2">
++              <span
++                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-2xs font-semibold ${appearance.pill}`}
++              >
++                <StatusIcon aria-hidden="true" className="size-3" />
++                {statusLabel}
++              </span>
++              <span
++                className={`rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
++              >
++                {priorityCode[prio]}
++              </span>
++            </div>
++            <h2 className="text-base font-semibold leading-snug break-words text-foreground">
++              {task.title}
++            </h2>
++          </div>
++          <div className="flex shrink-0 items-center gap-1">
++            {status === "running" && latest ? (
++              <Button
++                size="sm"
++                variant="outline"
++                disabled={busy}
++                onClick={() => void interruptRunningAttempt()}
++              >
++                <SquareIcon aria-hidden="true" className="size-3 fill-current" />
++                {gt`Stop`}
++              </Button>
++            ) : null}
++            {(status === "todo" || status === "blocked") && !editing && (
++              <Button
++                size="sm"
++                variant="ghost"
++                onClick={() => {
++                  // Snapshot the current task on entry without overwriting an open draft.
++                  resetEditFields();
++                  setEditing(true);
++                }}
++              >
++                <PencilIcon aria-hidden="true" className="size-3.5" />
++                {gt`Edit`}
++              </Button>
++            )}
++            {status === "done" && (
++              <Button size="sm" variant="outline" disabled={busy} onClick={() => void reopenTask()}>
++                <RotateCcwIcon aria-hidden="true" className="size-3.5" />
++                {gt`Reopen`}
++              </Button>
++            )}
++            <button
++              type="button"
++              onClick={onClose}
++              aria-label={gt`Close`}
++              className="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
++            >
++              <XIcon aria-hidden="true" className="size-4" />
++            </button>
++          </div>
++        </div>
++        {pendingInput && shell ? (
++          <Link
++            className="inline-flex w-full items-center justify-between rounded-lg bg-warning/12 px-2.5 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-warning/20"
++            to="/$environmentId/$threadId"
++            params={{ environmentId: task.environmentId, threadId: shell.id }}
++          >
++            <span>{gt`Respond in thread`}</span>
++            <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
++          </Link>
++        ) : canOpenRunningThread && latest && latest.launch === "accepted" ? (
++          <Link
++            className="inline-flex w-full items-center justify-between rounded-lg bg-info/10 px-2.5 py-1.5 text-xs font-medium text-info transition-colors hover:bg-info/18"
++            to="/$environmentId/$threadId"
++            params={{ environmentId: task.environmentId, threadId: latest.threadId }}
++          >
++            <span>{gt`Open running thread`}</span>
++            <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
++          </Link>
++        ) : null}
++      </div>
++
++      {/* Structured Task Info 2-Column Grid */}
++      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-border/65 bg-muted/25 text-xs">
++        <div className="flex items-center justify-between gap-2 border-r border-b border-border/50 px-3 py-2.5">
++          <span className="text-muted-foreground">{gt`Project`}</span>
++          <span className="truncate font-medium text-foreground">
++            {project?.title ?? gt`Project unavailable`}
++          </span>
++        </div>
++        <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
++          <span className="text-muted-foreground">{gt`Priority`}</span>
++          <span
++            className={`rounded-md px-1.5 py-0.5 text-2xs font-bold ${priorityBadgeClass[prio]}`}
++          >
++            {priorityCode[prio]}
++          </span>
++        </div>
++        <div className="flex items-center justify-between gap-2 border-r border-border/50 px-3 py-2.5">
++          <span className="text-muted-foreground">{gt`Scheduled`}</span>
++          <span className="font-medium tabular-nums text-foreground">
++            {task.scheduledAt ?? "-"}
++          </span>
++        </div>
++        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
++          <span className="text-muted-foreground">{gt`Progress`}</span>
++          <span
++            className={`font-semibold tabular-nums ${pct === 100 ? "text-success" : "text-primary"}`}
++          >
++            {pct}%
++          </span>
++        </div>
++      </div>
++
++      {/* Execution Progress Stepper */}
++      <section className="rounded-xl border border-border/75 bg-card p-3.5">
++        <div className="mb-3 flex items-center justify-between text-xs">
++          <span className="font-semibold text-foreground">{gt`Agent orchestration`}</span>
++          <span className="tabular-nums text-muted-foreground">{pct}%</span>
++        </div>
++        <div
++          className="grid gap-2"
++          style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
++        >
++          {steps.map((step, idx) => {
++            const completed = idx < activeStepIndex;
++            const current = idx === activeStepIndex && status !== "done";
++            return (
++              <div
++                key={step.id}
++                className={`flex flex-col items-center rounded-lg border px-2 py-2 text-center transition-colors ${
++                  current
++                    ? "border-primary/50 bg-primary/8"
++                    : completed
++                      ? "border-success/35 bg-success/8"
++                      : "border-border/60 bg-muted/25"
++                }`}
++              >
++                <span
++                  className={`flex size-5 items-center justify-center rounded-full text-2xs font-bold tabular-nums ${
++                    completed
++                      ? "bg-success text-white"
++                      : current
++                        ? "bg-primary text-primary-foreground"
++                        : "bg-muted text-muted-foreground"
++                  }`}
++                >
++                  {idx + 1}
++                </span>
++                <span className="mt-1.5 truncate text-2xs font-semibold text-foreground">
++                  {step.stageLabel}
++                </span>
++              </div>
++            );
++          })}
++        </div>
++      </section>
++
++      {/* Goal & Acceptance (view or inline edit) */}
++      {editing ? (
++        <form
++          onSubmit={(event) => void saveEdits(event)}
++          className="space-y-3 rounded-xl border border-border/80 bg-card p-3"
++        >
++          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++            <span>{gt`Title`}</span>
++            <Input
++              value={editTitle}
++              onChange={(event) => setEditTitle(event.target.value)}
++              required
++              maxLength={120}
++            />
++          </label>
++          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++            <span>{gt`Goal`}</span>
++            <textarea
++              className={control}
++              rows={3}
++              value={editGoal}
++              onChange={(event) => setEditGoal(event.target.value)}
++              required
++              maxLength={8000}
++            />
++          </label>
++          <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++            <span>{gt`Acceptance criteria`}</span>
++            <textarea
++              className={control}
++              rows={3}
++              value={editAcceptance}
++              onChange={(event) => setEditAcceptance(event.target.value)}
++              required
++              maxLength={8000}
++            />
++          </label>
++          <div className="grid grid-cols-2 gap-2.5">
++            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++              <span>{gt`Priority`}</span>
++              <select
++                className={control}
++                value={editPriority}
++                onChange={(event) => setEditPriority(event.target.value as BoardPriority)}
++              >
++                <option value="high">{gt`High`}</option>
++                <option value="medium">{gt`Medium`}</option>
++                <option value="low">{gt`Low`}</option>
++              </select>
++            </label>
++            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++              <span>{gt`Scheduled`}</span>
++              <input
++                type="date"
++                className={control}
++                value={editScheduledAt}
++                onChange={(event) => setEditScheduledAt(event.target.value)}
++              />
++            </label>
++          </div>
++          <div className="flex gap-2">
++            <Button size="sm" type="submit" disabled={busy}>{gt`Save`}</Button>
++            <Button
++              size="sm"
++              type="button"
++              variant="ghost"
++              onClick={() => {
++                resetEditFields();
++                setEditing(false);
++              }}
++            >{gt`Cancel`}</Button>
++          </div>
++        </form>
++      ) : (
++        <dl className="space-y-3 rounded-xl border border-border/70 bg-card/60 p-3 break-words">
++          <div>
++            <dt className="text-xs font-medium text-muted-foreground">{gt`Goal`}</dt>
++            <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
++              {task.goal}
++            </dd>
++          </div>
++          <div className="border-t border-border/50 pt-2.5">
++            <dt className="text-xs font-medium text-muted-foreground">{gt`Acceptance criteria`}</dt>
++            <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
++              {task.acceptance}
++            </dd>
++          </div>
++          {task.handoffSummary ? (
++            <div className="border-t border-border/50 pt-2.5">
++              <dt className="text-xs font-medium text-primary">{gt`Stage handoff summary`}</dt>
++              <dd className="mt-1 line-clamp-6 whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/85">
++                {task.handoffSummary}
++              </dd>
++            </div>
++          ) : null}
++          {task.returnReason && (
++            <div className="border-t border-border/50 pt-2.5">
++              <dt className="text-xs font-medium text-warning">{gt`Return reason`}</dt>
++              <dd className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">
++                {task.returnReason}
++              </dd>
++            </div>
++          )}
++        </dl>
++      )}
++
++      {/* Delivery Summary strip */}
++      {task.attempts.length > 0 && (
++        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-2xs text-muted-foreground">
++          <span className="inline-flex items-center gap-1.5">
++            <GitBranchIcon aria-hidden="true" className="size-3" />
++            {latest?.worktree || latest?.sourceWorktreePath
++              ? gt`Isolated worktree`
++              : gt`Shared workspace`}
++          </span>
++          <span className="tabular-nums">
++            {gt`Attempts ${{ used: budget.attemptsUsed }} / ${{ max: budget.maxAttempts }}`}
++          </span>
++        </div>
++      )}
++
++      {(error || shell?.runtime?.lastError || (status === "blocked" && latest?.error)) && (
++        <p
++          role="alert"
++          className="rounded-lg border border-destructive/30 bg-destructive/8 p-2.5 text-xs break-words text-destructive"
++        >
++          {error || shell?.runtime?.lastError || latest?.error}
++        </p>
++      )}
++
++      {/* Dispatch section */}
++      {eligible && (
++        <section className="space-y-3 rounded-xl border border-border/80 bg-card p-3.5">
++          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
++            {action === "confirm"
++              ? gt`Confirm previous dispatch`
++              : action === "reassign"
++                ? gt`Assign again`
++                : gt`Assign task`}
++          </h3>
++          {retrySame ? (
++            <p className="text-xs text-muted-foreground">{gt`Dispatch needs confirmation. Retry checks the same request.`}</p>
++          ) : (
++            <>
++              <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++                <span>{gt`Role`}</span>
++                <select
++                  className={control}
++                  value={role}
++                  onChange={(event) => selectRole(event.target.value as BoardRole)}
++                >
++                  {Object.entries(roleLabels).map(([value, label]) => (
++                    <option key={value} value={value}>
++                      {label}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <div className="space-y-1 text-xs font-medium text-muted-foreground">
++                <span>{gt`Model`}</span>
++                <BoardModelPicker
++                  environmentId={task.environmentId}
++                  projectId={task.projectId}
++                  providers={providers}
++                  value={selection ?? null}
++                  fallbackSelection={preferredModel}
++                  disabled={busy}
++                  popupAlign="end"
++                  onChange={(nextSelection) => {
++                    setPickedModelSelection(nextSelection);
++                    saveRoleModelSelectionDefault(role, nextSelection);
++                    saveRoleModelDefault(
++                      role,
++                      scopedKey(nextSelection.instanceId, nextSelection.model),
++                    );
++                  }}
++                />
++              </div>
++              <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++                <span>{gt`Instructions`}</span>
++                <textarea
++                  className={control}
++                  rows={3}
++                  value={instructions}
++                  maxLength={8000}
++                  onChange={(event) => setInstructions(event.target.value)}
++                />
++              </label>
++              {role !== "implementation" && (
++                <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++                  <span>{gt`Source thread`}</span>
++                  <select
++                    className={control}
++                    value={sourceId}
++                    onChange={(event) => setSourceId(event.target.value)}
++                  >
++                    <option value="">{gt`No source thread`}</option>
++                    {sourceThreads.map((thread) => (
++                      <option key={thread.id} value={thread.id}>
++                        {thread.title}
++                      </option>
++                    ))}
++                  </select>
++                </label>
++              )}
++              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
++                <label className="flex items-center gap-2 text-foreground">
++                  <input
++                    type="checkbox"
++                    checked={worktree}
++                    onChange={(event) => setWorktree(event.target.checked)}
++                  />
++                  {gt`New Git worktree`}
++                </label>
++                <div className="inline-flex rounded-lg bg-muted p-0.5">
++                  <button
++                    type="button"
++                    onClick={() => setRuntimeMode("approval-required")}
++                    className={`rounded-md px-2 py-1 text-2xs font-medium transition-colors ${runtimeMode === "approval-required" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"}`}
++                  >
++                    {gt`Supervised`}
++                  </button>
++                  <button
++                    type="button"
++                    onClick={() => setRuntimeMode("auto-accept-edits")}
++                    className={`rounded-md px-2 py-1 text-2xs font-medium transition-colors ${runtimeMode === "auto-accept-edits" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"}`}
++                  >
++                    {gt`Auto-accept`}
++                  </button>
++                </div>
++              </div>
++            </>
++          )}
++          {(budget.attemptLimitReached || budget.concurrencyLimitReached) && !retrySame && (
++            <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs text-warning-foreground">
++              <div className="flex items-start gap-1.5 font-medium">
++                <AlertTriangleIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
++                <span>
++                  {budget.attemptLimitReached
++                    ? gt`Attempt limit reached (${{ used: budget.attemptsUsed }}/${{ max: budget.maxAttempts }}).`
++                    : gt`Concurrency limit reached (${{ running: budget.runningCount }}/${{ max: budget.maxConcurrent }} running).`}
++                </span>
++              </div>
++              <label className="inline-flex cursor-pointer items-center gap-1.5 text-2xs">
++                <input
++                  type="checkbox"
++                  checked={budgetOverride}
++                  onChange={(event) => setBudgetOverride(event.target.checked)}
++                  className="size-3.5 accent-primary"
++                />
++                <span>{gt`Override guardrail for this dispatch`}</span>
++              </label>
++            </div>
++          )}
++          {!retrySame && (handoffDraft || extractedHandoff) && (
++            <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++              <span>{gt`Handoff context (passed to next stage)`}</span>
++              <textarea
++                className={control}
++                rows={2}
++                maxLength={2000}
++                value={handoffDraft}
++                onChange={(event) => setHandoffDraft(event.target.value)}
++              />
++            </label>
++          )}
++          {blockedReason && (
++            <p role="status" className="text-xs text-destructive">
++              {blockedReason}
++            </p>
++          )}
++          <Button
++            disabled={busy || blockedReason !== null || budgetBlocked}
++            className="w-full"
++            onClick={() => void dispatch()}
++          >
++            {status === "blocked" ? gt`Retry dispatch` : gt`Dispatch task`}
++          </Button>
++        </section>
++      )}
++
++      {/* Review & Handoff section */}
++      {status === "review" && (
++        <section className="space-y-3 rounded-xl border border-border/75 bg-card p-3.5 shadow-2xs">
++          {nextStep ? (
++            <Button
++              size="sm"
++              className="w-full"
++              disabled={busy}
++              onClick={() => decide("returned", nextStep.role, extractedHandoff)}
++            >
++              <span>{gt`Advance to ${{ stage: roleLabels[nextStep.role] }}`}</span>
++              <ArrowRightIcon aria-hidden="true" className="size-3.5" />
++            </Button>
++          ) : null}
++          <div className="grid grid-cols-3 gap-2">
++            <Button
++              size="sm"
++              variant={nextStep ? "outline" : "default"}
++              disabled={busy}
++              onClick={() => decide("done", undefined, extractedHandoff)}
++            >
++              {gt`Mark complete`}
++            </Button>
++            <Button
++              size="sm"
++              variant="outline"
++              disabled={busy || !shell}
++              onClick={() => decide("returned", "review", extractedHandoff)}
++            >
++              {gt`Send for review`}
++            </Button>
++            <Button
++              size="sm"
++              variant="outline"
++              disabled={busy || !shell}
++              onClick={() => decide("returned", "test", extractedHandoff)}
++            >
++              {gt`Send for testing`}
++            </Button>
++          </div>
++          {showReturnForm ? (
++            <div className="space-y-2 border-t border-border/60 pt-3">
++              <label className="block space-y-1 text-xs font-medium text-muted-foreground">
++                <span>{gt`Return reason`}</span>
++                <textarea
++                  className={control}
++                  rows={2}
++                  value={returnReason}
++                  maxLength={2000}
++                  onChange={(event) => setReturnReason(event.target.value)}
++                />
++              </label>
++              <div className="flex items-center justify-end gap-2">
++                <Button
++                  size="sm"
++                  variant="ghost"
++                  onClick={() => {
++                    setShowReturnForm(false);
++                    setReturnReason("");
++                  }}
++                >
++                  {gt`Cancel`}
++                </Button>
++                <Button
++                  size="sm"
++                  variant="outline"
++                  disabled={busy || !returnReason.trim()}
++                  onClick={() => decide("returned")}
++                >
++                  {gt`Return task`}
++                </Button>
++              </div>
++            </div>
++          ) : (
++            <button
++              type="button"
++              onClick={() => setShowReturnForm(true)}
++              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/75 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground"
++            >
++              <RotateCcwIcon aria-hidden="true" className="size-3" />
++              {gt`Return task`}
++            </button>
++          )}
++        </section>
++      )}
++
++      {/* Embedded collapsible run history */}
++      <EmbeddedRunHistory
++        task={task}
++        project={project}
++        providers={providers}
++        shell={shell}
++        isDeletedThread={isDeletedThread}
++        roleLabels={roleLabels}
++        roleBadgeClass={roleBadgeClass}
++      />
++
++      {/* Danger zone: delete */}
++      <div className="flex items-center justify-end border-t border-border/60 pt-3">
++        {confirmDelete ? (
++          <div className="flex items-center gap-2">
++            <Button
++              size="sm"
++              variant="destructive"
++              disabled={busy}
++              onClick={() => void deleteTask()}
++            >
++              {gt`Confirm delete`}
++            </Button>
++            <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
++              {gt`Cancel`}
++            </Button>
++          </div>
++        ) : (
++          <Button size="sm" variant="ghost-destructive" onClick={() => setConfirmDelete(true)}>
++            <Trash2Icon aria-hidden="true" className="size-3.5" />
++            {gt`Delete task`}
++          </Button>
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git a/apps/web/src/components/agentBoard/boardShared.ts b/apps/web/src/components/agentBoard/boardShared.ts
+new file mode 100644
+index 00000000000..e9593fd8f9f
+--- /dev/null
++++ b/apps/web/src/components/agentBoard/boardShared.ts
+@@ -0,0 +1,135 @@
++import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
++import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
++import {
++  CircleAlertIcon,
++  CircleCheckIcon,
++  CircleDashedIcon,
++  ListChecksIcon,
++  LoaderCircleIcon,
++} from "lucide-react";
++
++import {
++  type BoardPriority,
++  type BoardRole,
++  type BoardStatus,
++  type BoardTask,
++  parseBoard,
++} from "./boardState";
++
++export const control =
++  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:border-ring focus-visible:outline-none";
++
++export const focusButton =
++  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
++
++export const scopedKey = (environment: string, id: string) => JSON.stringify([environment, id]);
++
++export function matchesBoardTaskQuery(task: BoardTask, normalizedQuery: string): boolean {
++  return (
++    normalizedQuery.length === 0 ||
++    [task.title, task.goal, task.acceptance, ...(task.tags ?? [])]
++      .join(" ")
++      .toLowerCase()
++      .includes(normalizedQuery)
++  );
++}
++
++export function matchesBoardTaskPriority(task: BoardTask, priority: BoardPriority | ""): boolean {
++  return priority === "" || (task.priority ?? "medium") === priority;
++}
++
++export const statusAppearance = {
++  todo: {
++    Icon: CircleDashedIcon,
++    color: "text-muted-foreground",
++    dot: "bg-muted-foreground/60",
++    pill: "bg-muted text-muted-foreground",
++  },
++  running: {
++    Icon: LoaderCircleIcon,
++    color: "text-primary",
++    dot: "bg-primary",
++    pill: "bg-primary/10 text-primary",
++  },
++  review: {
++    Icon: ListChecksIcon,
++    color: "text-warning",
++    dot: "bg-warning",
++    pill: "bg-warning/12 text-warning",
++  },
++  blocked: {
++    Icon: CircleAlertIcon,
++    color: "text-destructive",
++    dot: "bg-destructive",
++    pill: "bg-destructive/10 text-destructive",
++  },
++  done: {
++    Icon: CircleCheckIcon,
++    color: "text-success",
++    dot: "bg-success",
++    pill: "bg-success/12 text-success",
++  },
++} satisfies Record<
++  BoardStatus,
++  { Icon: typeof CircleDashedIcon; color: string; dot: string; pill: string }
++>;
++
++export const roleBadgeClass: Record<BoardRole, string> = {
++  plan: "bg-primary/12 text-primary",
++  implementation: "bg-info/12 text-info",
++  review: "bg-warning/12 text-warning",
++  test: "bg-success/12 text-success",
++  fix: "bg-destructive/12 text-destructive",
++};
++
++export const priorityBadgeClass: Record<BoardPriority, string> = {
++  high: "bg-destructive/12 text-destructive",
++  medium: "bg-warning/15 text-warning",
++  low: "bg-primary/10 text-primary",
++};
++
++export const priorityCode: Record<BoardPriority, string> = {
++  high: "P0",
++  medium: "P1",
++  low: "P2",
++};
++
++export function modelChoices(providers: readonly ServerProvider[] | undefined) {
++  return (providers ?? []).flatMap((provider) =>
++    provider.enabled &&
++    provider.installed &&
++    provider.status !== "error" &&
++    provider.status !== "disabled" &&
++    provider.auth.status !== "unauthenticated" &&
++    provider.availability !== "unavailable"
++      ? provider.models.map((model) => ({
++          key: scopedKey(provider.instanceId, model.slug),
++          label: `${provider.displayName ?? provider.driver} · ${model.name}`,
++          selection: {
++            instanceId: provider.instanceId,
++            model: model.slug,
++          } satisfies ModelSelection,
++        }))
++      : [],
++  );
++}
++
++export function readTasks(snapshot: string) {
++  try {
++    return parseBoard(snapshot);
++  } catch {
++    return null;
++  }
++}
++
++export type BoardSortMode = "manual" | "priority" | "scheduled";
++
++export const PRIORITY_RANK: Record<BoardPriority, number> = {
++  high: 0,
++  medium: 1,
++  low: 2,
++};
++
++export function isInactiveBoardThread(thread: EnvironmentThreadShell | undefined): boolean {
++  return thread?.archivedAt != null || thread?.deletedAt != null;
++}
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index ac561d17573..cf84ebbf175 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -23468,6 +23468,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -34450,6 +34451,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 40c37179e26..e578facba86 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -23437,6 +23437,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -34459,6 +34460,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 5488baa8178..27ce3eaaf8b 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -23458,6 +23458,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -34466,6 +34467,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 0b536a737f6..0ff540356f2 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -23281,6 +23281,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -34260,6 +34261,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index adfb57bb9ca..7de49a2be14 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -20729,6 +20729,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -31036,6 +31037,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 960ad8fbe52..d820421302b 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -20797,6 +20797,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -31090,6 +31091,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index baba027a453..7b2cbd3e9e8 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -28718,6 +28718,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -40964,6 +40965,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index ef7ce342b71..38ea89a2323 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -23420,6 +23420,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -34415,6 +34416,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 506f4eb614b..7800be8a898 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -28862,6 +28862,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -41180,6 +41181,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index ac1ef05ee30..215276f17d2 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -23413,6 +23413,7 @@
+   "2b478c6ff95727af": "One item per line...",
+   "79c6c4e30c7d7400": "Project harness saved.",
+   "4be63356312165c8": "Save harness",
++  "7dedf61714e5ee89": "Workspace references",
+   "2afcab42fb6826b6": "Already handled",
+   "a0edf03e706fffa0": "Stale suggestion",
+   "d8d944d196bf409a": "Not relevant",
+@@ -34408,6 +34409,7 @@
+   "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
+   "2214d7eb82eea784": "Existing draft has unsent content and was preserved. Your message is still kept here.",
+   "0c8f8f86967f88e8": "Failed to create draft. Your message was kept so you can retry.",
++  "881ddbb2ef724760": "Appended to existing draft.",
+   "dcfdc0815b8820fc": [
+     "Ask anything in ",
+     [
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 69afaa35f8f..ff425d73fb1 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -20917,6 +20917,7 @@
+   "2b478c6ff95727af": "每行一条...",
+   "79c6c4e30c7d7400": "项目 Harness 配置已保存。",
+   "4be63356312165c8": "保存 Harness",
++  "7dedf61714e5ee89": "工作区路径引用",
+   "2afcab42fb6826b6": "已处理",
+   "a0edf03e706fffa0": "建议已过时",
+   "d8d944d196bf409a": "不相关",
+@@ -31309,6 +31310,7 @@
+   "157caf1135354798": "无法为该项目打开草稿，你的输入内容已保留。",
+   "2214d7eb82eea784": "目标草稿已有未发送内容并已为你保留，当前输入也未丢失。",
+   "0c8f8f86967f88e8": "创建草稿失败，你的输入内容已保留，可直接重试。",
++  "881ddbb2ef724760": "已追加到现有草稿。",
+   "dcfdc0815b8820fc": [
+     "在 ",
+     [
+diff --git a/apps/web/src/workspace/BoardDecisionStrip.tsx b/apps/web/src/workspace/BoardDecisionStrip.tsx
+index 73b065495e4..59fb30f0909 100644
+--- a/apps/web/src/workspace/BoardDecisionStrip.tsx
++++ b/apps/web/src/workspace/BoardDecisionStrip.tsx
+@@ -42,6 +42,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
+ import {
+   buildDecisionQueue,
+   type DecisionQueueItem,
++  decisionRequestDismissKey,
+   dismissDecisionKey,
+   restoreAllDismissedDecisions,
+   restoreAllSnoozedDecisions,
+@@ -55,12 +56,18 @@ import { projectEnvironmentLabels } from "./projectEnvironmentLabel";
+ 
+ function BoardThreadDecisionCard({
+   item,
++  dismissedKeys,
++  snoozedUntilByKey,
++  nowMs,
+   onReceipt,
+   onDismiss,
+   onSnooze,
+   onOpenThread,
+ }: {
+   readonly item: DecisionQueueItem;
++  readonly dismissedKeys: ReadonlySet<string>;
++  readonly snoozedUntilByKey: Readonly<Record<string, number>>;
++  readonly nowMs: number;
+   readonly onReceipt: (
+     message: string,
+     target?: { environmentId: EnvironmentId; threadId: ThreadId },
+@@ -93,6 +100,17 @@ function BoardThreadDecisionCard({
+     item.kind === "question" ? (pendingRequests?.userInputs[0] ?? null) : null;
+   const userInputUnavailable = activeUserInput?.responseCapability === "not_resumable";
+ 
++  const activeRequestId =
++    item.kind === "approval" ? activeApproval?.requestId : activeUserInput?.requestId;
++  const effectiveDismissKey =
++    activeRequestId && (item.kind === "approval" || item.kind === "question")
++      ? decisionRequestDismissKey(item.kind, environmentId, threadId, activeRequestId)
++      : item.dismissKey;
++  const snoozedUntil = snoozedUntilByKey[effectiveDismissKey];
++  const isRequestHidden =
++    dismissedKeys.has(effectiveDismissKey) ||
++    (typeof snoozedUntil === "number" && snoozedUntil > nowMs);
++
+   const handleApproval = async (
+     requestId: RuntimeRequestId,
+     decision: ProviderApprovalDecision,
+@@ -162,10 +180,11 @@ function BoardThreadDecisionCard({
+   };
+ 
+   const firstQuestion = activeUserInput?.questions[0] ?? null;
++  if (isRequestHidden) return null;
+ 
+   return (
+     <article
+-      data-board-decision-card={item.dismissKey}
++      data-board-decision-card={effectiveDismissKey}
+       className="ade-glass-surface overflow-hidden rounded-xl border border-border/80 bg-card p-3 shadow-xs"
+     >
+       <div className="flex flex-wrap items-start justify-between gap-2">
+@@ -204,7 +223,7 @@ function BoardThreadDecisionCard({
+             size="icon-xs"
+             variant="ghost"
+             aria-label={gt`Snooze for 1 hour`}
+-            onClick={() => onSnooze(item.dismissKey, 60 * 60 * 1000)}
++            onClick={() => onSnooze(effectiveDismissKey, 60 * 60 * 1000)}
+           >
+             <ClockIcon aria-hidden="true" className="size-3.5" />
+           </Button>
+@@ -213,7 +232,7 @@ function BoardThreadDecisionCard({
+             size="icon-xs"
+             variant="ghost"
+             aria-label={gt`Ignore`}
+-            onClick={() => onDismiss(item.dismissKey)}
++            onClick={() => onDismiss(effectiveDismissKey)}
+           >
+             <XIcon aria-hidden="true" className="size-3.5" />
+           </Button>
+@@ -430,7 +449,12 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+     return true;
+   });
+ 
+-  const hasRestoreControls = queue.snoozedCount > 0 || queue.dismissedCount > 0;
++  const activeSnoozedCount = Math.max(
++    queue.snoozedCount,
++    Object.values(snoozedUntilByKey).filter((until) => until > nowMs).length,
++  );
++  const activeDismissedCount = Math.max(queue.dismissedCount, dismissedKeys.size);
++  const hasRestoreControls = activeSnoozedCount > 0 || activeDismissedCount > 0;
+   if (actionItems.length === 0 && !hasRestoreControls && !receipt) {
+     return null;
+   }
+@@ -460,7 +484,7 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+         </div>
+ 
+         <div className="flex flex-wrap items-center gap-1.5">
+-          {queue.snoozedCount > 0 ? (
++          {activeSnoozedCount > 0 ? (
+             <Button
+               type="button"
+               size="xs"
+@@ -468,10 +492,10 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+               onClick={() => restoreAllSnoozedDecisions()}
+             >
+               <RotateCcwIcon aria-hidden="true" className="size-3" />
+-              <span>{gt`Wake snoozed (${queue.snoozedCount})`}</span>
++              <span>{gt`Wake snoozed (${activeSnoozedCount})`}</span>
+             </Button>
+           ) : null}
+-          {queue.dismissedCount > 0 ? (
++          {activeDismissedCount > 0 ? (
+             <Button
+               type="button"
+               size="xs"
+@@ -479,7 +503,7 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+               onClick={() => restoreAllDismissedDecisions()}
+             >
+               <RotateCcwIcon aria-hidden="true" className="size-3" />
+-              <span>{gt`Restore ignored (${queue.dismissedCount})`}</span>
++              <span>{gt`Restore ignored (${activeDismissedCount})`}</span>
+             </Button>
+           ) : null}
+           {actionItems.length > 0 ? (
+@@ -553,6 +577,9 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+             <BoardThreadDecisionCard
+               key={item.dismissKey}
+               item={item}
++              dismissedKeys={dismissedKeys}
++              snoozedUntilByKey={snoozedUntilByKey}
++              nowMs={nowMs}
+               onOpenThread={openThread}
+               onReceipt={(message, target) => setReceipt({ message, target })}
+               onDismiss={(key) => {
+diff --git a/apps/web/src/workspace/BoardProjectSettingsPopover.tsx b/apps/web/src/workspace/BoardProjectSettingsPopover.tsx
+index 98c37aad8b3..634e21d70d6 100644
+--- a/apps/web/src/workspace/BoardProjectSettingsPopover.tsx
++++ b/apps/web/src/workspace/BoardProjectSettingsPopover.tsx
+@@ -19,10 +19,14 @@ export interface BoardProjectLeadOption {
+ export function BoardProjectSettingsPopover({
+   projectKey,
+   projectTitle,
++  workspaceRoot,
++  worktreePaths = [],
+   leadOptions,
+ }: {
+   readonly projectKey: string;
+   readonly projectTitle: string;
++  readonly workspaceRoot?: string | undefined;
++  readonly worktreePaths?: readonly string[] | undefined;
+   readonly leadOptions: readonly BoardProjectLeadOption[];
+ }) {
+   const gt = useGT();
+@@ -222,6 +226,20 @@ export function BoardProjectSettingsPopover({
+               </Button>
+             </div>
+           </form>
++
++          {workspaceRoot || worktreePaths.length > 0 ? (
++            <div className="space-y-1.5 border-t border-border/60 pt-2.5">
++              <div className="text-xs font-medium text-foreground">{gt`Workspace references`}</div>
++              <ul className="max-h-24 space-y-1 overflow-y-auto font-mono text-2xs text-muted-foreground">
++                {workspaceRoot ? <li className="truncate">{workspaceRoot}</li> : null}
++                {worktreePaths.map((path) => (
++                  <li key={path} className="truncate">
++                    {path}
++                  </li>
++                ))}
++              </ul>
++            </div>
++          ) : null}
+         </div>
+       </PopoverPopup>
+     </Popover>
+diff --git a/apps/web/src/workspace/QuickAskBar.browser.test.tsx b/apps/web/src/workspace/QuickAskBar.browser.test.tsx
+index 47c450df0da..c0990197aaa 100644
+--- a/apps/web/src/workspace/QuickAskBar.browser.test.tsx
++++ b/apps/web/src/workspace/QuickAskBar.browser.test.tsx
+@@ -2,7 +2,7 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+ import { describe, expect, it, vi } from "vite-plus/test";
+ import { render } from "../../test/render";
+ 
+-import type { DraftId } from "../composerDraftStore";
++import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+ import { QuickAskBar, resetQuickAskDraftStoreForTests } from "./QuickAskBar";
+ 
+ const openNewThreadMock = vi.fn();
+@@ -139,4 +139,38 @@ describe("QuickAskBar", () => {
+     );
+     await expect.element(input).toHaveValue("");
+   });
++
++  it("appends to an existing draft once without losing existing text", async () => {
++    using _store = useCleanQuickAskStore();
++    const draftId = "draft-append-test" as DraftId;
++    const store = useComposerDraftStore.getState();
++    store.setPrompt(draftId, "Existing draft line");
++
++    openNewThreadMock.mockImplementationOnce(
++      async (_ref: unknown, options?: { onPromptSeedResult?: (r: unknown) => void }) => {
++        options?.onPromptSeedResult?.({ status: "preserved_existing", draftId });
++        return { draftId, threadId: "t-draft" as ThreadId };
++      },
++    );
++
++    const projects = [{ environmentId: envA, id: projA, title: "Solo" }] as const;
++    await using screen = await render(
++      <QuickAskBar scope="space" dataAttr="space" lockProject projects={projects} />,
++    );
++
++    const textarea = screen.getByRole("textbox");
++    await textarea.fill("Follow-up question");
++    await screen.getByRole("button", { name: "Start thread", exact: true }).click();
++
++    const appendButton = screen.getByRole("button", { name: "Append to draft", exact: true });
++    await expect.element(appendButton).toBeVisible();
++    await appendButton.click();
++
++    expect(useComposerDraftStore.getState().getComposerDraft(draftId)?.prompt).toBe(
++      "Existing draft line\n\nFollow-up question",
++    );
++    await expect.element(appendButton).not.toBeInTheDocument();
++    await expect.element(textarea).toHaveValue("");
++    store.setPrompt(draftId, "");
++  });
+ });
+diff --git a/apps/web/src/workspace/QuickAskBar.tsx b/apps/web/src/workspace/QuickAskBar.tsx
+index ce12d994087..cfc0b0acf8b 100644
+--- a/apps/web/src/workspace/QuickAskBar.tsx
++++ b/apps/web/src/workspace/QuickAskBar.tsx
+@@ -11,6 +11,7 @@ import {
+   useSyncExternalStore,
+ } from "react";
+ 
++import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+ import { Button } from "../components/ui/button";
+ import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+ 
+@@ -154,9 +155,16 @@ export function QuickAskBar({
+   const [manualProjectKey, setManualProjectKey] = useState<string | null>(null);
+   const [submitting, setSubmitting] = useState(false);
+   const [feedback, setFeedback] = useState<{
+-    readonly tone: "warning" | "error";
++    readonly tone: "warning" | "error" | "info";
+     readonly message: string;
+   } | null>(null);
++  const [pendingAppend, setPendingAppend] = useState<{
++    readonly draftId: DraftId;
++    readonly projectKey: string;
++    readonly text: string;
++    readonly version: number;
++  } | null>(null);
++  const appendingRef = useRef(false);
+   const submittingRef = useRef(false);
+ 
+   const projectByKey = new Map<string, QuickAskProjectOption>();
+@@ -217,8 +225,12 @@ export function QuickAskBar({
+     setSubmitting(true);
+     setFeedback(null);
+ 
+-    const seedOutcome: { status: "seeded" | "preserved_existing" | "unknown" } = {
++    const seedOutcome: {
++      status: "seeded" | "preserved_existing" | "unknown";
++      draftId: DraftId | null;
++    } = {
+       status: "unknown",
++      draftId: null,
+     };
+     try {
+       const opened = await openNewThread(
+@@ -227,6 +239,7 @@ export function QuickAskBar({
+           prompt: frozenDraft.text,
+           onPromptSeedResult: (result) => {
+             seedOutcome.status = result.status;
++            seedOutcome.draftId = result.draftId;
+           },
+         },
+       );
+@@ -240,6 +253,12 @@ export function QuickAskBar({
+       }
+ 
+       if (seedOutcome.status === "preserved_existing") {
++        setPendingAppend({
++          draftId: seedOutcome.draftId ?? opened.draftId,
++          projectKey: frozenProjectKey,
++          text: frozenDraft.text,
++          version: frozenDraft.version,
++        });
+         setFeedback({
+           tone: "warning",
+           message: gt`Existing draft has unsent content and was preserved. Your message is still kept here.`,
+@@ -248,6 +267,7 @@ export function QuickAskBar({
+       }
+ 
+       if (seedOutcome.status === "seeded") {
++        setPendingAppend(null);
+         clearQuickAskDraftIfVersionMatches(scope, frozenProjectKey, frozenDraft.version);
+       }
+     } catch {
+@@ -261,6 +281,28 @@ export function QuickAskBar({
+     }
+   };
+ 
++  const handleAppendToDraft = () => {
++    if (!pendingAppend || appendingRef.current) return;
++    appendingRef.current = true;
++    try {
++      const store = useComposerDraftStore.getState();
++      const existingPrompt = store.getComposerDraft(pendingAppend.draftId)?.prompt ?? "";
++      const nextPrompt =
++        existingPrompt.trim().length > 0
++          ? `${existingPrompt}\n\n${pendingAppend.text}`
++          : pendingAppend.text;
++      store.setPrompt(pendingAppend.draftId, nextPrompt);
++      clearQuickAskDraftIfVersionMatches(scope, pendingAppend.projectKey, pendingAppend.version);
++      setPendingAppend(null);
++      setFeedback({
++        tone: "info",
++        message: gt`Appended to existing draft.`,
++      });
++    } finally {
++      appendingRef.current = false;
++    }
++  };
++
+   const handleSubmit = (event: FormEvent) => {
+     event.preventDefault();
+     void submitQuickAsk();
+@@ -350,6 +392,7 @@ export function QuickAskBar({
+             onChange={(event) => {
+               setQuickAskDraft(scope, draftKeyForInput, event.currentTarget.value);
+               if (feedback) setFeedback(null);
++              if (pendingAppend) setPendingAppend(null);
+             }}
+             onKeyDown={handleKeyDown}
+             placeholder={resolvedPlaceholder}
+@@ -369,14 +412,25 @@ export function QuickAskBar({
+         </div>
+ 
+         {feedback ? (
+-          <p
+-            role="status"
+-            className={`px-1 text-2xs ${
+-              feedback.tone === "error" ? "text-destructive" : "text-warning"
+-            }`}
+-          >
+-            {feedback.message}
+-          </p>
++          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
++            <p
++              role="status"
++              className={`text-2xs ${
++                feedback.tone === "error"
++                  ? "text-destructive"
++                  : feedback.tone === "info"
++                    ? "text-muted-foreground"
++                    : "text-warning"
++              }`}
++            >
++              {feedback.message}
++            </p>
++            {pendingAppend ? (
++              <Button type="button" size="xs" variant="outline" onClick={handleAppendToDraft}>
++                {gt`Append to draft`}
++              </Button>
++            ) : null}
++          </div>
+         ) : null}
+       </form>
+     </div>
+diff --git a/apps/web/src/workspace/decisionQueue.test.ts b/apps/web/src/workspace/decisionQueue.test.ts
+index e194ed5be2b..4391a664934 100644
+--- a/apps/web/src/workspace/decisionQueue.test.ts
++++ b/apps/web/src/workspace/decisionQueue.test.ts
+@@ -1,7 +1,7 @@
+ import { describe, expect, it } from "vite-plus/test";
+ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+ 
+-import { buildDecisionQueue } from "./decisionQueue";
++import { buildDecisionQueue, decisionRequestDismissKey } from "./decisionQueue";
+ 
+ const envA = "env-a" as EnvironmentId;
+ const projA = "proj-a" as ProjectId;
+@@ -130,6 +130,42 @@ describe("buildDecisionQueue", () => {
+     expect(afterExpiry.snoozedCount).toBe(0);
+   });
+ 
++  it("tracks dismissals by requestId so a second approval on the same thread still appears", () => {
++    const thread = {
++      id: "t-approval" as ThreadId,
++      environmentId: envA,
++      projectId: projA,
++      title: "Run command",
++      hasPendingApprovals: true,
++      updatedAt: "2026-12-12T10:05:00Z",
++    };
++    const threadKey = `${envA}:${thread.id}`;
++    const firstKey = decisionRequestDismissKey("approval", envA, thread.id, "req-1");
++    const dismissed = new Set([firstKey]);
++
++    const whileFirstPending = buildDecisionQueue({
++      threads: [thread],
++      quotaAlerts: [],
++      projectTitleOf: () => "Demo",
++      dismissedKeys: dismissed,
++      pendingRequestIdsByThreadKey: { [threadKey]: { approval: "req-1" } },
++    });
++    expect(whileFirstPending.items).toHaveLength(0);
++    expect(whileFirstPending.dismissedCount).toBe(1);
++
++    const whenSecondArrives = buildDecisionQueue({
++      threads: [thread],
++      quotaAlerts: [],
++      projectTitleOf: () => "Demo",
++      dismissedKeys: dismissed,
++      pendingRequestIdsByThreadKey: { [threadKey]: { approval: "req-2" } },
++    });
++    expect(whenSecondArrives.items).toHaveLength(1);
++    expect(whenSecondArrives.items[0]?.dismissKey).toBe(
++      decisionRequestDismissKey("approval", envA, thread.id, "req-2"),
++    );
++  });
++
+   it("keeps a pending question visible when an approval on the same thread with the same updatedAt is dismissed", () => {
+     const thread = {
+       id: "t-both" as ThreadId,
+diff --git a/apps/web/src/workspace/decisionQueue.ts b/apps/web/src/workspace/decisionQueue.ts
+index 78fbb90232a..e63bb5dcccf 100644
+--- a/apps/web/src/workspace/decisionQueue.ts
++++ b/apps/web/src/workspace/decisionQueue.ts
+@@ -50,6 +50,15 @@ const KIND_PRIORITY: Record<DecisionKind, number> = {
+   low_quota: 50,
+ };
+ 
++export function decisionRequestDismissKey(
++  kind: "approval" | "question",
++  environmentId: EnvironmentId,
++  threadId: ThreadId,
++  requestId: string,
++): string {
++  return `thread:${environmentId}:${threadId}:${kind}:req:${requestId}`;
++}
++
+ export function buildDecisionQueue(input: {
+   readonly threads: readonly ActivityThreadInput[];
+   readonly boardTasks?: readonly BoardTask[];
+@@ -57,6 +66,14 @@ export function buildDecisionQueue(input: {
+   readonly projectTitleOf: (environmentId: EnvironmentId, projectId: ProjectId) => string;
+   readonly dismissedKeys?: ReadonlySet<string> | undefined;
+   readonly snoozedUntilByKey?: Readonly<Record<string, number>> | undefined;
++  readonly pendingRequestIdsByThreadKey?:
++    | Readonly<
++        Record<
++          string,
++          { readonly approval?: string | undefined; readonly question?: string | undefined }
++        >
++      >
++    | undefined;
+   readonly nowMs?: number | undefined;
+ }): {
+   readonly items: readonly DecisionQueueItem[];
+@@ -106,9 +123,12 @@ export function buildDecisionQueue(input: {
+     const baseId = `thread:${threadKey}`;
+ 
+     if (thread.hasPendingApprovals) {
++      const reqId = input.pendingRequestIdsByThreadKey?.[threadKey]?.approval;
+       const added = pushIfActive({
+         id: baseId,
+-        dismissKey: `${baseId}:approval:${thread.updatedAt ?? ""}`,
++        dismissKey: reqId
++          ? decisionRequestDismissKey("approval", thread.environmentId, thread.id, reqId)
++          : `${baseId}:approval:${thread.updatedAt ?? ""}`,
+         kind: "approval",
+         priority: KIND_PRIORITY.approval,
+         title: thread.title,
+@@ -122,9 +142,12 @@ export function buildDecisionQueue(input: {
+     }
+ 
+     if (thread.hasPendingUserInput) {
++      const reqId = input.pendingRequestIdsByThreadKey?.[threadKey]?.question;
+       const added = pushIfActive({
+         id: baseId,
+-        dismissKey: `${baseId}:question:${thread.updatedAt ?? ""}`,
++        dismissKey: reqId
++          ? decisionRequestDismissKey("question", thread.environmentId, thread.id, reqId)
++          : `${baseId}:question:${thread.updatedAt ?? ""}`,
+         kind: "question",
+         priority: KIND_PRIORITY.question,
+         title: thread.title,
+diff --git a/apps/web/src/workspace/workspacePerformance.test.ts b/apps/web/src/workspace/workspacePerformance.test.ts
+new file mode 100644
+index 00000000000..8ac7781ff2e
+--- /dev/null
++++ b/apps/web/src/workspace/workspacePerformance.test.ts
+@@ -0,0 +1,144 @@
++import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
++import { describe, expect, it } from "vite-plus/test";
++
++import { buildDecisionQueue } from "./decisionQueue";
++import {
++  buildFleetGraph,
++  type FleetEnvironmentInput,
++  type FleetThreadInput,
++} from "./fleet/fleetGraph";
++import { aggregatePulseByProject } from "./pulseAdapters";
++
++function percentile(sorted: readonly number[], ratio: number): number {
++  const index = Math.min(sorted.length - 1, Math.floor(sorted.length * ratio));
++  return sorted[index] ?? 0;
++}
++
++function measureIterations(fn: () => void, iterations = 40) {
++  for (let i = 0; i < 5; i += 1) fn();
++  const samples: number[] = [];
++  for (let i = 0; i < iterations; i += 1) {
++    const start = performance.now();
++    fn();
++    samples.push(performance.now() - start);
++  }
++  samples.sort((a, b) => a - b);
++  return {
++    p50: percentile(samples, 0.5),
++    p95: percentile(samples, 0.95),
++  };
++}
++
++describe("workspace scale performance baseline (20 projects, 500 threads, 100 pending decisions)", () => {
++  const envIds = ["env-local", "env-remote"] as EnvironmentId[];
++  const projects = Array.from({ length: 20 }, (_, i) => ({
++    environmentId: envIds[i % 2]!,
++    id: `proj-${i}` as ProjectId,
++    title: `Project ${i + 1}`,
++  }));
++  const projectTitleMap = new Map(
++    projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const),
++  );
++  const nowMs = Date.parse("2026-12-20T12:00:00Z");
++
++  const threads = Array.from({ length: 500 }, (_, i) => {
++    const project = projects[i % projects.length]!;
++    const hasApproval = i < 50;
++    const hasQuestion = i >= 50 && i < 100;
++    const isRunning = i < 120;
++    return {
++      id: `thread-${i}` as ThreadId,
++      environmentId: project.environmentId,
++      projectId: project.id,
++      title: `Session ${i + 1}`,
++      updatedAt: new Date(nowMs - i * 60_000).toISOString(),
++      hasPendingApprovals: hasApproval,
++      hasPendingUserInput: hasQuestion,
++      latestRun: { status: isRunning ? "running" : "completed" },
++      runtime: isRunning ? { status: "running" as const, lastError: null } : null,
++      archivedAt: null,
++      deletedAt: null,
++      settledAt: null,
++    };
++  });
++
++  const fleetEnvs: readonly FleetEnvironmentInput[] = envIds.map((id, idx) => ({
++    environmentId: id,
++    label: idx === 0 ? "Local Mac" : "Remote Host",
++    connected: true,
++    relayManaged: idx === 1,
++    resources: null,
++    resourcesReceivedAt: nowMs,
++  }));
++
++  const fleetThreads: readonly FleetThreadInput[] = threads.map((t, i) => ({
++    environmentId: t.environmentId,
++    id: t.id,
++    projectId: t.projectId,
++    projectName: projectTitleMap.get(`${t.environmentId}:${t.projectId}`) ?? "",
++    title: t.title,
++    modelName: "fixture-model",
++    branch: "main",
++    updatedAt: t.updatedAt,
++    archivedAt: null,
++    deletedAt: null,
++    settledAt: null,
++    settledOverride: null,
++    snoozedUntil: null,
++    hasPendingApprovals: i < 50,
++    hasPendingUserInput: i >= 50 && i < 100,
++    hasActionableProposedPlan: false,
++    runningSubagentCount: 0,
++    remoteWorking: false,
++    latestRunStatus: i < 120 ? "running" : "completed",
++    runtimeStatus: i < 120 ? "running" : "idle",
++    parentThreadId: null,
++    relationshipToParent: null,
++    delegatedFrom: null,
++  }));
++
++  it("keeps buildDecisionQueue, aggregatePulseByProject, and buildFleetGraph within interactive budget", () => {
++    const decisionStats = measureIterations(() => {
++      const res = buildDecisionQueue({
++        threads,
++        boardTasks: [],
++        quotaAlerts: [],
++        projectTitleOf: (envId, projId) => projectTitleMap.get(`${envId}:${projId}`) ?? "",
++        nowMs,
++      });
++      expect(res.items.length).toBe(100);
++    });
++
++    const pulseStats = measureIterations(() => {
++      const rows = aggregatePulseByProject({
++        threads,
++        boardTasks: [],
++        projectTitleOf: (envId, projId) => projectTitleMap.get(`${envId}:${projId}`) ?? "",
++      });
++      expect(rows.length).toBe(20);
++    });
++
++    const fleetStats = measureIterations(() => {
++      const graph = buildFleetGraph({
++        environments: fleetEnvs,
++        threads: fleetThreads,
++        range: "24h",
++        groupByProject: true,
++        environmentFilter: "all",
++        searchQuery: "",
++        pinnedKeys: new Set(),
++        customPositions: {},
++        nowMs,
++      });
++      expect(graph.cards.length).toBeGreaterThan(0);
++    });
++
++    console.info(
++      `[Perf Baseline 20p/500t/100d] decisionQueue P50=${decisionStats.p50.toFixed(2)}ms P95=${decisionStats.p95.toFixed(2)}ms | pulse P50=${pulseStats.p50.toFixed(2)}ms P95=${pulseStats.p95.toFixed(2)}ms | fleetGraph P50=${fleetStats.p50.toFixed(2)}ms P95=${fleetStats.p95.toFixed(2)}ms`,
++    );
++
++    expect(decisionStats.p95).toBeLessThan(50);
++    expect(pulseStats.p95).toBeLessThan(50);
++    expect(fleetStats.p95).toBeLessThan(50);
++  });
++});
+-- 
+2.56.1
+
