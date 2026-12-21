@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 09:59:25 +0800
+Subject: [PATCH 4/4] fix(web): follow project rules in the attach button and
+ show the 6546 baseline
+
+The attach button's focus handoff now uses useStableCallback and states why its layout effect runs. The settings page and development scripts name the 6546 upstream commit.
+---
+ apps/web/release-engineering/quality-gate.sh     |  2 +-
+ .../components/chat/ComposerAttachmentStrip.tsx  | 16 ++++++----------
+ apps/web/src/workspace/buildMeta.ts              |  2 +-
+ 3 files changed, 8 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/release-engineering/quality-gate.sh b/apps/web/release-engineering/quality-gate.sh
+index f0113665bd..bcd24a7da9 100755
+--- a/apps/web/release-engineering/quality-gate.sh
++++ b/apps/web/release-engineering/quality-gate.sh
+@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
+ VP="./node_modules/.bin/vp"
+ 
+ echo "[gate 1/6] Non-web upstream boundary check (excluding local root AGENTS.md)"
+-NON_WEB="$(git diff --name-only 3f4e5a218213c8885d9fe10f2c4478829385e5fc -- ':!apps/web' ':!AGENTS.md' || true)"
++NON_WEB="$(git diff --name-only 4c66f86f102f3b3c745faa258dc848eddbf786e3 -- ':!apps/web' ':!AGENTS.md' || true)"
+ if [ -n "$NON_WEB" ]; then
+   echo "FAIL: Detected non-web upstream modifications:" >&2
+   echo "$NON_WEB" >&2
+diff --git a/apps/web/src/components/chat/ComposerAttachmentStrip.tsx b/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
+index 1bae535491..a1f070db90 100644
+--- a/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
++++ b/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
+@@ -19,14 +19,7 @@ import {
+   PlayIcon,
+   XIcon,
+ } from "lucide-react";
+-import {
+-  type ComponentProps,
+-  type ReactNode,
+-  type Ref,
+-  useCallback,
+-  useLayoutEffect,
+-  useRef,
+-} from "react";
++import { type ComponentProps, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
+ 
+ import {
+   type ComposerFileAttachment,
+@@ -41,6 +34,7 @@ import {
+   type AttachmentUploadState,
+ } from "../../lib/attachmentUploadState";
+ import { useAttachmentUploadProgress } from "../../hooks/useAttachmentUploadProgress";
++import { useStableCallback } from "../../hooks/useStableCallback";
+ import { isHeicImageFile } from "../../lib/imageCompression";
+ import {
+   type PendingSnapShotAnimation,
+@@ -944,7 +938,7 @@ export function ComposerAttachButton({
+   const hasMenu = onPickFolder !== undefined || onAddSecret !== undefined;
+   const triggerRef = useRef<HTMLButtonElement | null>(null);
+   const previouslyFocusedTrigger = useRef<HTMLButtonElement | null>(null);
+-  const rememberTrigger = useCallback((trigger: HTMLButtonElement | null) => {
++  const rememberTrigger = useStableCallback((trigger: HTMLButtonElement | null) => {
+     if (trigger === null) {
+       const previous = triggerRef.current;
+       previouslyFocusedTrigger.current =
+@@ -955,8 +949,9 @@ export function ComposerAttachButton({
+           : null;
+     }
+     triggerRef.current = trigger;
+-  }, []);
++  });
+ 
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Moves DOM focus to the new trigger after a connection change swaps the button and the menu.
+   useLayoutEffect(() => {
+     const previous = previouslyFocusedTrigger.current;
+     previouslyFocusedTrigger.current = null;
+@@ -968,6 +963,7 @@ export function ComposerAttachButton({
+     if (previous.ownerDocument === doc && doc.activeElement === doc.body) {
+       trigger.focus({ preventScroll: true });
+     }
++    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Runs when the button and the menu trigger swap.
+   }, [hasMenu]);
+   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
+   const icon = <PaperclipIcon className="translate-y-px" />;
+diff --git a/apps/web/src/workspace/buildMeta.ts b/apps/web/src/workspace/buildMeta.ts
+index 0ffa29dd6f..0dafb3227f 100644
+--- a/apps/web/src/workspace/buildMeta.ts
++++ b/apps/web/src/workspace/buildMeta.ts
+@@ -1,6 +1,6 @@
+ export const CUSTOM_FRONTEND_META = {
+   edition: "T3 Code Ignorance Edition",
+   version: "0.8.0-ade",
+-  upstreamBaseline: "62ee54c88f60",
++  upstreamBaseline: "4c66f86f102f",
+   architecture: "apps/web",
+ } as const;
