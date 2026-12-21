@@ -2,6 +2,11 @@
 
 本项目遵循纯前端定制架构（仅修改 `apps/web`，不修改 `apps/server`、`packages/contracts`、`apps/desktop`、`apps/mobile` 或 Electron Bridge）。
 
+## v0.8.1-ade（上游基线 v0.1.18-nightly.20261220.6517）
+- **上游同步**：自定义前端移到上游 `3f4e5a2182`（v0.1.18-nightly.20261220.6517），补丁序列重排为 4 个。
+- **决策条**：任务编排顶部的决策条逐条列出每个会话的全部待批准和待回答请求；「恢复已隐藏」「恢复已推迟」只恢复当前看板显示过的卡片，不再影响其他项目；回复草稿按请求保存，隐藏卡片后草稿和提交中的状态保留。
+- **其他修复**：预览栏的配置名徽标按文字方向显示；设置页显示的上游基线更新为 6517；清理任务编排中未使用的引用。
+
 ## v0.8.0-ade (Phase 8 — Agent Productivity & Experience / Liquid Glass 4.0 WebGL2 — `PASSED`)
 - **OneMoreThink WebGL2 光学渲染引擎接入（MIT，Commit `ce60ac1563`，零新增 npm 依赖）**：
   - 在 [liquid-glass-ui/](src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md) 原样复用共享单 WebGL2 Context 渲染引擎（`engine.ts`、`dom-snapshot.ts`、`glass-layer.tsx`、`glass-lens.tsx`、`glass-popup.tsx`、`glass-card.tsx`），通过 [T3LiquidGlassAdapter.tsx](src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx) 实现 WebGL2 优先、DPR 感知动态 SVG `<feDisplacementMap>` 回退、CSS 基础降级的三级互斥体系（严防滤镜叠加）。

@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 09:40:17 +0800
+Subject: [PATCH 3/4] fix(web): let the React Compiler memoize the board
+ decision strip
+
+Drops manual useCallback wrappers that the project lint rule forbids in compiled files, and reads pending requests from the thread details state.
+---
+ apps/web/AGENTS.md                            | 15 ++++++
+ apps/web/CHANGELOG.md                         | 49 +++++++++++++++++++
+ apps/web/src/workspace/BoardDecisionStrip.tsx | 25 +++-------
+ 3 files changed, 71 insertions(+), 18 deletions(-)
+ create mode 100644 apps/web/AGENTS.md
+ create mode 100644 apps/web/CHANGELOG.md
+
+diff --git a/apps/web/AGENTS.md b/apps/web/AGENTS.md
+new file mode 100644
+index 0000000000..2f79eec1b6
+--- /dev/null
++++ b/apps/web/AGENTS.md
+@@ -0,0 +1,15 @@
++# T3 Code Ignorance Edition — Architecture Rules
++
++本项目长期采用 T3 Code Custom Frontend 纯前端定制路线。
++
++1. 上游源码仅允许修改 apps/web，不修改 Server、Contracts、Desktop、Mobile、Electron Bridge 或通信协议。
++2. 保留上游智能体执行能力，优先复用现有接口、组件、状态和命令。
++3. 新增功能尽可能集中于独立扩展模块，减少对上游核心文件的侵入。
++4. 不引入强制后台服务，不伪造后台调度、模型能力、运行状态或统计数据。
++5. T3 Flat 与 Liquid Glass 必须独立可切换，共用业务逻辑，保持与浅深色、自定义主题及无障碍设置解耦。
++6. 维护 UPSTREAM、patches/、t3c.sh 补丁式升级架构，确保可重建、可验证、可回滚。
++7. 保护用户未提交修改，未经授权不执行 Git 提交、推送、发布、破坏性操作或桌面端打包。
++8. 所有新增功能必须经过实际运行和业务验收，不以静态界面、模拟状态或测试数量代替实际可用性。
++9. 遇到上游协议限制时提供安全降级，记录限制及未来适配条件，不突破架构边界。
++10. 持续维护 ADE_ROADMAP.md 和验收证据，禁止擅自降低优先级以规避未完成目标。
++11. 优先提升真实使用效率、设计品质、性能、稳定性和长期可维护性，避免功能堆砌及无意义重构。
+diff --git a/apps/web/CHANGELOG.md b/apps/web/CHANGELOG.md
+new file mode 100644
+index 0000000000..2009acb8fb
+--- /dev/null
++++ b/apps/web/CHANGELOG.md
+@@ -0,0 +1,49 @@
++# Changelog — T3 Code Ignorance Edition (Custom Frontend)
++
++本项目遵循纯前端定制架构（仅修改 `apps/web`，不修改 `apps/server`、`packages/contracts`、`apps/desktop`、`apps/mobile` 或 Electron Bridge）。
++
++## v0.8.0-ade (Phase 8 — Agent Productivity & Experience / Liquid Glass 4.0 WebGL2 — `PASSED`)
++- **OneMoreThink WebGL2 光学渲染引擎接入（MIT，Commit `ce60ac1563`，零新增 npm 依赖）**：
++  - 在 [liquid-glass-ui/](src/workspace/liquid-glass-ui/UPSTREAM_SOURCE.md) 原样复用共享单 WebGL2 Context 渲染引擎（`engine.ts`、`dom-snapshot.ts`、`glass-layer.tsx`、`glass-lens.tsx`、`glass-popup.tsx`、`glass-card.tsx`），通过 [T3LiquidGlassAdapter.tsx](src/workspace/liquid-glass-ui/T3LiquidGlassAdapter.tsx) 实现 WebGL2 优先、DPR 感知动态 SVG `<feDisplacementMap>` 回退、CSS 基础降级的三级互斥体系（严防滤镜叠加）。
++  - 完成核心组件 WebGL2 光学材质适配：Usage 顶部悬浮工具栏 + 全站分段 `ToggleGroup`（`<T3GlassLens>` 放大折射滑动透镜）、Chat Floating Composer、左侧固定图标栏（含连续滑动指示胶囊）、模型思考强度拉伸折射滑杆（`ModelEffortSlider`）、`Switch` 玻璃滑块、`ActivityCenterPopover` 液态筛选栏、设置页分段透镜与可交互 WebGL2 对比试验台（[OpticalRefractionBench.tsx](src/workspace/OpticalRefractionBench.tsx)）。
++  - Usage KPI、趋势图、环形图、代码、终端（`.xterm`）与 Diff 保持清晰实底（`backdropFilter: none`），并提供真实图表可拖动「光学透镜」验真工具；切回 `T3 Flat` 后 `glassHostsAfterFlat = 0`、`glassReadyAfterFlat = 0`、`svgFiltersAfterFlat = 0`。
++- **总览个性化与左侧栏精简**：总览（`/home`）新增 `Running` / `Spaces` 区块显示开关并持久化；移除左侧固定栏底部重复的侧边栏折叠按钮。
++- **任务编排融合多机拓扑画布（参考 `Lxvi101/t3-grid`）**：将多机多智能体拓扑画布（[fleetGraph.ts](src/workspace/fleet/fleetGraph.ts)、[FleetPage.tsx](src/workspace/fleet/FleetPage.tsx)）合入 `/agent-board` 并全局统一更名为「任务编排」，支持「看板 / 拓扑画布」顶部分段切换、真实主机 CPU/RAM 负载（35s 过期保护）、同机血缘与跨机委派虚线、项目分组框、搜索保父上下文、节点拖拽持久化、固定卡片与底部托盘。
++- **左侧栏 6 段圆角分段圆环用量指示器**：重构 [SidebarFooterQuotaPill.tsx](src/components/usage/SidebarFooterQuotaPill.tsx) 左侧纵向样式，默认展示 5h 剩余额度（6 段圆角分段圆环内嵌 Logo 与纯数值），单击切换周限额（7d），再次点击或失焦恢复 5h，双击进入 `/usage` 详情页。
++
++## v0.7.0-ade (Phase 7 — Product Maturity & Daily Driver)
++- **常驻左侧窄图标导航栏（`WorkspaceNavRail`）**：固定在窗口最左侧 44px（`fixed left-0 z-30`），集成首页（带实时 Needs You 红点角标）、项目空间、任务看板、审查中心、PR、问题、用量与底部设置，支持在设置中独立开关并在禁用时回退到底部齿轮菜单。
++- **桌面端布局防遮挡修复**：展开/折叠/拖拽侧边栏时严格避让左侧 44px 图标栏无叠加；侧边栏收起时自定义页面顶栏自动避让 macOS 红绿灯与展开按钮。
++- **页面顶栏减噪**：移除 Home / Spaces / Review Center 顶栏与左侧导航栏重复的跳转按钮。
++- **非敏感配置备份**：新增 [workspaceBackup.ts](src/workspace/workspaceBackup.ts)（严格白名单导出/校验导入 UI Style、扩展开关与 Agent Harness，绝不含会话或凭证），在设置页提供一键复制配置 JSON。
++
++## v0.6.0-ade (Phase 6 — Release Engineering & Continuous Integration)
++- **Composer 草稿保护**：[ReviewCenterPage.tsx](src/workspace/ReviewCenterPage.tsx) 发送反馈到目标会话前检测已有未发送草稿，提供「追加 / 替换 / 取消」确认条，杜绝静默覆盖。
++- **自定义前端版本信息**：新增 [buildMeta.ts](src/workspace/buildMeta.ts)，在设置页低侵入展示版本、上游基线与回退路径。
++- **工程化维护工具链**：落盘可版本化的 [t3c.candidate.sh](release-engineering/t3c.candidate.sh)、[test-t3c-candidate.sh](release-engineering/test-t3c-candidate.sh)、[quality-gate.sh](release-engineering/quality-gate.sh) 与 [ci-patch-verify.candidate.yml](release-engineering/ci-patch-verify.candidate.yml)。
++
++## v0.5.0-ade (Phase 5 — Frontend Excellence & Sustainable Evolution)
++- 新增独立扩展开关（[extensionRegistry.ts](src/workspace/extensionRegistry.ts)），禁用仅隐藏入口不删数据。
++- 将 Agent Harness 规则、验收清单与尝试预算注入 Agent Board 真实执行 Prompt。
++- 打通 Review Center -> 原生 Lexical Composer 发送闭环。
++- 优化 Liquid Glass 合成层性能：移除滚动卡片逐卡 `backdrop-filter`，240 帧实测回到 60Hz 满帧（`P50 16.7ms / P95 17.5ms / 0% 掉帧`）。
++
++## v0.4.0-ade (Phase 4 — Agent Harness & Control Plane)
++- 双视觉体系 2.0：新增 `reducedMotion` 与独立 `iMessage` 对话气泡风格。
++- Home 决策队列 2.0：支持事项类型/项目筛选、`1h` 定时稍后提醒与一键唤醒；修复活动中心徽标与「全部」计数同步。
++- Agent Harness 三级继承（Global -> Project -> Task）、Spaces 2.0 Catch-up 摘要、Review Center（`/review-center`）与 Usage 页 Project Pulse。
++
++## v0.3.0-ade (Phase 3 — Adaptive Agent Workspace)
++- 建立 `T3 Flat` / `Liquid Glass` 独立双视觉体系、Home 决策工作台（`/home`）与 Spaces 持久化项目空间（`/spaces`）。
++
++## v0.2.0-ade (Phase 2 — Multi-Agent Orchestration 2.0 & Unified Activity Center)
++- 升级 Agent Board 五阶段工作流与交接摘要提取；合并侧边栏顶部统一活动中心并修复去重、徽标可读性与 z-index 问题；将侧边栏「稍后处理」置顶。
++
++## v0.1.0-ade (Phase 1 — Audit & P0 Fixes)
++- 修复今日用量窗口、连续活跃天数、配额胶囊国际化与任务看板状态稳定性。
++
++---
++
++## 回退指南（Restore Bundled Frontend）
++- 如需立即切回 T3 Code 官方内置前端，在桌面端点击菜单：`View -> Restore Bundled Frontend`。该操作不会影响任何用户会话、项目或数据库。
++- 宿主机 60 分钟长稳内存监测建议：在独立隔离窗口打开 `http://localhost:5733` 并使用 Chrome DevTools Performance / Memory Monitor 记录 60 分钟 JS Heap 与 DOM 节点趋势（单次短会话内不以模拟定时器伪造 60 分钟驻留结果）。
+diff --git a/apps/web/src/workspace/BoardDecisionStrip.tsx b/apps/web/src/workspace/BoardDecisionStrip.tsx
+index b3e0339ed0..c638bf9ff0 100644
+--- a/apps/web/src/workspace/BoardDecisionStrip.tsx
++++ b/apps/web/src/workspace/BoardDecisionStrip.tsx
+@@ -34,7 +34,7 @@ import {
+   TerminalIcon,
+   XIcon,
+ } from "lucide-react";
+-import { useCallback, useState, useSyncExternalStore } from "react";
++import { useState, useSyncExternalStore } from "react";
+ 
+ import { Button } from "../components/ui/button";
+ import { Input } from "../components/ui/input";
+@@ -188,14 +188,9 @@ function BoardThreadDecisionCard({
+     reportFailure: false,
+   });
+ 
+-  const subscribePending = useCallback(
+-    (listener: () => void) => pendingResponses.subscribe(effectiveDismissKey, listener),
+-    [effectiveDismissKey, pendingResponses],
+-  );
+-  const readPending = useCallback(
+-    () => pendingResponses.get(effectiveDismissKey),
+-    [effectiveDismissKey, pendingResponses],
+-  );
++  const subscribePending = (listener: () => void) =>
++    pendingResponses.subscribe(effectiveDismissKey, listener);
++  const readPending = () => pendingResponses.get(effectiveDismissKey);
+   const busy = useSyncExternalStore(subscribePending, readPending, notBusy);
+   const [errorText, setErrorText] = useState<string | null>(null);
+ 
+@@ -208,15 +203,9 @@ function BoardThreadDecisionCard({
+     activeUserInput && firstQuestion && activeUserInput.questions.length === 1
+       ? boardReplyKey(environmentId, threadId, activeUserInput.requestId, firstQuestion.id)
+       : null;
+-  const subscribe = useCallback(
+-    (listener: () => void) =>
+-      customReplyKey ? replyDrafts.subscribe(customReplyKey, listener) : () => {},
+-    [replyDrafts, customReplyKey],
+-  );
+-  const readReply = useCallback(
+-    () => (customReplyKey ? replyDrafts.get(customReplyKey) : ""),
+-    [replyDrafts, customReplyKey],
+-  );
++  const subscribe = (listener: () => void) =>
++    customReplyKey ? replyDrafts.subscribe(customReplyKey, listener) : () => {};
++  const readReply = () => (customReplyKey ? replyDrafts.get(customReplyKey) : "");
+   const customReply = useSyncExternalStore(subscribe, readReply, emptyReply);
+ 
+   async function runResponse<T>(send: () => Promise<T>): Promise<{ result: T } | null> {
