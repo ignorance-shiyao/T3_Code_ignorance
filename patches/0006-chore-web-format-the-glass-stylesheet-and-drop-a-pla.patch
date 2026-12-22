@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 23:35:56 +0800
+Subject: [PATCH 6/8] chore(web): format the glass stylesheet and drop a
+ platform-specific key
+
+The formatter rejected one gradient rule. The Home key does not move the caret in macOS Chromium, so arrow keys are used instead.
+---
+ .../src/components/ThreadTerminalDrawer.browser.test.tsx    | 2 +-
+ apps/web/src/workspace/liquidGlass.css                      | 6 +++++-
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx b/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx
+index 9ec362dc58..7af61179ab 100644
+--- a/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx
++++ b/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx
+@@ -930,7 +930,7 @@ it("keeps the rename caret while the terminal list updates and saves only the se
+   expect(input.selectionStart).toBe(0);
+   expect(input.selectionEnd).toBe("Draft terminal".length);
+   await rename.fill("巡检终端");
+-  await userEvent.keyboard("{Home}{ArrowRight}{ArrowRight}");
++  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+   expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2]);
+ 
+   // A name update for another tab arrives while this uncontrolled input is active.
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 51a9b94568..1730bfdaaa 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -896,7 +896,11 @@ html[data-ui-style="liquid-glass"] [data-glass-workspace] {
+   html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
+     [data-workspace-area="issues"]
+     [data-glass-workspace] {
+-    background-image: linear-gradient(to bottom, var(--lg-field, var(--lg-surface-standard)), transparent);
++    background-image: linear-gradient(
++      to bottom,
++      var(--lg-field, var(--lg-surface-standard)),
++      transparent
++    );
+     background-size: 100% calc(var(--workspace-topbar-height) + 24px);
+     background-repeat: no-repeat;
+   }

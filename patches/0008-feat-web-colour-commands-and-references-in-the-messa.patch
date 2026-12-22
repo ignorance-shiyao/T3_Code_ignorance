@@ -1,0 +1,709 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:04:44 +0800
+Subject: [PATCH 8/8] feat(web): colour commands and references in the message
+ input
+
+Commands, skills, models, files, images and MCP names looked like ordinary text. Each kind now has its own colour and tint, in the editor and in the collapsed input. Only commands that would run at that position are marked, and the text that gets sent stays the same.
+---
+ .../components/ComposerPromptEditorTiptap.tsx |  20 +-
+ apps/web/src/components/ContextChip.tsx       |   2 +
+ apps/web/src/components/chat/ChatComposer.tsx |  14 ++
+ ...psedComposerPromptPreview.browser.test.tsx |   1 +
+ .../chat/CollapsedComposerPromptPreview.tsx   |  30 ++-
+ .../composerContextPresentation.tsx           |   3 +
+ apps/web/src/components/contextChipParts.tsx  |   4 +-
+ .../workspace/composerTokens.browser.test.tsx | 227 ++++++++++++++++++
+ apps/web/src/workspace/composerTokens.ts      | 197 +++++++++++++++
+ 9 files changed, 493 insertions(+), 5 deletions(-)
+ create mode 100644 apps/web/src/workspace/composerTokens.browser.test.tsx
+ create mode 100644 apps/web/src/workspace/composerTokens.ts
+
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+index 04acfeed8c..736361ef96 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+@@ -168,6 +168,12 @@ import {
+   type TimelineScrollKey,
+ } from "./chat/pageScrollController";
+ import { ContextChip } from "./ContextChip";
++import {
++  COMPOSER_CHIP_TINT_CLASS,
++  type ComposerCommands,
++  ComposerTokenExtension,
++  setComposerCommands,
++} from "../workspace/composerTokens";
+ import {
+   ComposerContextActionsContext,
+   ComposerContextReferenceChip,
+@@ -232,6 +238,7 @@ export interface ComposerPromptEditorProps {
+     | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
+     | undefined;
+   skills: ReadonlyArray<ServerProviderSkill>;
++  commands?: ComposerCommands | undefined;
+   disabled: boolean;
+   workspaceUnavailable?: boolean;
+   placeholder: string;
+@@ -373,8 +380,10 @@ function resolvedThemeFromDocument(): "light" | "dark" {
+   return document.documentElement.classList.contains("dark") ? "dark" : "light";
+ }
+ 
+-const CHIP_NODE_SELECTION_CLASS_NAME =
+-  "relative inline-flex min-w-0 max-w-full select-none items-baseline data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-sm data-[composer-chip-selected]:after:bg-[Highlight] data-[composer-chip-selected]:after:opacity-30 data-[composer-chip-selected]:after:content-['']";
++const CHIP_NODE_SELECTION_CLASS_NAME = cn(
++  COMPOSER_CHIP_TINT_CLASS,
++  "relative inline-flex min-w-0 max-w-full select-none items-baseline data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-sm data-[composer-chip-selected]:after:bg-[Highlight] data-[composer-chip-selected]:after:opacity-30 data-[composer-chip-selected]:after:content-['']",
++);
+ 
+ const ComposerSecretExtension = Node.create({
+   name: "composer-secret",
+@@ -1273,6 +1282,7 @@ function createComposerExtensions(richText: boolean) {
+     ComposerCitationExtension,
+     ComposerContextReferenceExtension,
+     ComposerChipSelectionExtension,
++    ComposerTokenExtension,
+     ComposerImeSelectAll,
+     ...(richText
+       ? [
+@@ -1373,6 +1383,7 @@ function ComposerPromptEditorTiptapInner(
+     buildContextClipboardFragment,
+     importContextFragment,
+     skills,
++    commands,
+     disabled,
+     workspaceUnavailable = false,
+     placeholder,
+@@ -2506,6 +2517,11 @@ function ComposerPromptEditorTiptapInner(
+     if (replacements.length > 0) replaceSkillChips(editor, replacements);
+   }, [editor, literalText, modelKeys, skills]);
+ 
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the available commands to the Tiptap plugin that colours them
++  useEffect(() => {
++    if (editor && commands) setComposerCommands(editor, commands);
++  }, [commands, editor]);
++
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the mounted editor's visible text anchored while its DOM width changes
+   useLayoutEffect(() => {
+     if (editor) return preserveReadingPosition(editor.view.dom);
+diff --git a/apps/web/src/components/ContextChip.tsx b/apps/web/src/components/ContextChip.tsx
+index dabe1f4844..4fd7bca76b 100644
+--- a/apps/web/src/components/ContextChip.tsx
++++ b/apps/web/src/components/ContextChip.tsx
+@@ -63,6 +63,8 @@ function ContextChip({ className, kind, state, shape, render, ...props }: Contex
+   const defaultProps = {
+     className: cn(contextChipVariants({ kind, state, shape }), className),
+     "data-slot": "context-chip",
++    // Popover and tooltip triggers replace the slot.
++    "data-context-chip": "",
+     "data-state": state,
+   };
+   return useRender({
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index a7fdd0ce52..4b19d9c95b 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -175,6 +175,7 @@ import {
+ import { ComposerBanner } from "./ComposerBanner";
+ import { ReadAloudBar } from "./ReadAloudBar";
+ import { composerMainSurfaceClassName } from "./ComposerSurface";
++import { composerCommands } from "../../workspace/composerTokens";
+ import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
+ import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
+ import {
+@@ -1401,6 +1402,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   const selectedProviderSlashCommands = selectedProviderStatus
+     ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
+     : NO_PROVIDER_SLASH_COMMANDS;
++  const highlightedCommands = composerCommands({
++    appCommands: [
++      "model",
++      ...(props.sideChatAvailable === true ? ["side", "btw"] : []),
++      ...(props.onForkLatest !== undefined ? ["fork"] : []),
++      ...(props.onFreshSession !== undefined ? ["clear"] : []),
++      ...(canStorePastedSecrets && !requiresSelections ? ["secret"] : []),
++    ],
++    providerCommands: selectedProviderSlashCommands,
++    skills: selectedProviderSkills,
++  });
+   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
+     useProviderWorkspaceSnapshotRefresh({
+       environmentId,
+@@ -5191,6 +5203,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                     <CollapsedComposerPromptPreview
+                       prompt={prompt}
+                       skills={selectedProviderSkills}
++                      commands={highlightedCommands}
+                       contextRecords={composerContextRecords}
+                       theme={resolvedTheme}
+                     />
+@@ -5398,6 +5411,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
+                     importContextFragment={importContextFragmentStable}
+                     skills={selectedProviderSkills}
++                    commands={isLiteralPendingAnswer ? undefined : highlightedCommands}
+                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                     onChange={onPromptChangeStable}
+                     onCommandKeyDown={onComposerCommandKeyStable}
+diff --git a/apps/web/src/components/chat/CollapsedComposerPromptPreview.browser.test.tsx b/apps/web/src/components/chat/CollapsedComposerPromptPreview.browser.test.tsx
+index be821790ae..2ce8783a7f 100644
+--- a/apps/web/src/components/chat/CollapsedComposerPromptPreview.browser.test.tsx
++++ b/apps/web/src/components/chat/CollapsedComposerPromptPreview.browser.test.tsx
+@@ -43,6 +43,7 @@ it("shows quotes, file mentions, context references and skills as chips", async
+       skills={[
+         { name: "review-pr", displayName: "Review PR", path: "/skills/review-pr", enabled: true },
+       ]}
++      commands={new Map()}
+       contextRecords={composerContextRecordsFromDraft({
+         terminalContexts: [],
+         environmentContexts: [buildHost],
+diff --git a/apps/web/src/components/chat/CollapsedComposerPromptPreview.tsx b/apps/web/src/components/chat/CollapsedComposerPromptPreview.tsx
+index cd31e79e1f..3ef9ff56d4 100644
+--- a/apps/web/src/components/chat/CollapsedComposerPromptPreview.tsx
++++ b/apps/web/src/components/chat/CollapsedComposerPromptPreview.tsx
+@@ -24,6 +24,12 @@ import type {
+   ComposerDraftContextRecord,
+   ComposerDraftContextRecords,
+ } from "../composerContextPresentation";
++import {
++  COMPOSER_CHIP_TINT_CLASS,
++  COMPOSER_TOKEN_CLASS,
++  type ComposerCommands,
++  findComposerTokens,
++} from "../../workspace/composerTokens";
+ import { ContextChip, ContextChipLabel } from "../ContextChip";
+ import { ContextChipShell } from "../contextChipParts";
+ import { PierreEntryIcon } from "./PierreEntryIcon";
+@@ -65,10 +71,30 @@ function resolvedContextRecord(
+ export function CollapsedComposerPromptPreview(props: {
+   prompt: string;
+   skills: ReadonlyArray<ServerProviderSkill>;
++  commands: ComposerCommands;
+   contextRecords: ComposerDraftContextRecords;
+   theme: Theme;
+ }) {
+-  return renderSegments(props, useMessages());
++  return <span className={COMPOSER_CHIP_TINT_CLASS}>{renderSegments(props, useMessages())}</span>;
++}
++
++function renderTokens(text: string, commands: ComposerCommands, offset: number): ReactNode {
++  const nodes: ReactNode[] = [];
++  let cursor = 0;
++  for (const token of findComposerTokens(text, commands, offset === 0)) {
++    nodes.push(
++      text.slice(cursor, token.start),
++      <span
++        key={offset + token.start}
++        className={COMPOSER_TOKEN_CLASS[token.kind]}
++        data-composer-token={token.kind}
++      >
++        {text.slice(token.start, token.end)}
++      </span>,
++    );
++    cursor = token.end;
++  }
++  return nodes.length === 0 ? text : [...nodes, text.slice(cursor)];
+ }
+ 
+ function renderSegments(
+@@ -81,7 +107,7 @@ function renderSegments(
+     offset += segment.type === "text" ? segment.text.length : segment.source.length;
+     switch (segment.type) {
+       case "text":
+-        return segment.text;
++        return renderTokens(segment.text, props.commands, key);
+       // The editor's model chip is a popover trigger, which cannot nest in the row's button.
+       case "model":
+         return segment.source;
+diff --git a/apps/web/src/components/composerContextPresentation.tsx b/apps/web/src/components/composerContextPresentation.tsx
+index bf1779650c..11cf248a04 100644
+--- a/apps/web/src/components/composerContextPresentation.tsx
++++ b/apps/web/src/components/composerContextPresentation.tsx
+@@ -60,6 +60,7 @@ import {
+   createContextPresentationRegistry,
+   type ContextPresentationCapability,
+ } from "./contextPresentationRegistry";
++import { documentChipKindForFileName } from "~/pierre-icons";
+ import type { ContextChipKind } from "./ContextChip";
+ import {
+   ContextChipPopover,
+@@ -267,6 +268,7 @@ function ImageContextChip(props: {
+     <SharedTooltipTrigger
+       render={
+         <ImageChipButton
++          kind="image"
+           name={props.record.name}
+           size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}
+           suffix={suffix}
+@@ -324,6 +326,7 @@ function FileContextChip(props: {
+   }
+   return (
+     <FileChip
++      kind={isVideo ? "video" : (documentChipKindForFileName(record.name) ?? "file")}
+       name={displayName}
+       isVideo={isVideo}
+       error={props.upload?.status === "failed"}
+diff --git a/apps/web/src/components/contextChipParts.tsx b/apps/web/src/components/contextChipParts.tsx
+index 9ed1deb6a4..31df8c8a32 100644
+--- a/apps/web/src/components/contextChipParts.tsx
++++ b/apps/web/src/components/contextChipParts.tsx
+@@ -161,7 +161,7 @@ export function ImageChipButton({
+   suffix,
+   disabled,
+   ...props
+-}: Omit<ComponentProps<typeof ContextChip>, "kind" | "render"> & {
++}: Omit<ComponentProps<typeof ContextChip>, "render"> & {
+   name: string;
+   size: string;
+   suffix?: string | null | undefined;
+@@ -185,6 +185,7 @@ export function ImageChipButton({
+ }
+ 
+ export function FileChip(props: {
++  kind?: ContextChipKind | undefined;
+   name: string;
+   isVideo: boolean;
+   accessibleLabel: string;
+@@ -216,6 +217,7 @@ export function FileChip(props: {
+     </>
+   );
+   const attributes = {
++    ...(props.kind ? { kind: props.kind } : {}),
+     ...(state ? { state } : {}),
+     "aria-label": [props.accessibleLabel, props.suffix].filter(Boolean).join(", "),
+     "data-markdown-copy": props.copyMarkdown,
+diff --git a/apps/web/src/workspace/composerTokens.browser.test.tsx b/apps/web/src/workspace/composerTokens.browser.test.tsx
+new file mode 100644
+index 0000000000..69f939657a
+--- /dev/null
++++ b/apps/web/src/workspace/composerTokens.browser.test.tsx
+@@ -0,0 +1,227 @@
++import "~/index.css";
++
++import type { ServerProviderSkill } from "@t3tools/contracts";
++import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
++import { createRef, useState } from "react";
++import { expect, it } from "vite-plus/test";
++import { cdp, page, userEvent } from "vite-plus/test/browser";
++
++import { render } from "../../test/render";
++import {
++  type ComposerDraftContextRecord,
++  EMPTY_COMPOSER_CONTEXT_RECORDS,
++} from "../components/composerContextPresentation";
++import {
++  ComposerPromptEditorTiptap,
++  type ComposerPromptEditorHandle,
++} from "../components/ComposerPromptEditorTiptap";
++import { applyThemePalette } from "../themePalette";
++import { composerCommands, type ComposerCommands, findComposerTokens } from "./composerTokens";
++
++const skills: ServerProviderSkill[] = [
++  { name: "review-pr", displayName: "Review PR", path: "/skills/review-pr", enabled: true },
++];
++const commands = composerCommands({
++  appCommands: ["model", "side"],
++  providerCommands: [{ name: "goal" }, { name: "mcp__docs__search" }],
++  skills,
++});
++
++function Composer(props: {
++  initial: string;
++  commands: ComposerCommands;
++  records?: ReadonlyMap<string, ComposerDraftContextRecord>;
++}) {
++  const [prompt, setPrompt] = useState({ value: props.initial, cursor: props.initial.length });
++  const [editorRef] = useState(() => createRef<ComposerPromptEditorHandle>());
++  return (
++    <div className="w-[640px] bg-background p-4 text-foreground">
++      <ComposerPromptEditorTiptap
++        editorRef={editorRef}
++        value={prompt.value}
++        cursor={prompt.cursor}
++        richTextEnabled
++        contextRecords={props.records ?? EMPTY_COMPOSER_CONTEXT_RECORDS}
++        skills={skills}
++        commands={props.commands}
++        disabled={false}
++        placeholder=""
++        onChange={(value, cursor) => setPrompt({ value, cursor })}
++        onPaste={() => {}}
++      />
++      <output data-value>{prompt.value}</output>
++    </div>
++  );
++}
++
++const tokens = (root: ParentNode) =>
++  [...root.querySelectorAll("[data-composer-token]")].map((token) => [
++    token.textContent,
++    token.getAttribute("data-composer-token"),
++  ]);
++
++it("marks only commands that would run where they stand", () => {
++  const found = (text: string, opensMessage = true) =>
++    findComposerTokens(text, commands, opensMessage).map(
++      ({ start, end, kind }) => `${text.slice(start, end)}:${kind}`,
++    );
++  expect(found("/goal ship it")).toEqual(["/goal:provider"]);
++  expect(found("/goal ship it", false)).toEqual([]);
++  expect(found("then /side or /model")).toEqual(["/model:app"]);
++  expect(found("use /review-pr and /skill:review-pr")).toEqual([
++    "/review-pr:skill",
++    "/skill:review-pr:skill",
++  ]);
++  expect(found("/mcp__docs__search api")).toEqual(["/mcp__docs__search:mcp"]);
++  expect(found("call mcp__docs__search now")).toEqual(["mcp__docs__search:mcp"]);
++  expect(found("/goals /usr/goal a/goal /unknown")).toEqual([]);
++});
++
++it("follows typing and late commands without changing the text", async () => {
++  await using screen = await render(<Composer initial="" commands={new Map()} />, {
++    router: false,
++  });
++  const editor = screen.getByRole("textbox");
++  await editor.click();
++  await userEvent.keyboard("/goal ship");
++  expect(tokens(screen.container)).toEqual([]);
++  await screen.rerender(<Composer initial="" commands={commands} />);
++  await expect.poll(() => tokens(screen.container)).toEqual([["/goal", "provider"]]);
++  await userEvent.keyboard(" `/goal`");
++  expect(tokens(screen.container)).toEqual([["/goal", "provider"]]);
++  expect(screen.container.querySelector("[data-value]")?.textContent).toBe("/goal ship `/goal`");
++});
++
++it("keeps an IME composition alive beside a command", async () => {
++  await using screen = await render(<Composer initial="/goal " commands={commands} />, {
++    router: false,
++  });
++  await screen.getByRole("textbox").click();
++  await userEvent.keyboard("{End}");
++  const session = cdp() as unknown as {
++    send: (method: string, params: object) => Promise<unknown>;
++  };
++  let ended = 0;
++  screen.container.addEventListener("compositionend", () => ended++);
++  for (const text of ["f", "fa", "fab", "发布"]) {
++    await session.send("Input.imeSetComposition", {
++      text,
++      selectionStart: text.length,
++      selectionEnd: text.length,
++    });
++  }
++  expect(ended).toBe(0);
++  await session.send("Input.insertText", { text: "发布" });
++  await expect
++    .poll(() => screen.container.querySelector("[data-value]")?.textContent)
++    .toBe("/goal 发布");
++  expect(tokens(screen.container)).toEqual([["/goal", "provider"]]);
++});
++
++const image = formatInlineContextReference({ kind: "image", contextId: "image_1", label: "shot" });
++const file = formatInlineContextReference({ kind: "file", contextId: "file_1", label: "notes" });
++const records = new Map<string, ComposerDraftContextRecord>([
++  [
++    "image_1",
++    {
++      kind: "image",
++      record: {
++        type: "image",
++        id: "image-1",
++        name: "screenshot.png",
++        mimeType: "image/png",
++        sizeBytes: 2048,
++        previewUrl: "",
++        file: null,
++      },
++    },
++  ],
++  [
++    "file_1",
++    {
++      kind: "file",
++      record: {
++        type: "file",
++        id: "file-1",
++        name: "notes.txt",
++        mimeType: "text/plain",
++        sizeBytes: 2048,
++        file: new File(["x"], "notes.txt"),
++      },
++    },
++  ],
++]);
++
++const pixels = (color: string) => {
++  const context = document.createElement("canvas").getContext("2d")!;
++  context.fillStyle = color;
++  context.fillRect(0, 0, 1, 1);
++  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
++  return { rgb: [r!, g!, b!], alpha: a! / 255 };
++};
++const luminance = (rgb: number[]) => {
++  const [r, g, b] = rgb.map((value) => {
++    const channel = value / 255;
++    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
++  });
++  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
++};
++
++it.for(["light", "dark"] as const)(
++  "tints every kind of reference legibly in %s",
++  async (appearance) => {
++    const root = document.documentElement;
++    const wasDark = root.classList.contains("dark");
++    root.classList.toggle("dark", appearance === "dark");
++    applyThemePalette(appearance, appearance);
++    try {
++      const prompt = `/goal ship it with $review-pr using [ChatView.tsx](src/ChatView.tsx) and ${image} plus ${file} then mcp__docs__search and /model`;
++      await using screen = await render(
++        <Composer initial={prompt} commands={commands} records={records} />,
++        { router: false },
++      );
++      await page.viewport(700, 240);
++      await expect
++        .poll(() => screen.container.querySelectorAll("[data-context-chip]").length)
++        .toBe(4);
++      const marked = [
++        ...screen.container.querySelectorAll<HTMLElement>(
++          "[data-composer-token], [contenteditable] [data-context-chip]",
++        ),
++      ];
++      expect(marked.map((element) => element.textContent)).toEqual([
++        "/goal",
++        "Review PR",
++        "ChatView.tsx",
++        "screenshot.png",
++        "notes.txt",
++        "mcp__docs__search",
++        "/model",
++      ]);
++      const canvas = pixels(
++        getComputedStyle(screen.container.querySelector(".bg-background")!).backgroundColor,
++      ).rgb;
++      for (const element of marked) {
++        const style = getComputedStyle(element);
++        const tint = pixels(style.backgroundColor);
++        expect(tint.alpha).toBeGreaterThan(0);
++        const surface = canvas.map(
++          (channel, index) => tint.rgb[index]! * tint.alpha + channel * (1 - tint.alpha),
++        );
++        const [high, low] = [luminance(pixels(style.color).rgb), luminance(surface)].toSorted(
++          (left, right) => right - left,
++        );
++        expect((high! + 0.05) / (low! + 0.05), element.textContent ?? "").toBeGreaterThanOrEqual(
++          4.5,
++        );
++      }
++      if (import.meta.env.VITE_TOKEN_SHOT) {
++        await page.screenshot({ path: `${import.meta.env.VITE_TOKEN_SHOT}/${appearance}.png` });
++      }
++    } finally {
++      root.classList.toggle("dark", wasDark);
++      const restored = wasDark ? "dark" : "light";
++      applyThemePalette(restored, restored);
++    }
++  },
++);
+diff --git a/apps/web/src/workspace/composerTokens.ts b/apps/web/src/workspace/composerTokens.ts
+new file mode 100644
+index 0000000000..b73a3d2412
+--- /dev/null
++++ b/apps/web/src/workspace/composerTokens.ts
+@@ -0,0 +1,197 @@
++import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts";
++import { type Editor, Extension } from "@tiptap/core";
++import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
++import { Plugin, PluginKey } from "@tiptap/pm/state";
++import { Decoration, DecorationSet } from "@tiptap/pm/view";
++
++export type ComposerTokenKind = "app" | "provider" | "skill" | "mcp";
++
++export interface ComposerCommand {
++  readonly kind: ComposerTokenKind;
++  /** Other commands only run when they open the message. */
++  readonly anywhere: boolean;
++}
++
++export type ComposerCommands = ReadonlyMap<string, ComposerCommand>;
++
++export interface ComposerToken {
++  readonly start: number;
++  readonly end: number;
++  readonly kind: ComposerTokenKind;
++}
++
++const NO_COMMANDS: ComposerCommands = new Map();
++
++const isMcpName = (name: string) => /^mcp(?:__|:|$)/i.test(name);
++
++export function composerCommands(input: {
++  readonly appCommands: ReadonlyArray<string>;
++  readonly providerCommands: ServerProvider["slashCommands"];
++  readonly skills: ReadonlyArray<ServerProviderSkill>;
++}): ComposerCommands {
++  const commands = new Map<string, ComposerCommand>();
++  for (const { name } of input.providerCommands) {
++    commands.set(name, { kind: isMcpName(name) ? "mcp" : "provider", anywhere: false });
++  }
++  for (const { name, enabled } of input.skills) {
++    if (!enabled) continue;
++    commands.set(name, { kind: "skill", anywhere: true });
++    commands.set(`skill:${name}`, { kind: "skill", anywhere: true });
++  }
++  for (const name of input.appCommands) {
++    commands.set(name, { kind: "app", anywhere: name === "model" || name === "secret" });
++  }
++  return commands;
++}
++
++const TOKEN = /(?<=^|\s)\/(?<command>[^\s/]+)(?=\s|$)|\bmcp__[\w-]+?__[\w-]+/g;
++
++export function findComposerTokens(
++  text: string,
++  commands: ComposerCommands,
++  opensMessage: boolean,
++): ComposerToken[] {
++  const tokens: ComposerToken[] = [];
++  for (const match of text.matchAll(TOKEN)) {
++    const name = match.groups?.command;
++    const command = name === undefined ? undefined : commands.get(name);
++    const kind = name === undefined ? "mcp" : command?.kind;
++    if (!kind) continue;
++    if (command && !command.anywhere && !(opensMessage && match.index === 0)) continue;
++    tokens.push({ start: match.index, end: match.index + match[0].length, kind });
++  }
++  return tokens;
++}
++
++const TOKEN_BASE_CLASS =
++  "rounded-sm box-decoration-clone px-[0.3em] py-[0.08em] font-medium text-(--composer-token) bg-(--composer-token)/10 dark:bg-(--composer-token)/18";
++
++export const COMPOSER_TOKEN_CLASS: Record<ComposerTokenKind, string> = {
++  app: `${TOKEN_BASE_CLASS} [--composer-token:var(--context-chip-review-comment)]`,
++  provider: `${TOKEN_BASE_CLASS} [--composer-token:var(--context-chip-element)]`,
++  skill: `${TOKEN_BASE_CLASS} [--composer-token:var(--context-chip-skill)]`,
++  mcp: `${TOKEN_BASE_CLASS} [--composer-token:var(--context-chip-terminal)]`,
++};
++
++/** Tints every chip below it with the chip's own accent. */
++export const COMPOSER_CHIP_TINT_CLASS =
++  "[&_[data-context-chip]]:bg-(--context-chip-accent)/10 dark:[&_[data-context-chip]]:bg-(--context-chip-accent)/18 [&_[data-context-chip]]:px-[0.3em] [&_button[data-context-chip]:enabled:hover]:bg-(--context-chip-accent)/24";
++
++interface TokenState {
++  readonly commands: ComposerCommands;
++  readonly decorations: DecorationSet;
++}
++
++const tokenKey = new PluginKey<TokenState>("composer-tokens");
++
++function decorate(doc: ProseMirrorNode, commands: ComposerCommands): DecorationSet {
++  const decorations: Decoration[] = [];
++  doc.descendants((block, pos) => {
++    if (!block.isTextblock) return true;
++    if (block.type.spec.code) return false;
++    // One placeholder per atom or code character keeps text offsets equal to document offsets.
++    let text = "";
++    block.forEach((child) => {
++      text +=
++        child.isText && !child.marks.some((mark) => mark.type.spec.code)
++          ? child.text
++          : (child.type.name === "hardBreak" ? "\n" : "\ufffc").repeat(child.nodeSize);
++    });
++    for (const token of findComposerTokens(text, commands, pos === 0)) {
++      decorations.push(
++        Decoration.inline(
++          pos + 1 + token.start,
++          pos + 1 + token.end,
++          { class: COMPOSER_TOKEN_CLASS[token.kind], "data-composer-token": token.kind },
++          { inclusiveEnd: true },
++        ),
++      );
++    }
++    return false;
++  });
++  return DecorationSet.create(doc, decorations);
++}
++
++export const ComposerTokenExtension = Extension.create<
++  Record<string, never>,
++  { commands: ComposerCommands }
++>({
++  name: "composer-tokens",
++  addStorage() {
++    return { commands: NO_COMMANDS };
++  },
++  addProseMirrorPlugins() {
++    const { storage } = this;
++    let composing = false;
++    return [
++      new Plugin<TokenState>({
++        key: tokenKey,
++        state: {
++          init: (_, { doc }) => ({
++            commands: storage.commands,
++            decorations: decorate(doc, storage.commands),
++          }),
++          apply(transaction, value, _previous, { doc }) {
++            // Redrawing the text node under an IME candidate cancels the composition.
++            if (composing) {
++              return {
++                ...value,
++                decorations: value.decorations.map(transaction.mapping, doc),
++              };
++            }
++            if (!transaction.docChanged && !transaction.getMeta(tokenKey)) return value;
++            return { commands: storage.commands, decorations: decorate(doc, storage.commands) };
++          },
++        },
++        props: {
++          decorations: (state) => tokenKey.getState(state)?.decorations,
++        },
++        view(view) {
++          const controller = new AbortController();
++          const { signal } = controller;
++          const refresh = () => {
++            if (signal.aborted || view.isDestroyed || composing) return;
++            view.dispatch(view.state.tr.setMeta(tokenKey, true).setMeta("addToHistory", false));
++          };
++          view.dom.addEventListener("compositionstart", () => (composing = true), { signal });
++          view.dom.addEventListener(
++            "compositionend",
++            () => {
++              composing = false;
++              // ProseMirror flushes the final text in its own listener.
++              queueMicrotask(refresh);
++            },
++            { signal },
++          );
++          return {
++            // A restored draft carries the commands it was saved with.
++            update: ({ state }) => {
++              if (tokenKey.getState(state)?.commands !== storage.commands) refresh();
++            },
++            destroy: () => controller.abort(),
++          };
++        },
++      }),
++    ];
++  },
++});
++
++/** Repaints only when the available commands changed. */
++export function setComposerCommands(editor: Editor, commands: ComposerCommands): void {
++  const storage = (editor.storage as unknown as Record<string, { commands: ComposerCommands }>)[
++    ComposerTokenExtension.name
++  ];
++  if (!storage || editor.isDestroyed || sameCommands(storage.commands, commands)) return;
++  storage.commands = commands;
++  editor.view.dispatch(editor.state.tr.setMeta(tokenKey, true).setMeta("addToHistory", false));
++}
++
++function sameCommands(left: ComposerCommands, right: ComposerCommands): boolean {
++  return (
++    left.size === right.size &&
++    [...left].every(([name, command]) => {
++      const other = right.get(name);
++      return other?.kind === command.kind && other.anywhere === command.anywhere;
++    })
++  );
++}

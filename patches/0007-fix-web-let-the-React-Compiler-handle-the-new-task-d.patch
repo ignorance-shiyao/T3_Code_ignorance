@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:04:44 +0800
+Subject: [PATCH 7/8] fix(web): let the React Compiler handle the new task
+ dialog
+
+The compiler skips components that use try with finally, so the dialog lost its memoization.
+---
+ apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx b/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
+index 6718691ba4..80c25dc6df 100644
+--- a/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
++++ b/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
+@@ -101,9 +101,8 @@ export function CreateTaskModal({
+       );
+     } catch {
+       setSubmissionError(gt`Could not save the task on this device.`);
+-    } finally {
+-      setSubmitting(false);
+     }
++    setSubmitting(false);
+   }
+ 
+   return (
