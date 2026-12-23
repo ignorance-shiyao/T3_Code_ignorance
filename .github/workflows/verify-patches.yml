@@ -57,6 +57,6 @@ jobs:
         run: |
           corepack enable
           corepack pnpm install --frozen-lockfile
-          ./node_modules/.bin/vp run @t3tools/web#typecheck
+          (cd apps/web && ../../node_modules/.bin/effect-tsgo tsrs --noEmit)
           ./node_modules/.bin/vp run i18n:check
           ./node_modules/.bin/vp run @t3tools/web#build
