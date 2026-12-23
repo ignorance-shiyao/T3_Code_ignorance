@@ -1,0 +1,5307 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:37:04 +0800
+Subject: [PATCH 10/10] fix(web): adapt the custom frontend to upstream 6627
+
+Upstream now links a thread's origin and a message's sender by name, so the
+separate "Open thread" buttons are gone. The custom source label stays beside
+the sender, and an unnamed source no longer leaves an empty "on" suffix.
+
+Saved views, queued messages, machine load and settings pages follow the
+upstream refactors, and the translation catalogs include the new entries.
+---
+ apps/web/release-engineering/quality-gate.sh  |   2 +-
+ .../src/components/ChatView.browser.test.tsx  |  57 +++-
+ apps/web/src/components/ChatView.tsx          |  86 +----
+ .../CommandPalette.browser.test.tsx           |  27 ++
+ apps/web/src/components/SavedViewsMenu.tsx    |   9 +-
+ .../chat/MessagesTimeline.browser.test.tsx    |  41 ++-
+ .../chat/QueuedRunsControl.browser.test.tsx   |  24 ++
+ .../src/components/chat/QueuedRunsControl.tsx |  11 -
+ .../chat/ThreadDetailsMachineLoad.tsx         |   5 +
+ .../chat/TimelineUserMessageRow.tsx           |  34 +-
+ .../settings/BranchNamingSettings.tsx         |   1 +
+ .../settings/ProviderModelsSection.tsx        |   2 +-
+ .../workflows/WorkflowInbox.browser.test.tsx  |   4 +
+ apps/web/src/i18n/translations/de.json        | 245 +++++++++++---
+ apps/web/src/i18n/translations/en.json        | 243 +++++++++++---
+ apps/web/src/i18n/translations/es.json        | 234 +++++++++++---
+ apps/web/src/i18n/translations/fr.json        | 228 ++++++++++---
+ apps/web/src/i18n/translations/ja.json        | 224 ++++++++++---
+ apps/web/src/i18n/translations/ko.json        | 226 ++++++++++---
+ apps/web/src/i18n/translations/pl.json        | 305 +++++++++++++++---
+ apps/web/src/i18n/translations/pt-BR.json     | 245 +++++++++++---
+ apps/web/src/i18n/translations/ru.json        | 286 +++++++++++++---
+ apps/web/src/i18n/translations/sv.json        | 245 +++++++++++---
+ apps/web/src/i18n/translations/zh.json        | 228 ++++++++++---
+ apps/web/src/routes/_chat.settings.tsx        |   5 +-
+ apps/web/src/workspace/buildMeta.ts           |   2 +-
+ 26 files changed, 2415 insertions(+), 604 deletions(-)
+
+diff --git a/apps/web/release-engineering/quality-gate.sh b/apps/web/release-engineering/quality-gate.sh
+index bcd24a7da9..9005d9926e 100755
+--- a/apps/web/release-engineering/quality-gate.sh
++++ b/apps/web/release-engineering/quality-gate.sh
+@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
+ VP="./node_modules/.bin/vp"
+ 
+ echo "[gate 1/6] Non-web upstream boundary check (excluding local root AGENTS.md)"
+-NON_WEB="$(git diff --name-only 4c66f86f102f3b3c745faa258dc848eddbf786e3 -- ':!apps/web' ':!AGENTS.md' || true)"
++NON_WEB="$(git diff --name-only 28f2c2db5c8643969a3e4d81e9426f96ad079212 -- ':!apps/web' ':!AGENTS.md' || true)"
+ if [ -n "$NON_WEB" ]; then
+   echo "FAIL: Detected non-web upstream modifications:" >&2
+   echo "$NON_WEB" >&2
+diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
+index c19622fdfd..9e3f9a53f3 100644
+--- a/apps/web/src/components/ChatView.browser.test.tsx
++++ b/apps/web/src/components/ChatView.browser.test.tsx
+@@ -921,6 +921,44 @@ it.each([false, true])(
+   },
+ );
+ 
++it("/fork from the command menu leaves a draft with an image alone, as sending /fork does", async () => {
++  await page.viewport(1400, 900);
++  const thread = threadWithHistory("fork-attachments", 1);
++  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
++  __setClientSettingsForTests({
++    ...DEFAULT_CLIENT_SETTINGS,
++    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
++  });
++  const router = getRouter(
++    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
++  );
++  await router.load();
++  await using _app = await render(<AppRoot router={router} />, {
++    // AppRoot brings its own router.
++    router: false,
++  });
++  using _uploads = acceptAttachmentUploads();
++  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
++
++  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
++  await userEvent.click(editor);
++  const clipboardData = new DataTransfer();
++  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
++  editor
++    .element()
++    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
++  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
++  await insertText("/fork");
++  await userEvent.click(page.getByText("/fork", { exact: true }).last());
++
++  await expect
++    .poll(() => dispatchedCommands().filter((command) => command.type === "thread.fork"), {
++      timeout: 1_000,
++    })
++    .toHaveLength(0);
++  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
++});
++
+ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
+   const thread = threadWithHistory("side-popout", 1);
+   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+@@ -1788,7 +1826,7 @@ it("locks queued edit controls while saving and restores only that thread's draf
+ });
+ 
+ it.each([false, true])(
+-  "renders a parent from an unknown environment without a dead link (saved label: %s)",
++  "opens a parent from an unknown environment through this host (saved label: %s)",
+   async (hasLabel) => {
+     const thread = {
+       ...threadWithHistory(`opaque-source-${hasLabel}`, 1),
+@@ -1819,18 +1857,15 @@ it.each([false, true])(
+     await router.load();
+     await using _app = await render(<AppRoot router={router} />, { router: false });
+     await expect.element(page.getByText("Subagent of", { exact: true })).toBeVisible();
+-    const source = page.getByText(
+-      hasLabel ? "Original request on Archived laptop" : "Original request",
+-      {
+-        exact: true,
+-      },
+-    );
+-    await expect.element(source).toBeVisible();
++    const source = page.getByRole("button", { name: "Open parent thread", exact: true });
+     await expect
+-      .element(page.getByRole("button", { name: /open parent thread/i }))
+-      .not.toBeInTheDocument();
++      .poll(() => source.query()?.textContent)
++      .toBe(`Subagent of${hasLabel ? "Original request on Archived laptop" : "Original request"}`);
+     if (hasLabel)
+       await expect.element(page.getByText("From Archived laptop", { exact: true })).toBeVisible();
+-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${thread.id}`);
++    await source.click();
++    await expect
++      .poll(() => decodeURIComponent(router.state.location.pathname))
++      .toBe(`/linked/${ENVIRONMENT_ID}/environment:not-on-this-client/unavailable-parent`);
+   },
+ );
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 8dde4999d5..4584603922 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -1155,74 +1155,22 @@ export default function ChatView(props: ChatViewProps) {
+           workflowRun: activeThread.workflowRun,
+           launchedFrom: serverProjection?.thread.launchedFrom ?? null,
+         },
+-      };
+-    }
+-    if (parentSubagentThreadRef !== null) {
+-      const title = parentSubagentTitle ?? gt`Parent thread`;
+-      // Embedded in its parent's panel, the parent is the view around it.
+-      if (
+-        parentPanel !== undefined &&
+-        scopedThreadKey(parentPanel.hostRef) === scopedThreadKey(parentSubagentThreadRef)
+-      ) {
+-        return { title };
+-      }
+-      return {
+-        title,
+-        open: (): void => {
+-          void navigate({
+-            to: "/$environmentId/$threadId",
+-            params: buildThreadRouteParams(
+-              resolveThreadOpenRoute(
+-                parentSubagentThreadRef,
+-                readThreadShell(parentSubagentThreadRef),
+-                view !== window,
+-              ),
+-            ),
+-          });
+-        },
+-      };
+-    }
+-    // An agent step of a workflow run leads back to the run, which is where its work is read.
+-    const workflowRun = activeThread?.workflowRun ?? null;
+-    if (workflowRun !== null) {
+-      return {
+-        title: `${workflowRun.workflow} · ${workflowRun.step}`,
+-        relation: { label: gt`Step of the workflow run`, actionLabel: gt`Open run` },
+-        open: (): void => {
+-          void navigate({
+-            to: "/workflows",
+-            search: { env: workflowRun.environmentId, run: workflowRun.runId },
+-          });
+-        },
+-      };
+-    }
+-    if (delegatedFrom === null || delegatedFromRef === null) return null;
+-    const parentRef = delegatedFromRef;
+-    const environmentLabel = delegatedFromLabel ?? activeThread?.linkOrigin?.label;
+-    return {
+-      title: delegatedFromTitle ?? delegatedFrom.title,
+-      ...(environmentLabel ? { environmentLabel } : {}),
+-      // A source missing from this client's environment list cannot open the parent.
+-      ...(delegatedFromLabel === null
+-        ? {}
+-        : {
+-            open: (): void => {
+-              void navigate({
+-                to: "/$environmentId/$threadId",
+-                params: buildThreadRouteParams(parentRef),
+-              });
+-            },
+-          }),
+-    };
+-  })();
+-  // The header's breadcrumb opens a parent in this environment only.
+-  const headerParentThreadLink =
+-    parentSubagentThreadRef === null
++        environmentId,
++      )
++    : null;
++  const originRef = origin === null || origin.kind === "workflow" ? null : origin.ref;
++  const originTitle = useThreadTitle(originRef, environmentId);
++  // Named beside the thread when it is on another machine.
++  const originEnvironmentId =
++    delegatedFrom?.environmentId ??
++    (originRef !== null && originRef.environmentId !== environmentId
++      ? originRef.environmentId
++      : null);
++  const originEnvironmentLabel = useEnvironmentLabel(originEnvironmentId);
++  const originSourceLabel =
++    originEnvironmentId === null
+       ? null
+-      : {
+-          threadId: parentSubagentThreadRef.threadId,
+-          title: parentSubagentTitle ?? gt`Parent thread`,
+-        };
++      : (originEnvironmentLabel ?? activeThread?.linkOrigin?.label);
+   const { threadError, sessionDismissal: threadErrorSessionDismissal } = resolveThreadErrorBanner({
+     isServerThread,
+     localServerError,
+@@ -3064,9 +3012,7 @@ export default function ChatView(props: ChatViewProps) {
+           : origin.kind === "launched"
+             ? gt`Started by ${{ title }}`
+             : gt`Open parent thread: ${{ title }}`,
+-      ...(originEnvironmentId !== null
+-        ? { environmentLabel: originEnvironmentLabel ?? activeThread?.linkOrigin?.label ?? "" }
+-        : {}),
++      ...(originSourceLabel ? { environmentLabel: originSourceLabel } : {}),
+       ...(showsOrigin
+         ? {}
+         : {
+diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
+index 949a481b9f..f5ea5910a8 100644
+--- a/apps/web/src/components/CommandPalette.browser.test.tsx
++++ b/apps/web/src/components/CommandPalette.browser.test.tsx
+@@ -349,4 +349,31 @@ describe("CommandPalette open intents", () => {
+       await page.viewport(viewport.width, viewport.height);
+     }
+   });
++
++  it("preloads the linked items panel when hover after typing highlights its row", async () => {
++    setupThreadWithLinkedPullRequest();
++    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
++
++    openCommandPalette({});
++    await userEvent.fill(page.getByRole("combobox"), "linked");
++    const option = page.getByRole("option", { name: /Show linked items/ });
++    await option.hover();
++
++    await expect.element(option).toHaveAttribute("data-highlighted");
++    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
++  });
++
++  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
++    setupThreadWithLinkedPullRequest();
++    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
++
++    openCommandPalette({});
++    await userEvent.fill(page.getByRole("combobox"), "linked");
++    const option = page.getByRole("option", { name: /Show linked items/ });
++    await expect.element(option).toBeVisible();
++    await userEvent.keyboard("{ArrowDown}");
++
++    await expect.element(option).toHaveAttribute("data-highlighted");
++    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
++  });
+ });
+diff --git a/apps/web/src/components/SavedViewsMenu.tsx b/apps/web/src/components/SavedViewsMenu.tsx
+index 4bd680c2af..a715672ed9 100644
+--- a/apps/web/src/components/SavedViewsMenu.tsx
++++ b/apps/web/src/components/SavedViewsMenu.tsx
+@@ -69,11 +69,10 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
+   const inputId = useId();
+   const errorId = useId();
+   const descriptionId = useId();
+-  const selectedView =
+-    views.find((view) => view.id === selectedId) ??
+-    views.find((view) => kind.matches(view, preferences));
+-  if (selectedView && selectedId !== selectedView.id) setSelectedId(selectedView.id);
+-  const modified = selectedView !== undefined && !kind.matches(selectedView, preferences);
++  const { view: selectedView, modified } = savedViewSelection(views, selectedId, (view) =>
++    kind.matches(view, preferences),
++  );
++  if ((selectedView?.id ?? null) !== selectedId) setSelectedId(selectedView?.id ?? null);
+   const activeViewDescription = selectedView
+     ? modified
+       ? `${selectedView.name}. ${gt`Modified view`}`
+diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+index 75f59d92e4..469b97cb9a 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
+@@ -1724,11 +1724,11 @@ describe("MessagesTimeline agent messages", () => {
+   });
+ 
+   it.each([
+-    { width: 390, locale: "en", other: "Other environment", open: "Open thread" },
+-    { width: 960, locale: "zh", other: "其他环境", open: "打开会话" },
++    { width: 390, locale: "en", other: "Other environment" },
++    { width: 960, locale: "zh", other: "其他环境" },
+   ])(
+     "distinguishes equal sender titles and opens the exact linked environment at $width",
+-    async ({ width, locale, other, open }) => {
++    async ({ width, locale, other }) => {
+       setup();
+       await page.viewport(width, 844);
+       const onOpenThread = vi.fn();
+@@ -1761,30 +1761,25 @@ describe("MessagesTimeline agent messages", () => {
+         { container, locale },
+       );
+ 
+-      const buildRow = screen.getByRole("button", { name: /Release review.*Build box/ });
+-      const labRow = screen.getByRole("button", { name: /Release review.*Lab box/ });
+-      const unknownRow = screen.getByRole("button", {
+-        name: new RegExp(`Release review.*${other}`),
+-      });
+-      await expect.element(buildRow).toBeVisible();
+-      await expect.element(labRow).toBeVisible();
+-      await expect.element(unknownRow).toBeVisible();
++      const rows = [
++        /Build box.*Review is ready/,
++        /Lab box.*Review is ready/,
++        new RegExp(`${other}.*Review is ready`),
++      ].map((name) => screen.getByRole("button", { name }));
++      for (const row of rows) await expect.element(row).toBeVisible();
+       expect(container.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+-
+-      await buildRow.click();
+-      await screen.getByRole("button", { name: open, exact: true }).click();
+-      expect(onOpenThread).toHaveBeenNthCalledWith(1, SENDER_THREAD_ID, build);
+       if (import.meta.env.VITE_ADE_SCREENSHOTS === "1") {
+         await page.screenshot({ path: `../../evidence/timeline-linked-senders-${width}.png` });
+       }
+-      await buildRow.click();
+-      await labRow.click();
+-      await screen.getByRole("button", { name: open, exact: true }).click();
+-      expect(onOpenThread).toHaveBeenNthCalledWith(2, SENDER_THREAD_ID, lab);
+-      await labRow.click();
+-      await unknownRow.click();
+-      expect(screen.buttons(open)).toHaveLength(0);
+-      expect(onOpenThread).toHaveBeenCalledTimes(2);
++
++      // The name opens the thread; the opener decides how to reach an unknown environment.
++      const names = screen.getByRole("button", { name: "Release review", exact: true });
++      for (const [index, environmentId] of [build, lab, unknown].entries()) {
++        await names.nth(index).click();
++        expect(onOpenThread).toHaveBeenLastCalledWith(SENDER_THREAD_ID, environmentId);
++        await expect.element(rows[index]!).toHaveAttribute("aria-expanded", "false");
++      }
++      expect(onOpenThread).toHaveBeenCalledTimes(3);
+     },
+   );
+ 
+diff --git a/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx b/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
+index 251e4f7aea..a0a557070c 100644
+--- a/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
++++ b/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
+@@ -312,3 +312,27 @@ it.each(["paused", "active"] as const)(
+     }
+   },
+ );
++
++it("shows model mentions in a queued message as chips", async () => {
++  setup();
++  state.workflow = {
++    activeRun: { id: "run:active" },
++    canPromoteToSteer: false,
++    queuedRuns: [
++      {
++        run: { id: RunId.make("run:mention"), userMessageId: "message:mention" },
++        text: "Compare with model:codex/gpt-6.1 next",
++        attachments: [],
++        stopBlocksPromotion: false,
++      },
++    ],
++  };
++  await using _screen = await renderQueue();
++
++  await expect
++    .element(page.getByRole("button", { name: "Model GPT-6.1. Show details" }))
++    .toBeVisible();
++  await expect
++    .element(page.getByText("model:codex/gpt-6.1", { exact: false }))
++    .not.toBeInTheDocument();
++});
+diff --git a/apps/web/src/components/chat/QueuedRunsControl.tsx b/apps/web/src/components/chat/QueuedRunsControl.tsx
+index ec6ae4a166..89ca79bc13 100644
+--- a/apps/web/src/components/chat/QueuedRunsControl.tsx
++++ b/apps/web/src/components/chat/QueuedRunsControl.tsx
+@@ -743,17 +743,6 @@ function QueuedMessage(props: {
+       <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-x-0.5 gap-y-1 pe-1 text-xs text-muted-foreground">
+         {props.message ? (
+           <span className="me-1 flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+-            {attribution === "agent" &&
+-            senderRef &&
+-            // Only an environment this client is connected to can open the sender's thread there.
+-            (props.message?.linkedSender === undefined || hasLinkedSenderEnvironment) ? (
+-              <InlineButton
+-                tone="muted"
+-                onClick={() => props.onOpenThread(senderRef.threadId, senderRef.environmentId)}
+-              >
+-                <T>Open thread</T>
+-              </InlineButton>
+-            ) : null}
+             {scheduledTaskId ? (
+               <InlineButton
+                 tone="muted"
+diff --git a/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx b/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
+index 63b4d180a1..d93a0d2307 100644
+--- a/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsMachineLoad.tsx
+@@ -1,4 +1,9 @@
+ import { useAtomValue } from "@effect/atom-react";
++import {
++  type HostStorageSummary,
++  percentOf,
++  summarizeHostStorage,
++} from "@t3tools/client-runtime/host-storage";
+ import {
+   type EnvironmentId,
+   type HostPressureLevel,
+diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+index d372fe080d..45a2b60d76 100644
+--- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
++++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
+@@ -600,7 +600,7 @@ export function FoldedMessageHeader(props: {
+   const icon = <Icon className="size-4 shrink-0 stroke-2 text-muted-foreground" />;
+   const labelClassName = cn(
+     "shrink-0 text-muted-foreground",
+-    props.fitLabel !== true && "max-w-1/2 truncate",
++    props.sourceLabel ? "max-w-[36%] truncate" : props.fitLabel !== true && "max-w-1/2 truncate",
+   );
+   const labelDirection = props.fitLabel === true ? undefined : textDirection(props.label);
+   const toggle = (
+@@ -617,18 +617,14 @@ export function FoldedMessageHeader(props: {
+         props.onOpenLabel ? "flex-1 before:absolute before:inset-0" : "w-full pl-3",
+       )}
+     >
+-      <Icon className="size-4 shrink-0 stroke-2 text-muted-foreground" />
+-      <span
+-        className={cn(
+-          "shrink-0 text-muted-foreground",
+-          props.sourceLabel
+-            ? "max-w-[36%] truncate"
+-            : props.fitLabel !== true && "max-w-1/2 truncate",
+-        )}
+-        dir={props.fitLabel === true ? undefined : textDirection(props.label)}
+-      >
+-        {props.label}
+-      </span>
++      {props.onOpenLabel ? null : (
++        <>
++          {icon}
++          <span className={labelClassName} dir={labelDirection}>
++            {props.label}
++          </span>
++        </>
++      )}
+       {props.sourceLabel ? (
+         <span
+           className="max-w-[30%] shrink-0 truncate text-xs text-muted-foreground"
+@@ -733,16 +729,10 @@ function UserTimelineRow({
+     sender?.title?.trim();
+   const senderLabel =
+     senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
+-  const linkedSenderEnvironmentId = row.message.linkedSender?.environmentId ?? null;
+-  const linkedSenderEnvironment = useEnvironmentLabel(linkedSenderEnvironmentId);
+-  // Only environments known to this client can open the sender's thread.
+-  const canOpenSender =
+-    senderRef !== null && (linkedSenderEnvironmentId === null || linkedSenderEnvironment !== null);
++  const senderEnvironment = useEnvironmentLabel(senderRef?.environmentId ?? null);
+   const senderSourceLabel =
+-    linkedSenderEnvironmentId !== null &&
+-    linkedSenderEnvironmentId !== ctx.activeThreadEnvironmentId
+-      ? linkedSenderEnvironment ||
+-        gt({ context: "source of a linked agent message" })`Other environment`
++    senderRef !== null && senderRef.environmentId !== ctx.activeThreadEnvironmentId
++      ? senderEnvironment || gt({ context: "source of a linked agent message" })`Other environment`
+       : undefined;
+   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
+diff --git a/apps/web/src/components/settings/BranchNamingSettings.tsx b/apps/web/src/components/settings/BranchNamingSettings.tsx
+index f6980f9cf1..7004bbb102 100644
+--- a/apps/web/src/components/settings/BranchNamingSettings.tsx
++++ b/apps/web/src/components/settings/BranchNamingSettings.tsx
+@@ -106,6 +106,7 @@ export function BranchNamingSettings() {
+           control={
+             <div data-branch-naming-fields className="w-full min-w-0">
+               <Input
++                dir="ltr"
+                 key={`${scopeKey}:${prefixMixed}:${settings.branchNamePrefix}`}
+                 aria-label={gt`Branch prefix`}
+                 autoCapitalize="none"
+diff --git a/apps/web/src/components/settings/ProviderModelsSection.tsx b/apps/web/src/components/settings/ProviderModelsSection.tsx
+index 6943755d70..aa726efb8d 100644
+--- a/apps/web/src/components/settings/ProviderModelsSection.tsx
++++ b/apps/web/src/components/settings/ProviderModelsSection.tsx
+@@ -190,7 +190,7 @@ export function ProviderModelsSection({
+   const flagMissingReasoning = models.some(hasReasoningControl);
+   const showFilter = models.length > FILTER_THRESHOLD;
+   const canAddCustomModel = canManageCustomModels && driverKind !== "antigravity";
+-  const normalizedFilter = filter.trim().normalize("NFC").toLowerCase();
++  const normalizedFilter = foldSearchText(filter.trim());
+   const isFiltering = showFilter && normalizedFilter.length > 0;
+   const visibleModels = isFiltering
+     ? displayModels.filter(
+diff --git a/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx b/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
+index 662125f3ec..104d148582 100644
+--- a/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
++++ b/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
+@@ -10,7 +10,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
+ import { page as browserPage, userEvent } from "vite-plus/test/browser";
+ 
+ import "~/index.css";
++import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
++
+ import { act, render } from "../../../test/render";
++import { appAtomRegistry } from "../../rpc/atomRegistry";
++import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
+ import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
+ import { WorkflowInbox } from "./WorkflowInbox";
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index de715e80e8..cf1671c67f 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -6593,6 +6593,36 @@
+     ],
+     "."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "„",
++    [
++      "name"
++    ],
++    "“ überschreitet das Anhanglimit von ",
++    [
++      "limit"
++    ],
++    " MB über T3 Connect. Verbinde dich über LAN oder Tailscale, um Dateien bis zu ",
++    [
++      "directLimit"
++    ],
++    " GB anzuhängen."
++  ],
++  "41bbc658cf19dbe0": [
++    "„",
++    [
++      "name"
++    ],
++    "“ überschreitet das Anhanglimit von ",
++    [
++      "limit"
++    ],
++    " MB für diese Verbindung. Verbinde dich über LAN oder Tailscale, um Dateien bis zu ",
++    [
++      "directLimit"
++    ],
++    " GB anzuhängen."
++  ],
+   "b4761d662bed1fc9": "Ab der letzten Antwort kann kein Fork erstellt werden.",
+   "7a852a806bf97a90": "Diese Umgebung war mit diesem Konto über T3 Connect nicht erreichbar.",
+   "2cab5cc58b8bf952": "Die Versionen der Geräte-Tools wurden nicht geprüft.",
+@@ -11073,7 +11103,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -11083,7 +11113,7 @@
+           [
+             "progress"
+           ],
+-          " Versuche)"
++          " Versuch)"
+         ],
+         "other": [
+           "Anbieter wiederhergestellt (",
+@@ -11105,7 +11135,7 @@
+           [
+             "progress"
+           ],
+-          " Versuchen erreicht"
++          " Versuch erreicht"
+         ],
+         "other": [
+           "Nutzungslimit nach ",
+@@ -11127,7 +11157,7 @@
+           [
+             "progress"
+           ],
+-          " Versuchen"
++          " Versuch"
+         ],
+         "other": [
+           "Anbieterfehler nach ",
+@@ -11955,8 +11985,18 @@
+   "b10f802fa3f8a882": "Versuche zu antworten, sobald die Verbindung oder ausstehende Eingabe geklärt ist.",
+   "837993cecee361ca": "Unterhaltung",
+   "8199deb7ae65312b": "Übergeordneter Thread",
+-  "da7eaac788ee189c": ["Geforkt von ", ["title"]],
+-  "9387a8ef7971f6fa": ["Gestartet von ", ["title"]],
++  "da7eaac788ee189c": [
++    "Geforkt von ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Gestartet von ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Schritt der Workflow-Ausführung",
+   "dbd3febb5f3e109a": "Ausführung öffnen",
+   "687716a9a272fdbc": [
+@@ -11971,7 +12011,12 @@
+   "730483f0d07d3c11": "Das Eingabefeld ist beschäftigt; versuche es erneut, sobald es bereit ist.",
+   "271a3606de81e9f3": "Nachrichten von Apps brauchen einen gestarteten Thread.",
+   "94dd8557c6472b2a": "Die Nachricht der App konnte nicht gesendet werden.",
+-  "b0cfab8608b4fb40": ["Workflow-Ausführung öffnen: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Workflow-Ausführung öffnen: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Quell-Thread",
+   "a3bf0c85c10be78d": "Nebenchats können keine Nebenchats starten.",
+   "809d0e3585ae77f9": "Subagenten-Threads können keine Nebenchats starten.",
+@@ -19393,7 +19438,13 @@
+   "70821a606b7a7b4f": "Gesamten Workflow stoppen",
+   "14172f88d51d8511": "Fehlgeschlagen",
+   "2a61b633ec5035a5": "Noch keine Agenten",
+-  "ef739f0494c3851b": ["Thread ", ["title"], " öffnen"],
++  "ef739f0494c3851b": [
++    "Thread ",
++    [
++      "title"
++    ],
++    " öffnen"
++  ],
+   "46a1f59b084a6fbe": "Startet",
+   "9d5919ee08628e3e": "Läuft",
+   "e5a415ec6e6134ad": "Eingereiht",
+@@ -19424,14 +19475,6 @@
+   ],
+   "658f0fb266dfb29d": "Der übergeordnete Thread konnte nicht geöffnet werden",
+   "7e2cba596d81ca14": "Der übergeordnete Thread wurde gelöscht",
+-  "d31763024acacb68": [
+-    "Delegiert von ",
+-    [
+-      "label"
+-    ],
+-    ". Verbinde dich damit, um den übergeordneten Thread zu öffnen."
+-  ],
+-  "31c8f30f37ec949b": "Delegiert von einer verknüpften Umgebung. Verbinde dich damit, um den übergeordneten Thread zu öffnen.",
+   "a11ac76703e592b9": [
+     "Übergeordneten Agenten auf ",
+     [
+@@ -19439,6 +19482,7 @@
+     ],
+     " öffnen"
+   ],
++  "d888e308d64709c6": "Übergeordneten Agenten in einer verknüpften Umgebung öffnen",
+   "2f1833ad03b2c8e2": "Frühere Agenten",
+   "a5e8accd9ab1ecdd": "Zurückführen fehlgeschlagen",
+   "23d9cb78e50a71b5": "Agentensitzung konnte nicht getrennt werden",
+@@ -19651,7 +19695,6 @@
+   "bec2ae5558e973aa": "von einem anderen Rechner",
+   "dd551f89d570c20b": "Ursprünglichen Thread öffnen",
+   "071df873d735b899": "Agent",
+-  "b4dbac491d26efaf": "Andere Umgebung",
+   "a15d535be88d2ed9": "Der Snapshot ist zu groß zum Kopieren.",
+   "dfcaa7a8efd41b6e": "Du",
+   "62ded9fcbceb5b7b": [
+@@ -19838,7 +19881,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Google-Konto bestätigen",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "beantwortet von" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "beantwortet von"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Chat öffnen",
+   "3a02a2fef4bc8115": "Aktivität",
+   "2e3883e61e916493": "Bild",
+@@ -21860,8 +21914,20 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[Blob: ", ["count"], " Byte]"],
+-        "other": ["[Blob: ", ["count"], " Byte]"]
++        "one": [
++          "[Blob: ",
++          [
++            "count"
++          ],
++          " Byte]"
++        ],
++        "other": [
++          "[Blob: ",
++          [
++            "count"
++          ],
++          " Byte]"
++        ]
+       }
+     ]
+   ],
+@@ -22309,7 +22375,9 @@
+   "623482ca8f86ccef": "Auf die Datei konnte nicht zugegriffen werden, oder sie konnte nicht gelesen werden. Sie fehlt möglicherweise oder ist nicht zugänglich.",
+   "f05f9e7ce750bfdf": [
+     "„",
+-    ["path"],
++    [
++      "path"
++    ],
+     "“ wurde auf der Festplatte geändert, während du die Datei bearbeitet hast. Öffne sie erneut, um zu wählen, welche Version bleibt."
+   ],
+   "ae5369a4ed8ad286": "Datei wird geladen",
+@@ -22578,11 +22646,19 @@
+   "9d82ebf35bfb4043": "Hier ist noch nichts passiert.",
+   "72676bb6ee0259c2": "Status",
+   "b41dac24853bef0c": "Beteiligung",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " ausgeblendet"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " ausgeblendet"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Beliebig",
+   "2b234896c0ffea22": [
+@@ -23232,6 +23308,13 @@
+     " ein."
+   ],
+   "379879dcccc4b8de": "Installieren, anmelden, Code einfügen.",
++  "da747dbbf25cb77b": [
++    "Nicht geändert: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     [
+       "agent"
+@@ -23439,7 +23522,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Um die Stufe zu ändern oder sie auszuschalten, öffne die Einstellungen. Details stehen in der",
+     " ",
+-    { "t": "a", "i": 1, "c": "Datenschutzerklärung" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "Datenschutzerklärung"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Zurück",
+@@ -24102,11 +24189,25 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ Dateien"
++      "count",
++      "plural",
++      {
++        "one": [
++          [
++            "count"
++          ],
++          "+ Dateien"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ Dateien"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "in ",
+@@ -31812,7 +31913,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Geplant von", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Geplant von",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Zustellungen",
+   "fdf273ca647a967f": "Löschen",
+   "bb8f728be563f991": [
+@@ -32228,6 +32336,7 @@
+   "62510e88066336b3": "Sprache auf Standard zurücksetzen",
+   "3f671ca6449aa067": "Uhrzeitformat auf Standard zurücksetzen",
+   "f2450e56e5c042ec": "Zeitstempelformat",
++  "63d8ab81051a8bf2": "Datenschutz & Telemetrie",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -33705,15 +33814,38 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Gesperrt durch ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Gesperrt durch ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Ältere Version",
+   "91918dfbe73ab070": "Pausiert, bis die Login-Shell antwortet",
+   "97f824a265ee1e18": "Die Telemetrie ist auf diesem Computer ausgeschaltet.",
+   "6cbc054cf15f1091": "Telemetrie ausschalten?",
+-  "c80d8d0fee52ffa6": ["Telemetriestufe „", ["level"], "“ verwenden?"],
+-  "f9a8bf7a0e75f97a": ["Gilt für: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Telemetriestufe „",
++    [
++      "level"
++    ],
++    "“ verwenden?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Gilt für: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Ausschalten",
+-  "0ee7299e06421f87": ["„", ["level"], "“ verwenden"],
++  "0ee7299e06421f87": [
++    "„",
++    [
++      "level"
++    ],
++    "“ verwenden"
++  ],
+   "2521a9e6a981eb30": "Telemetriestufe",
+   "5fbc215fa4304404": "Auch mehr senden von",
+   "22b99825e8a1eb24": "Mehr erfahren",
+@@ -37328,12 +37460,6 @@
+   "d1d1a52cef61e4ec": "Standard",
+   "713e62905a105d79": "Schnell",
+   "b451c62a2d45932a": "Ultraschnell",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " ordnet dieses Modell zu. Entferne es aus „Anwenden auf“ oder lösche zuerst seine Zuordnung."
+-  ],
+   "bb2db27d3ed868e3": "Einem anderen Modell zuordnen.",
+   "71d97f138542bbf4": [
+     [
+@@ -37345,7 +37471,14 @@
+     ],
+     " erforderlich."
+   ],
++  "49a7a4ee4cebf518": "Modellzuordnungen dürfen keinen Zyklus bilden.",
+   "e54f751c41b4342b": "Verwende nicht negative Zahlen für Preise.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " ist erforderlich."
++  ],
+   "ffcc98184d347eb2": [
+     "Modellzuordnungen dürfen auf ",
+     [
+@@ -37353,6 +37486,26 @@
+     ],
+     " keinen Zyklus bilden."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " ordnet dieses Modell zu. Entferne es aus „Anwenden auf“ oder lösche zuerst seine Zuordnung."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " ordnen dieses Modell zu. Entferne sie aus „Anwenden auf“ oder lösche zuerst ihre Zuordnungen."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "Server aktualisieren, um Modelle zuzuordnen",
+   "00933e00ea3ba26b": "Speichern fehlgeschlagen. Versuch es erneut.",
+   "99a4c3e88fad5453": "Limits",
+@@ -39729,6 +39882,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "Ein Gast hat diesem Thread eine Nachricht geschickt. Sieh sie dir an, bevor du den Thread zurückstellst.",
++  "1e7db752035af50b": "Dieser Thread startet noch eine Runde. Versuch es erneut, sobald er läuft.",
++  "0a3aced20df43c2c": "Maschine zu T3 Connect hinzufügen?",
++  "a45e9ac0fee48bf8": "Prüfen",
++  "c92bbabf1eecd3d7": "Beitrittsanfragen für T3 Connect",
++  "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
++  "01a419e11bbdf6df": "Maschine hinzufügen",
++  "db97f5806fa2df30": "Gemeldeter Name",
++  "b4dbac491d26efaf": "Andere Umgebung",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -40298,7 +40460,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 6eea915cc6..3e7e01bf2b 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -6676,6 +6676,36 @@
+     ],
+     " attachment limit."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "'",
++    [
++      "name"
++    ],
++    "' exceeds the ",
++    [
++      "limit"
++    ],
++    " MB attachment limit over T3 Connect. Connect over LAN or Tailscale to attach files up to ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
++  "41bbc658cf19dbe0": [
++    "'",
++    [
++      "name"
++    ],
++    "' exceeds the ",
++    [
++      "limit"
++    ],
++    " MB attachment limit on this connection. Connect over LAN or Tailscale to attach files up to ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
+   "b4761d662bed1fc9": "Cannot fork from the last response.",
+   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
+   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
+@@ -11161,7 +11191,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -11171,7 +11201,7 @@
+           [
+             "progress"
+           ],
+-          " retries)"
++          " retry)"
+         ],
+         "other": [
+           "Provider recovered (",
+@@ -11193,7 +11223,7 @@
+           [
+             "progress"
+           ],
+-          " retries"
++          " retry"
+         ],
+         "other": [
+           "Usage limit reached after ",
+@@ -11215,7 +11245,7 @@
+           [
+             "progress"
+           ],
+-          " retries"
++          " retry"
+         ],
+         "other": [
+           "Provider error after ",
+@@ -12056,8 +12086,18 @@
+   "b10f802fa3f8a882": "Try replying after the connection or pending input is resolved.",
+   "837993cecee361ca": "Conversation",
+   "8199deb7ae65312b": "Parent thread",
+-  "da7eaac788ee189c": ["Forked from ", ["title"]],
+-  "9387a8ef7971f6fa": ["Started by ", ["title"]],
++  "da7eaac788ee189c": [
++    "Forked from ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Started by ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Step of the workflow run",
+   "dbd3febb5f3e109a": "Open run",
+   "687716a9a272fdbc": [
+@@ -12072,7 +12112,12 @@
+   "730483f0d07d3c11": "The composer is busy; try again once it is ready.",
+   "271a3606de81e9f3": "Messages from apps need a started thread.",
+   "94dd8557c6472b2a": "Could not send the app's message.",
+-  "b0cfab8608b4fb40": ["Open workflow run: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Open workflow run: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Source thread",
+   "a3bf0c85c10be78d": "Side chats cannot start side chats.",
+   "809d0e3585ae77f9": "Subagent threads cannot start side chats.",
+@@ -19374,7 +19419,12 @@
+   "70821a606b7a7b4f": "Stop entire workflow",
+   "14172f88d51d8511": "Failed",
+   "2a61b633ec5035a5": "No agents yet",
+-  "ef739f0494c3851b": ["Open thread ", ["title"]],
++  "ef739f0494c3851b": [
++    "Open thread ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Starting",
+   "9d5919ee08628e3e": "Running",
+   "e5a415ec6e6134ad": "Queued",
+@@ -19404,20 +19454,13 @@
+   ],
+   "658f0fb266dfb29d": "Could not open the parent thread",
+   "7e2cba596d81ca14": "The parent thread was deleted",
+-  "d31763024acacb68": [
+-    "Delegated from ",
+-    [
+-      "label"
+-    ],
+-    ". Connect to it to open the parent thread."
+-  ],
+-  "31c8f30f37ec949b": "Delegated from a linked environment. Connect to it to open the parent thread.",
+   "a11ac76703e592b9": [
+     "Open parent agent on ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Open parent agent on a linked environment",
+   "2f1833ad03b2c8e2": "Previous agents",
+   "a5e8accd9ab1ecdd": "Could not merge back",
+   "23d9cb78e50a71b5": "Could not disconnect agent session",
+@@ -19625,7 +19668,6 @@
+   "bec2ae5558e973aa": "from another machine",
+   "dd551f89d570c20b": "Open original thread",
+   "071df873d735b899": "Agent",
+-  "b4dbac491d26efaf": "Other environment",
+   "a15d535be88d2ed9": "The snapshot is too large to copy.",
+   "dfcaa7a8efd41b6e": "You",
+   "62ded9fcbceb5b7b": [
+@@ -19812,7 +19854,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Verify Google account",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "answered by" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "answered by"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Open chat",
+   "3a02a2fef4bc8115": "Activity",
+   "2e3883e61e916493": "image",
+@@ -21835,8 +21888,20 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob: ", ["count"], " byte]"],
+-        "other": ["[blob: ", ["count"], " bytes]"]
++        "one": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " byte]"
++        ],
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bytes]"
++        ]
+       }
+     ]
+   ],
+@@ -22285,7 +22350,9 @@
+   "18f26fa9b4f77e2a": "The workspace folder could not be accessed.",
+   "623482ca8f86ccef": "The file could not be accessed or read. It may be missing or inaccessible.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " changed on disk while you were editing. Open it again to choose which version to keep."
+   ],
+   "ae5369a4ed8ad286": "Loading file",
+@@ -22551,11 +22618,19 @@
+   "9d82ebf35bfb4043": "Nothing has happened here yet.",
+   "72676bb6ee0259c2": "State",
+   "b41dac24853bef0c": "Involvement",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " hidden"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " hidden"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Any",
+   "2b234896c0ffea22": [
+@@ -23200,6 +23275,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Install, sign in, paste a code.",
++  "da747dbbf25cb77b": [
++    "Not changed: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "Could not turn on ",
+     [
+@@ -23411,7 +23493,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code collects pseudonymous product usage data to improve the app. To change the level or turn it off, open Settings. For details, see the",
+     " ",
+-    { "t": "a", "i": 1, "c": "privacy policy" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "privacy policy"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Back",
+@@ -24092,11 +24178,25 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ files"
++      "count",
++      "plural",
++      {
++        "one": [
++          [
++            "count"
++          ],
++          "+ files"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ files"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "viewed in ",
+@@ -31818,7 +31918,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Scheduled by", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Scheduled by",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Deliveries",
+   "fdf273ca647a967f": "Delete",
+   "bb8f728be563f991": [
+@@ -32235,6 +32342,7 @@
+   "62510e88066336b3": "Reset language to default",
+   "3f671ca6449aa067": "Reset time format to default",
+   "f2450e56e5c042ec": "Timestamp format",
++  "63d8ab81051a8bf2": "Privacy & telemetry",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -33713,15 +33821,37 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Locked by ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Locked by ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Older version",
+   "91918dfbe73ab070": "Paused until its login shell answers",
+   "97f824a265ee1e18": "Telemetry is off on this computer.",
+   "6cbc054cf15f1091": "Turn telemetry off?",
+-  "c80d8d0fee52ffa6": ["Use ", ["level"], " telemetry?"],
+-  "f9a8bf7a0e75f97a": ["Applies to: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Use ",
++    [
++      "level"
++    ],
++    " telemetry?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Applies to: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Turn off",
+-  "0ee7299e06421f87": ["Use ", ["level"]],
++  "0ee7299e06421f87": [
++    "Use ",
++    [
++      "level"
++    ]
++  ],
+   "2521a9e6a981eb30": "Telemetry level",
+   "5fbc215fa4304404": "Also send more from",
+   "22b99825e8a1eb24": "Learn more",
+@@ -37337,12 +37467,6 @@
+   "d1d1a52cef61e4ec": "Standard",
+   "713e62905a105d79": "Fast",
+   "b451c62a2d45932a": "Ultrafast",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " maps this model. Remove it from \"Apply to\" or clear its mapping first."
+-  ],
+   "bb2db27d3ed868e3": "Map to a different model.",
+   "71d97f138542bbf4": [
+     [
+@@ -37354,7 +37478,14 @@
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Model mappings cannot form a cycle.",
+   "e54f751c41b4342b": "Use non-negative numbers for prices.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " is required."
++  ],
+   "ffcc98184d347eb2": [
+     "Model mappings cannot form a cycle on ",
+     [
+@@ -37362,6 +37493,26 @@
+     ],
+     "."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " maps this model. Remove it from \"Apply to\" or clear its mapping first."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " map this model. Remove them from \"Apply to\" or clear their mappings first."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "Update server to map models",
+   "00933e00ea3ba26b": "Could not save. Try again.",
+   "99a4c3e88fad5453": "Limits",
+@@ -39738,6 +39889,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "A guest sent this thread a message. Review it before snoozing the thread.",
++  "1e7db752035af50b": "This thread is still starting a turn. Try again once it's running.",
++  "0a3aced20df43c2c": "Add machine to T3 Connect?",
++  "a45e9ac0fee48bf8": "Review",
++  "c92bbabf1eecd3d7": "T3 Connect join requests",
++  "af82430ae1f4707a": "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
++  "01a419e11bbdf6df": "Add machine",
++  "db97f5806fa2df30": "Reported name",
++  "b4dbac491d26efaf": "Other environment",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -40307,7 +40467,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 99d16eb724..11ddd3e913 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -6685,6 +6685,36 @@
+     ],
+     "."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "'",
++    [
++      "name"
++    ],
++    "' supera el límite de adjuntos de ",
++    [
++      "limit"
++    ],
++    " MB a través de T3 Connect. Conéctate por LAN o Tailscale para adjuntar archivos de hasta ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
++  "41bbc658cf19dbe0": [
++    "'",
++    [
++      "name"
++    ],
++    "' supera el límite de adjuntos de ",
++    [
++      "limit"
++    ],
++    " MB en esta conexión. Conéctate por LAN o Tailscale para adjuntar archivos de hasta ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
+   "b4761d662bed1fc9": "No se puede bifurcar desde la última respuesta.",
+   "7a852a806bf97a90": "No se pudo llegar a ese entorno a través de T3 Connect con esta cuenta.",
+   "2cab5cc58b8bf952": "No se han comprobado las versiones de las herramientas del dispositivo.",
+@@ -11165,7 +11195,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -11175,7 +11205,7 @@
+           [
+             "progress"
+           ],
+-          " reintentos)"
++          " reintento)"
+         ],
+         "other": [
+           "El proveedor se recuperó (",
+@@ -11197,7 +11227,7 @@
+           [
+             "progress"
+           ],
+-          " reintentos"
++          " reintento"
+         ],
+         "other": [
+           "Límite de uso alcanzado tras ",
+@@ -11219,7 +11249,7 @@
+           [
+             "progress"
+           ],
+-          " reintentos"
++          " reintento"
+         ],
+         "other": [
+           "Error del proveedor tras ",
+@@ -12062,8 +12092,18 @@
+   "b10f802fa3f8a882": "Prueba a responder cuando se resuelva la conexión o la entrada pendiente.",
+   "837993cecee361ca": "Conversación",
+   "8199deb7ae65312b": "Hilo principal",
+-  "da7eaac788ee189c": ["Bifurcado de ", ["title"]],
+-  "9387a8ef7971f6fa": ["Iniciado por ", ["title"]],
++  "da7eaac788ee189c": [
++    "Bifurcado de ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Iniciado por ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Paso de la ejecución del flujo de trabajo",
+   "dbd3febb5f3e109a": "Abrir ejecución",
+   "687716a9a272fdbc": [
+@@ -12078,7 +12118,12 @@
+   "730483f0d07d3c11": "El cuadro de mensaje está ocupado; vuelve a intentarlo cuando esté listo.",
+   "271a3606de81e9f3": "Los mensajes de apps necesitan un hilo iniciado.",
+   "94dd8557c6472b2a": "No se pudo enviar el mensaje de la app.",
+-  "b0cfab8608b4fb40": ["Abrir la ejecución del flujo de trabajo: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Abrir la ejecución del flujo de trabajo: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Hilo de origen",
+   "a3bf0c85c10be78d": "Los chats laterales no pueden iniciar chats laterales.",
+   "809d0e3585ae77f9": "Los hilos de subagentes no pueden iniciar chats laterales.",
+@@ -19391,7 +19436,12 @@
+   "70821a606b7a7b4f": "Detener todo el flujo de trabajo",
+   "14172f88d51d8511": "Falló",
+   "2a61b633ec5035a5": "Aún no hay agentes",
+-  "ef739f0494c3851b": ["Abrir el hilo ", ["title"]],
++  "ef739f0494c3851b": [
++    "Abrir el hilo ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Iniciando",
+   "9d5919ee08628e3e": "En ejecución",
+   "e5a415ec6e6134ad": "En cola",
+@@ -19421,20 +19471,13 @@
+   ],
+   "658f0fb266dfb29d": "No se pudo abrir el hilo principal",
+   "7e2cba596d81ca14": "El hilo principal se eliminó",
+-  "d31763024acacb68": [
+-    "Delegado desde ",
+-    [
+-      "label"
+-    ],
+-    ". Conéctate para abrir el hilo principal."
+-  ],
+-  "31c8f30f37ec949b": "Delegado desde un entorno vinculado. Conéctate a él para abrir el hilo principal.",
+   "a11ac76703e592b9": [
+     "Abrir el agente principal en ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Abrir el agente principal en un entorno vinculado",
+   "2f1833ad03b2c8e2": "Agentes anteriores",
+   "a5e8accd9ab1ecdd": "No se pudo fusionar de vuelta",
+   "23d9cb78e50a71b5": "No se pudo desconectar la sesión del agente",
+@@ -19642,7 +19685,6 @@
+   "bec2ae5558e973aa": "desde otra máquina",
+   "dd551f89d570c20b": "Abrir el hilo original",
+   "071df873d735b899": "Agente",
+-  "b4dbac491d26efaf": "Otro entorno",
+   "a15d535be88d2ed9": "La instantánea es demasiado grande para copiarla.",
+   "dfcaa7a8efd41b6e": "Tú",
+   "62ded9fcbceb5b7b": [
+@@ -19829,7 +19871,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Verificar cuenta de Google",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "respondido por" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "respondido por"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Abrir chat",
+   "3a02a2fef4bc8115": "Actividad",
+   "2e3883e61e916493": "imagen",
+@@ -21856,8 +21909,20 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob: ", ["count"], " byte]"],
+-        "other": ["[blob: ", ["count"], " bytes]"]
++        "one": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " byte]"
++        ],
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bytes]"
++        ]
+       }
+     ]
+   ],
+@@ -22303,7 +22368,9 @@
+   "18f26fa9b4f77e2a": "No se pudo acceder a la carpeta del espacio de trabajo.",
+   "623482ca8f86ccef": "No se pudo acceder al archivo ni leerlo. Puede que falte o que no sea accesible.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " cambió en disco mientras lo editabas. Ábrelo de nuevo para elegir qué versión conservar."
+   ],
+   "ae5369a4ed8ad286": "Cargando el archivo",
+@@ -22571,11 +22638,19 @@
+   "9d82ebf35bfb4043": "Aquí no ha pasado nada todavía.",
+   "72676bb6ee0259c2": "Estado",
+   "b41dac24853bef0c": "Participación",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " ocultos"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " ocultos"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Cualquiera",
+   "2b234896c0ffea22": [
+@@ -23221,6 +23296,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Instala, inicia sesión, pega un código.",
++  "da747dbbf25cb77b": [
++    "Sin cambios: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "No se pudo activar ",
+     [
+@@ -23434,7 +23516,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code recopila datos de uso del producto seudonimizados para mejorar la app. Para cambiar el nivel o desactivarlo, abre Ajustes. Para más detalles, consulta la",
+     " ",
+-    { "t": "a", "i": 1, "c": "política de privacidad" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "política de privacidad"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Volver",
+@@ -24106,11 +24192,25 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ archivos"
++      "count",
++      "plural",
++      {
++        "one": [
++          [
++            "count"
++          ],
++          "+ archivos"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ archivos"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "visto en ",
+@@ -31838,7 +31938,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Programada por", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Programada por",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Entregas",
+   "fdf273ca647a967f": "Eliminar",
+   "bb8f728be563f991": [
+@@ -32255,6 +32362,7 @@
+   "62510e88066336b3": "Restablecer el idioma al valor predeterminado",
+   "3f671ca6449aa067": "Restablecer el formato de hora al valor predeterminado",
+   "f2450e56e5c042ec": "Formato de marca de tiempo",
++  "63d8ab81051a8bf2": "Privacidad y telemetría",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -33726,15 +33834,37 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Bloqueada por ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Bloqueada por ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Versión anterior",
+   "91918dfbe73ab070": "En pausa hasta que responda su shell de inicio de sesión",
+   "97f824a265ee1e18": "La telemetría está desactivada en este equipo.",
+   "6cbc054cf15f1091": "¿Desactivar la telemetría?",
+-  "c80d8d0fee52ffa6": ["¿Usar la telemetría ", ["level"], "?"],
+-  "f9a8bf7a0e75f97a": ["Se aplica a: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "¿Usar la telemetría ",
++    [
++      "level"
++    ],
++    "?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Se aplica a: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Desactivar",
+-  "0ee7299e06421f87": ["Usar ", ["level"]],
++  "0ee7299e06421f87": [
++    "Usar ",
++    [
++      "level"
++    ]
++  ],
+   "2521a9e6a981eb30": "Nivel de telemetría",
+   "5fbc215fa4304404": "Enviar más también desde",
+   "22b99825e8a1eb24": "Más información",
+@@ -37352,25 +37482,25 @@
+   "d1d1a52cef61e4ec": "Estándar",
+   "713e62905a105d79": "Rápida",
+   "b451c62a2d45932a": "Ultrarrápida",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " asigna este modelo. Quítalo de \"Aplicar a\" o borra antes su asignación."
+-  ],
+   "bb2db27d3ed868e3": "Asígnalo a un modelo distinto.",
+   "71d97f138542bbf4": [
+     [
+       "field"
+     ],
+-    " es obligatorio en ",
++    " es obligatoria en ",
+     [
+       "target"
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Las asignaciones de modelos no pueden formar un ciclo.",
+   "e54f751c41b4342b": "Usa números no negativos para los precios.",
+-  "479fd7841e2bcf7c": [["field"], " es obligatoria."],
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " es obligatoria."
++  ],
+   "ffcc98184d347eb2": [
+     "Las asignaciones de modelos no pueden formar un ciclo en ",
+     [
+@@ -37384,11 +37514,15 @@
+       "plural",
+       {
+         "=1": [
+-          ["target"],
++          [
++            "target"
++          ],
+           " asigna este modelo. Quítalo de \"Aplicar a\" o borra antes su asignación."
+         ],
+         "other": [
+-          ["target"],
++          [
++            "target"
++          ],
+           " asignan este modelo. Quítalos de \"Aplicar a\" o borra antes sus asignaciones."
+         ]
+       }
+@@ -39780,6 +39914,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "Un invitado envió un mensaje a este hilo. Revísalo antes de posponer el hilo.",
++  "1e7db752035af50b": "Este hilo aún está iniciando un turno. Vuelve a intentarlo cuando esté en ejecución.",
++  "0a3aced20df43c2c": "¿Añadir máquina a T3 Connect?",
++  "a45e9ac0fee48bf8": "Revisar",
++  "c92bbabf1eecd3d7": "Solicitudes de acceso a T3 Connect",
++  "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
++  "01a419e11bbdf6df": "Añadir máquina",
++  "db97f5806fa2df30": "Nombre declarado",
++  "b4dbac491d26efaf": "Otro entorno",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -40349,7 +40492,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 210eca3fb2..669daa42ea 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -6585,6 +6585,36 @@
+     ],
+     " par pièce jointe."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "« ",
++    [
++      "name"
++    ],
++    " » dépasse la limite de ",
++    [
++      "limit"
++    ],
++    " Mo par pièce jointe via T3 Connect. Connectez-vous via le réseau local ou Tailscale pour joindre des fichiers jusqu’à ",
++    [
++      "directLimit"
++    ],
++    " Go."
++  ],
++  "41bbc658cf19dbe0": [
++    "« ",
++    [
++      "name"
++    ],
++    " » dépasse la limite de ",
++    [
++      "limit"
++    ],
++    " Mo par pièce jointe sur cette connexion. Connectez-vous via le réseau local ou Tailscale pour joindre des fichiers jusqu’à ",
++    [
++      "directLimit"
++    ],
++    " Go."
++  ],
+   "b4761d662bed1fc9": "Impossible de créer un fork depuis la dernière réponse.",
+   "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
+   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
+@@ -11051,7 +11081,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -11933,8 +11963,18 @@
+   "b10f802fa3f8a882": "Réessayez de répondre une fois la connexion ou la saisie en attente résolue.",
+   "837993cecee361ca": "Conversation",
+   "8199deb7ae65312b": "Fil parent",
+-  "da7eaac788ee189c": ["Fork de ", ["title"]],
+-  "9387a8ef7971f6fa": ["Démarré par ", ["title"]],
++  "da7eaac788ee189c": [
++    "Fork de ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Démarré par ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Étape de l’exécution du workflow",
+   "dbd3febb5f3e109a": "Ouvrir l’exécution",
+   "687716a9a272fdbc": [
+@@ -11949,7 +11989,12 @@
+   "730483f0d07d3c11": "La zone de saisie est occupée ; réessayez quand elle sera prête.",
+   "271a3606de81e9f3": "Les messages des apps nécessitent un fil démarré.",
+   "94dd8557c6472b2a": "Impossible d’envoyer le message de l’app.",
+-  "b0cfab8608b4fb40": ["Ouvrir l’exécution du workflow : ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Ouvrir l’exécution du workflow : ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Fil source",
+   "a3bf0c85c10be78d": "Les discussions annexes ne peuvent pas lancer de discussions annexes.",
+   "809d0e3585ae77f9": "Les fils de sous-agents ne peuvent pas lancer de discussions annexes.",
+@@ -19221,7 +19266,12 @@
+   "70821a606b7a7b4f": "Arrêter tout le workflow",
+   "14172f88d51d8511": "Échec",
+   "2a61b633ec5035a5": "Pas encore d’agent",
+-  "ef739f0494c3851b": ["Ouvrir le fil ", ["title"]],
++  "ef739f0494c3851b": [
++    "Ouvrir le fil ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Démarrage",
+   "9d5919ee08628e3e": "En cours",
+   "e5a415ec6e6134ad": "En file d’attente",
+@@ -19251,20 +19301,13 @@
+   ],
+   "658f0fb266dfb29d": "Impossible d’ouvrir le fil parent",
+   "7e2cba596d81ca14": "Le fil parent a été supprimé",
+-  "d31763024acacb68": [
+-    "Délégué depuis ",
+-    [
+-      "label"
+-    ],
+-    ". Connectez-vous-y pour ouvrir le fil parent."
+-  ],
+-  "31c8f30f37ec949b": "Délégué depuis un environnement associé. Connectez-vous-y pour ouvrir le fil parent.",
+   "a11ac76703e592b9": [
+     "Ouvrir l’agent parent sur ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Ouvrir l’agent parent dans un environnement associé",
+   "2f1833ad03b2c8e2": "Agents précédents",
+   "a5e8accd9ab1ecdd": "Impossible de fusionner en retour",
+   "23d9cb78e50a71b5": "Impossible de déconnecter la session de l’agent",
+@@ -19472,7 +19515,6 @@
+   "bec2ae5558e973aa": "depuis une autre machine",
+   "dd551f89d570c20b": "Ouvrir le fil d’origine",
+   "071df873d735b899": "Agent",
+-  "b4dbac491d26efaf": "Autre environnement",
+   "a15d535be88d2ed9": "L’instantané est trop volumineux pour être copié.",
+   "dfcaa7a8efd41b6e": "Vous",
+   "62ded9fcbceb5b7b": [
+@@ -19659,7 +19701,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Vérifier le compte Google",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "réponse de" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "réponse de"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Ouvrir la discussion",
+   "3a02a2fef4bc8115": "Activité",
+   "2e3883e61e916493": "image",
+@@ -21681,8 +21734,20 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob : ", ["count"], " octet]"],
+-        "other": ["[blob : ", ["count"], " octets]"]
++        "one": [
++          "[blob : ",
++          [
++            "count"
++          ],
++          " octet]"
++        ],
++        "other": [
++          "[blob : ",
++          [
++            "count"
++          ],
++          " octets]"
++        ]
+       }
+     ]
+   ],
+@@ -22128,7 +22193,9 @@
+   "18f26fa9b4f77e2a": "Impossible d’accéder au dossier de l’espace de travail.",
+   "623482ca8f86ccef": "Impossible d’accéder au fichier ou de le lire. Il est peut-être absent ou inaccessible.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " a changé sur le disque pendant votre modification. Rouvrez-le pour choisir la version à conserver."
+   ],
+   "ae5369a4ed8ad286": "Chargement du fichier",
+@@ -22396,11 +22463,19 @@
+   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
+   "72676bb6ee0259c2": "État",
+   "b41dac24853bef0c": "Participation",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " masqués"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " masqués"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Tous",
+   "2b234896c0ffea22": [
+@@ -23044,6 +23119,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Installez, connectez-vous, collez un code.",
++  "da747dbbf25cb77b": [
++    "Non modifié : ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "Impossible d’activer ",
+     [
+@@ -23249,7 +23331,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour changer le niveau ou la désactiver, ouvrez les Réglages. Pour en savoir plus, consultez la",
+     " ",
+-    { "t": "a", "i": 1, "c": "politique de confidentialité" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "politique de confidentialité"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Retour",
+@@ -23921,11 +24007,25 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ fichiers"
++      "count",
++      "plural",
++      {
++        "one": [
++          [
++            "count"
++          ],
++          "+ fichiers"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ fichiers"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "vus dans ",
+@@ -31628,7 +31728,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Planifiée par", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Planifiée par",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Livraisons",
+   "fdf273ca647a967f": "Supprimer",
+   "bb8f728be563f991": [
+@@ -32045,6 +32152,7 @@
+   "62510e88066336b3": "Réinitialiser la langue à la valeur par défaut",
+   "3f671ca6449aa067": "Réinitialiser le format de l’heure à la valeur par défaut",
+   "f2450e56e5c042ec": "Format de l’horodatage",
++  "63d8ab81051a8bf2": "Confidentialité et télémétrie",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -33518,15 +33626,37 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Verrouillée par ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Verrouillée par ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Ancienne version",
+   "91918dfbe73ab070": "En pause jusqu’à la réponse de son shell de connexion",
+   "97f824a265ee1e18": "La télémétrie est désactivée sur cet ordinateur.",
+   "6cbc054cf15f1091": "Désactiver la télémétrie ?",
+-  "c80d8d0fee52ffa6": ["Utiliser la télémétrie ", ["level"], " ?"],
+-  "f9a8bf7a0e75f97a": ["S’applique à : ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Utiliser la télémétrie ",
++    [
++      "level"
++    ],
++    " ?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "S’applique à : ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Désactiver",
+-  "0ee7299e06421f87": ["Utiliser ", ["level"]],
++  "0ee7299e06421f87": [
++    "Utiliser ",
++    [
++      "level"
++    ]
++  ],
+   "2521a9e6a981eb30": "Niveau de télémétrie",
+   "5fbc215fa4304404": "Envoyer aussi davantage depuis",
+   "22b99825e8a1eb24": "En savoir plus",
+@@ -37133,25 +37263,25 @@
+   "d1d1a52cef61e4ec": "Standard",
+   "713e62905a105d79": "Rapide",
+   "b451c62a2d45932a": "Ultrarapide",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " fait correspondre ce modèle. Retirez-le de « Appliquer à » ou effacez d’abord sa correspondance."
+-  ],
+   "bb2db27d3ed868e3": "Faites correspondre à un autre modèle.",
+   "71d97f138542bbf4": [
+     [
+       "field"
+     ],
+-    " est requis sur ",
++    " est requise sur ",
+     [
+       "target"
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Les correspondances de modèles ne peuvent pas former de cycle.",
+   "e54f751c41b4342b": "Utilisez des nombres positifs ou nuls pour les prix.",
+-  "479fd7841e2bcf7c": [["field"], " est requise."],
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " est requise."
++  ],
+   "ffcc98184d347eb2": [
+     "Les correspondances de modèles ne peuvent pas former de cycle sur ",
+     [
+@@ -37165,11 +37295,15 @@
+       "plural",
+       {
+         "=1": [
+-          ["target"],
++          [
++            "target"
++          ],
+           " fait correspondre ce modèle. Retirez-le de « Appliquer à » ou effacez d’abord sa correspondance."
+         ],
+         "other": [
+-          ["target"],
++          [
++            "target"
++          ],
+           " font correspondre ce modèle. Retirez-les de « Appliquer à » ou effacez d’abord leurs correspondances."
+         ]
+       }
+@@ -39562,6 +39696,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "Un invité a envoyé un message à ce fil. Consultez-le avant de reporter le fil.",
++  "1e7db752035af50b": "Ce fil est encore en train de démarrer un tour. Réessayez une fois qu’il est en cours.",
++  "0a3aced20df43c2c": "Ajouter une machine à T3 Connect ?",
++  "a45e9ac0fee48bf8": "Vérifier",
++  "c92bbabf1eecd3d7": "Demandes d’accès à T3 Connect",
++  "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
++  "01a419e11bbdf6df": "Ajouter une machine",
++  "db97f5806fa2df30": "Nom déclaré",
++  "b4dbac491d26efaf": "Autre environnement",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -40131,7 +40274,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index 52e495e07f..f4efec0437 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -4945,6 +4945,36 @@
+     ],
+     " を超えています。"
+   ],
++  "2aabcddd7a2b2a6b": [
++    "「",
++    [
++      "name"
++    ],
++    "」は T3 Connect 経由の添付ファイルの上限 ",
++    [
++      "limit"
++    ],
++    " MB を超えています。LAN または Tailscale で接続すると、最大 ",
++    [
++      "directLimit"
++    ],
++    " GB のファイルを添付できます。"
++  ],
++  "41bbc658cf19dbe0": [
++    "「",
++    [
++      "name"
++    ],
++    "」はこの接続での添付ファイルの上限 ",
++    [
++      "limit"
++    ],
++    " MB を超えています。LAN または Tailscale で接続すると、最大 ",
++    [
++      "directLimit"
++    ],
++    " GB のファイルを添付できます。"
++  ],
+   "b4761d662bed1fc9": "最後の応答からフォークできません。",
+   "7a852a806bf97a90": "このアカウントでは T3 Connect 経由でその環境に到達できませんでした。",
+   "2cab5cc58b8bf952": "デバイスツールのバージョンはまだ確認されていません。",
+@@ -9185,7 +9215,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -10009,8 +10039,18 @@
+   "b10f802fa3f8a882": "接続または保留中の入力が解決してから、返信してください。",
+   "837993cecee361ca": "会話",
+   "8199deb7ae65312b": "親スレッド",
+-  "da7eaac788ee189c": [["title"], " からフォーク"],
+-  "9387a8ef7971f6fa": [["title"], " が開始"],
++  "da7eaac788ee189c": [
++    [
++      "title"
++    ],
++    " からフォーク"
++  ],
++  "9387a8ef7971f6fa": [
++    [
++      "title"
++    ],
++    " が開始"
++  ],
+   "0e6e50ef4a7327bf": "ワークフロー実行のステップ",
+   "dbd3febb5f3e109a": "実行を開く",
+   "687716a9a272fdbc": [
+@@ -10025,7 +10065,12 @@
+   "730483f0d07d3c11": "入力欄がビジー状態です。準備ができてからもう一度お試しください。",
+   "271a3606de81e9f3": "アプリからのメッセージには開始済みのスレッドが必要です。",
+   "94dd8557c6472b2a": "アプリのメッセージを送信できませんでした。",
+-  "b0cfab8608b4fb40": ["ワークフロー実行を開く: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "ワークフロー実行を開く: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "元のスレッド",
+   "a3bf0c85c10be78d": "サイドチャットからサイドチャットは開始できません。",
+   "809d0e3585ae77f9": "サブエージェントのスレッドではサイドチャットを開始できません。",
+@@ -16872,7 +16917,13 @@
+   "70821a606b7a7b4f": "ワークフロー全体を停止",
+   "14172f88d51d8511": "失敗",
+   "2a61b633ec5035a5": "エージェントはまだいません",
+-  "ef739f0494c3851b": ["スレッド ", ["title"], " を開く"],
++  "ef739f0494c3851b": [
++    "スレッド ",
++    [
++      "title"
++    ],
++    " を開く"
++  ],
+   "46a1f59b084a6fbe": "開始中",
+   "9d5919ee08628e3e": "実行中",
+   "e5a415ec6e6134ad": "キュー内",
+@@ -16902,19 +16953,13 @@
+   ],
+   "658f0fb266dfb29d": "親スレッドを開けませんでした",
+   "7e2cba596d81ca14": "親スレッドは削除されました",
+-  "d31763024acacb68": [
+-    [
+-      "label"
+-    ],
+-    " から委任されました。親スレッドを開くには接続してください。"
+-  ],
+-  "31c8f30f37ec949b": "リンクされた環境から委任されました。親スレッドを開くには接続してください。",
+   "a11ac76703e592b9": [
+     [
+       "label"
+     ],
+     " で親エージェントを開く"
+   ],
++  "d888e308d64709c6": "リンクされた環境で親エージェントを開く",
+   "2f1833ad03b2c8e2": "以前のエージェント",
+   "a5e8accd9ab1ecdd": "元に統合できませんでした",
+   "23d9cb78e50a71b5": "エージェントのセッションを切断できませんでした",
+@@ -17127,7 +17172,6 @@
+   "bec2ae5558e973aa": "別のマシンから",
+   "dd551f89d570c20b": "元のスレッドを開く",
+   "071df873d735b899": "エージェント",
+-  "b4dbac491d26efaf": "別の環境",
+   "a15d535be88d2ed9": "スナップショットが大きすぎてコピーできません。",
+   "dfcaa7a8efd41b6e": "あなた",
+   "62ded9fcbceb5b7b": [
+@@ -17314,7 +17358,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Google アカウントを確認",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "回答元:" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "回答元:"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "チャットを開く",
+   "3a02a2fef4bc8115": "アクティビティ",
+   "2e3883e61e916493": "画像",
+@@ -19222,7 +19277,13 @@
+       "count",
+       "plural",
+       {
+-        "other": ["[blob: ", ["count"], " バイト]"]
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " バイト]"
++        ]
+       }
+     ]
+   ],
+@@ -19623,7 +19684,9 @@
+   "623482ca8f86ccef": "ファイルにアクセスできないか、読み取れませんでした。存在しないか、アクセスできない可能性があります。",
+   "f05f9e7ce750bfdf": [
+     "編集中に ",
+-    ["path"],
++    [
++      "path"
++    ],
+     " がディスク上で変更されました。もう一度開いて、残すバージョンを選んでください。"
+   ],
+   "ae5369a4ed8ad286": "ファイルを読み込んでいます",
+@@ -19891,11 +19954,19 @@
+   "9d82ebf35bfb4043": "まだアクティビティはありません。",
+   "72676bb6ee0259c2": "状態",
+   "b41dac24853bef0c": "関与",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " 件非表示"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " 件非表示"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "すべて",
+   "2b234896c0ffea22": [
+@@ -20492,6 +20563,13 @@
+     " のエージェントをセットアップしましょう。"
+   ],
+   "379879dcccc4b8de": "インストール、サインイン、コードを貼り付け。",
++  "da747dbbf25cb77b": [
++    "変更なし: ",
++    [
++      "names"
++    ],
++    "。"
++  ],
+   "1c91c20dd24869e1": [
+     [
+       "agent"
+@@ -20651,7 +20729,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code はアプリの改善のために仮名化された製品の使用状況データを収集します。レベルの変更やオフへの切り替えは「設定」で行えます。詳しくは",
+     " ",
+-    { "t": "a", "i": 1, "c": "プライバシーポリシー" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "プライバシーポリシー"
++    },
+     " をご覧ください。"
+   ],
+   "3ea437f214bc0c1d": "戻る",
+@@ -21277,11 +21359,19 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ 個のファイル"
++      "count",
++      "plural",
++      {
++        "other": [
++          [
++            "count"
++          ],
++          "+ 個のファイル"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     [
+@@ -28481,7 +28571,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["スケジュールの作成元:", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "スケジュールの作成元:",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "配信",
+   "fdf273ca647a967f": "削除",
+   "bb8f728be563f991": [
+@@ -28867,6 +28964,7 @@
+   "62510e88066336b3": "言語をデフォルトにリセット",
+   "3f671ca6449aa067": "時刻の形式をデフォルトにリセット",
+   "f2450e56e5c042ec": "タイムスタンプの形式",
++  "63d8ab81051a8bf2": "プライバシーとテレメトリ",
+   "76fe26bbd888a7eb": [
+     "複数行のプロンプトでは ",
+     [
+@@ -30312,15 +30410,38 @@
+     },
+     ")"
+   ],
+-  "38b45c3faaa2f21d": [["source"], " によりロック中"],
++  "38b45c3faaa2f21d": [
++    [
++      "source"
++    ],
++    " によりロック中"
++  ],
+   "7f88501bdc37dd74": "古いバージョン",
+   "91918dfbe73ab070": "ログインシェルが応答するまで一時停止中",
+   "97f824a265ee1e18": "このコンピューターではテレメトリがオフです。",
+   "6cbc054cf15f1091": "テレメトリをオフにしますか？",
+-  "c80d8d0fee52ffa6": ["テレメトリを「", ["level"], "」にしますか？"],
+-  "f9a8bf7a0e75f97a": ["適用先: ", ["names"], "。"],
++  "c80d8d0fee52ffa6": [
++    "テレメトリを「",
++    [
++      "level"
++    ],
++    "」にしますか？"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "適用先: ",
++    [
++      "names"
++    ],
++    "。"
++  ],
+   "688280f8a1e75025": "オフにする",
+-  "0ee7299e06421f87": ["「", ["level"], "」を使用"],
++  "0ee7299e06421f87": [
++    "「",
++    [
++      "level"
++    ],
++    "」を使用"
++  ],
+   "2521a9e6a981eb30": "テレメトリのレベル",
+   "5fbc215fa4304404": "以下のコンピューターからも多く送信",
+   "22b99825e8a1eb24": "詳細",
+@@ -33625,12 +33746,6 @@
+   "d1d1a52cef61e4ec": "標準",
+   "713e62905a105d79": "高速",
+   "b451c62a2d45932a": "超高速",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " がこのモデルをマッピングしています。先に「適用先」から外すか、そのマッピングをクリアしてください。"
+-  ],
+   "bb2db27d3ed868e3": "別のモデルにマッピングしてください。",
+   "71d97f138542bbf4": [
+     [
+@@ -33642,13 +33757,40 @@
+     ],
+     " が必須です。"
+   ],
++  "49a7a4ee4cebf518": "モデルのマッピングを循環させることはできません。",
+   "e54f751c41b4342b": "価格には 0 以上の数値を使用してください。",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " は必須です。"
++  ],
+   "ffcc98184d347eb2": [
+     [
+       "target"
+     ],
+     " ではモデルのマッピングを循環させることはできません。"
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " がこのモデルをマッピングしています。先に「適用先」から外すか、そのマッピングをクリアしてください。"
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " がこのモデルをマッピングしています。先に「適用先」から外すか、それぞれのマッピングをクリアしてください。"
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "モデルをマッピングするにはサーバーを更新してください",
+   "00933e00ea3ba26b": "保存できませんでした。もう一度お試しください。",
+   "99a4c3e88fad5453": "上限",
+@@ -35823,6 +35965,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "ゲストがこのスレッドにメッセージを送信しました。スレッドをスヌーズする前に確認してください。",
++  "1e7db752035af50b": "このスレッドはまだターンを開始中です。実行が始まってからもう一度お試しください。",
++  "0a3aced20df43c2c": "T3 Connect にマシンを追加しますか？",
++  "a45e9ac0fee48bf8": "確認",
++  "c92bbabf1eecd3d7": "T3 Connect への参加リクエスト",
++  "af82430ae1f4707a": "マシンから参加リクエストが届いたときに通知します。通知を閉じるかリクエストを拒否すると、24 時間は新しい通知が表示されません。",
++  "01a419e11bbdf6df": "マシンを追加",
++  "db97f5806fa2df30": "自己申告の名前",
++  "b4dbac491d26efaf": "別の環境",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -36392,7 +36543,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index a32479cf86..501b0fbbf5 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -5035,6 +5035,36 @@
+     ],
+     "을(를) 초과합니다."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "‘",
++    [
++      "name"
++    ],
++    "’이(가) T3 Connect 연결의 첨부 파일 한도 ",
++    [
++      "limit"
++    ],
++    " MB를 초과합니다. LAN 또는 Tailscale로 연결하면 최대 ",
++    [
++      "directLimit"
++    ],
++    " GB 파일을 첨부할 수 있습니다."
++  ],
++  "41bbc658cf19dbe0": [
++    "‘",
++    [
++      "name"
++    ],
++    "’이(가) 이 연결의 첨부 파일 한도 ",
++    [
++      "limit"
++    ],
++    " MB를 초과합니다. LAN 또는 Tailscale로 연결하면 최대 ",
++    [
++      "directLimit"
++    ],
++    " GB 파일을 첨부할 수 있습니다."
++  ],
+   "b4761d662bed1fc9": "마지막 응답에서 포크할 수 없습니다.",
+   "7a852a806bf97a90": "이 계정으로는 T3 Connect를 통해 해당 환경에 연결할 수 없습니다.",
+   "2cab5cc58b8bf952": "기기 도구 버전을 아직 확인하지 않았습니다.",
+@@ -9306,7 +9336,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -10135,8 +10165,18 @@
+   "b10f802fa3f8a882": "연결 또는 대기 중인 입력이 해결된 후 답장해 보세요.",
+   "837993cecee361ca": "대화",
+   "8199deb7ae65312b": "상위 스레드",
+-  "da7eaac788ee189c": [["title"], "에서 포크됨"],
+-  "9387a8ef7971f6fa": [["title"], "에서 시작함"],
++  "da7eaac788ee189c": [
++    [
++      "title"
++    ],
++    "에서 포크됨"
++  ],
++  "9387a8ef7971f6fa": [
++    [
++      "title"
++    ],
++    "에서 시작함"
++  ],
+   "0e6e50ef4a7327bf": "워크플로 실행의 단계",
+   "dbd3febb5f3e109a": "실행 열기",
+   "687716a9a272fdbc": [
+@@ -10151,7 +10191,12 @@
+   "730483f0d07d3c11": "입력창이 사용 중입니다. 준비되면 다시 시도하세요.",
+   "271a3606de81e9f3": "앱의 메시지를 받으려면 시작된 스레드가 필요합니다.",
+   "94dd8557c6472b2a": "앱의 메시지를 보낼 수 없습니다.",
+-  "b0cfab8608b4fb40": ["워크플로 실행 열기: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "워크플로 실행 열기: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "원본 스레드",
+   "a3bf0c85c10be78d": "사이드 채팅에서는 사이드 채팅을 시작할 수 없습니다.",
+   "809d0e3585ae77f9": "서브에이전트 스레드에서는 사이드 채팅을 시작할 수 없습니다.",
+@@ -16925,7 +16970,13 @@
+   "70821a606b7a7b4f": "전체 워크플로 중지",
+   "14172f88d51d8511": "실패",
+   "2a61b633ec5035a5": "아직 에이전트 없음",
+-  "ef739f0494c3851b": ["스레드 ", ["title"], " 열기"],
++  "ef739f0494c3851b": [
++    "스레드 ",
++    [
++      "title"
++    ],
++    " 열기"
++  ],
+   "46a1f59b084a6fbe": "시작 중",
+   "9d5919ee08628e3e": "실행 중",
+   "e5a415ec6e6134ad": "대기열에 있음",
+@@ -16955,19 +17006,13 @@
+   ],
+   "658f0fb266dfb29d": "상위 스레드를 열 수 없습니다",
+   "7e2cba596d81ca14": "상위 스레드가 삭제되었습니다",
+-  "d31763024acacb68": [
+-    [
+-      "label"
+-    ],
+-    "에서 위임되었습니다. 상위 스레드를 열려면 연결하세요."
+-  ],
+-  "31c8f30f37ec949b": "연결된 환경에서 위임되었습니다. 상위 스레드를 열려면 연결하세요.",
+   "a11ac76703e592b9": [
+     [
+       "label"
+     ],
+     "에서 상위 에이전트 열기"
+   ],
++  "d888e308d64709c6": "연결된 환경에서 상위 에이전트 열기",
+   "2f1833ad03b2c8e2": "이전 에이전트",
+   "a5e8accd9ab1ecdd": "다시 병합할 수 없습니다",
+   "23d9cb78e50a71b5": "에이전트 세션 연결을 끊을 수 없습니다",
+@@ -17179,7 +17224,6 @@
+   "bec2ae5558e973aa": "다른 머신에서",
+   "dd551f89d570c20b": "원본 스레드 열기",
+   "071df873d735b899": "에이전트",
+-  "b4dbac491d26efaf": "다른 환경",
+   "a15d535be88d2ed9": "스냅샷이 너무 커서 복사할 수 없습니다.",
+   "dfcaa7a8efd41b6e": "나",
+   "62ded9fcbceb5b7b": [
+@@ -17366,7 +17410,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Google 계정 확인",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "답변한 스레드:" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "답변한 스레드:"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "채팅 열기",
+   "3a02a2fef4bc8115": "활동",
+   "2e3883e61e916493": "이미지",
+@@ -19284,7 +19339,13 @@
+       "count",
+       "plural",
+       {
+-        "other": ["[blob: ", ["count"], "바이트]"]
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          "바이트]"
++        ]
+       }
+     ]
+   ],
+@@ -19687,7 +19748,9 @@
+   "623482ca8f86ccef": "파일에 액세스하거나 읽을 수 없습니다. 없거나 액세스할 수 없는 파일일 수 있습니다.",
+   "f05f9e7ce750bfdf": [
+     "편집하는 동안 디스크에서 ",
+-    ["path"],
++    [
++      "path"
++    ],
+     " 파일이 변경되었습니다. 다시 열어 유지할 버전을 선택하세요."
+   ],
+   "ae5369a4ed8ad286": "파일 불러오는 중",
+@@ -19953,11 +20016,19 @@
+   "9d82ebf35bfb4043": "아직 활동이 없습니다.",
+   "72676bb6ee0259c2": "상태",
+   "b41dac24853bef0c": "참여",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    "개 숨김"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          "개 숨김"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "전체",
+   "2b234896c0ffea22": [
+@@ -20560,6 +20631,13 @@
+     "에서 에이전트를 설정하세요."
+   ],
+   "379879dcccc4b8de": "설치하고, 로그인하고, 코드를 붙여 넣으세요.",
++  "da747dbbf25cb77b": [
++    "변경되지 않음: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     [
+       "agent"
+@@ -20724,7 +20802,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code는 앱 개선을 위해 가명 처리된 제품 사용 데이터를 수집합니다. 수준을 바꾸거나 끄려면 설정을 여세요. 자세한 내용은",
+     " ",
+-    { "t": "a", "i": 1, "c": "개인정보처리방침" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "개인정보처리방침"
++    },
+     "을 확인하세요."
+   ],
+   "3ea437f214bc0c1d": "뒤로",
+@@ -21366,12 +21448,20 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
+-    "파일 ",
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+개"
++      "count",
++      "plural",
++      {
++        "other": [
++          "파일 ",
++          [
++            "count"
++          ],
++          "+개"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     [
+@@ -28539,7 +28629,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["예약한 스레드:", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "예약한 스레드:",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "전송 기록",
+   "fdf273ca647a967f": "삭제",
+   "bb8f728be563f991": [
+@@ -28928,6 +29025,7 @@
+   "62510e88066336b3": "언어 기본값으로 재설정",
+   "3f671ca6449aa067": "시간 형식 기본값으로 재설정",
+   "f2450e56e5c042ec": "타임스탬프 형식",
++  "63d8ab81051a8bf2": "개인정보 및 텔레메트리",
+   "76fe26bbd888a7eb": [
+     "여러 줄 프롬프트는 ",
+     [
+@@ -30368,15 +30466,38 @@
+     },
+     "에서 실행 꺼짐"
+   ],
+-  "38b45c3faaa2f21d": [["source"], "에 의해 잠김"],
++  "38b45c3faaa2f21d": [
++    [
++      "source"
++    ],
++    "에 의해 잠김"
++  ],
+   "7f88501bdc37dd74": "이전 버전",
+   "91918dfbe73ab070": "로그인 셸이 응답할 때까지 일시 중지됨",
+   "97f824a265ee1e18": "이 컴퓨터에서는 텔레메트리가 꺼져 있습니다.",
+   "6cbc054cf15f1091": "텔레메트리를 끌까요?",
+-  "c80d8d0fee52ffa6": ["텔레메트리를 '", ["level"], "'(으)로 사용할까요?"],
+-  "f9a8bf7a0e75f97a": ["적용 대상: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "텔레메트리를 '",
++    [
++      "level"
++    ],
++    "'(으)로 사용할까요?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "적용 대상: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "끄기",
+-  "0ee7299e06421f87": ["'", ["level"], "' 사용"],
++  "0ee7299e06421f87": [
++    "'",
++    [
++      "level"
++    ],
++    "' 사용"
++  ],
+   "2521a9e6a981eb30": "텔레메트리 단계",
+   "5fbc215fa4304404": "다음에서도 더 많이 보내기",
+   "22b99825e8a1eb24": "자세히 알아보기",
+@@ -33709,12 +33830,6 @@
+   "d1d1a52cef61e4ec": "표준",
+   "713e62905a105d79": "빠름",
+   "b451c62a2d45932a": "초고속",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    "이(가) 이 모델을 매핑합니다. \"적용 대상\"에서 제거하거나 먼저 매핑을 지우세요."
+-  ],
+   "bb2db27d3ed868e3": "다른 모델에 매핑하세요.",
+   "71d97f138542bbf4": [
+     [
+@@ -33726,13 +33841,40 @@
+     ],
+     "이(가) 필요합니다."
+   ],
++  "49a7a4ee4cebf518": "모델 매핑이 순환을 이룰 수 없습니다.",
+   "e54f751c41b4342b": "가격에는 음수가 아닌 숫자를 사용하세요.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    "이(가) 필요합니다."
++  ],
+   "ffcc98184d347eb2": [
+     [
+       "target"
+     ],
+     "에서 모델 매핑이 순환을 이룰 수 없습니다."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          "이(가) 이 모델을 매핑합니다. \"적용 대상\"에서 제거하거나 먼저 매핑을 지우세요."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          "이(가) 이 모델을 매핑합니다. \"적용 대상\"에서 제거하거나 먼저 각 매핑을 지우세요."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "모델을 매핑하려면 서버를 업데이트하세요",
+   "00933e00ea3ba26b": "저장할 수 없습니다. 다시 시도하세요.",
+   "99a4c3e88fad5453": "한도",
+@@ -35913,6 +36055,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "게스트가 이 스레드에 메시지를 보냈습니다. 스레드를 미루기 전에 확인하세요.",
++  "1e7db752035af50b": "이 스레드는 아직 턴을 시작하는 중입니다. 실행되면 다시 시도하세요.",
++  "0a3aced20df43c2c": "T3 Connect에 머신을 추가할까요?",
++  "a45e9ac0fee48bf8": "검토",
++  "c92bbabf1eecd3d7": "T3 Connect 참여 요청",
++  "af82430ae1f4707a": "기기가 참여를 요청하면 알림을 표시합니다. 알림을 닫거나 요청을 거부하면 24시간 동안 새 알림이 표시되지 않습니다.",
++  "01a419e11bbdf6df": "기기 추가",
++  "db97f5806fa2df30": "기기에서 알린 이름",
++  "b4dbac491d26efaf": "다른 환경",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -36482,7 +36633,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index 202c4a89cc..b898f171e9 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -10126,6 +10126,36 @@
+     ],
+     "."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "'",
++    [
++      "name"
++    ],
++    "' przekracza limit załącznika ",
++    [
++      "limit"
++    ],
++    " MB przez T3 Connect. Połącz się przez LAN lub Tailscale, aby załączać pliki do ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
++  "41bbc658cf19dbe0": [
++    "'",
++    [
++      "name"
++    ],
++    "' przekracza limit załącznika ",
++    [
++      "limit"
++    ],
++    " MB dla tego połączenia. Połącz się przez LAN lub Tailscale, aby załączać pliki do ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
+   "b4761d662bed1fc9": "Nie można utworzyć forka z ostatniej odpowiedzi.",
+   "7a852a806bf97a90": "Nie udało się dotrzeć do tego środowiska przez T3 Connect z tego konta.",
+   "2cab5cc58b8bf952": "Wersje narzędzi urządzenia nie zostały sprawdzone.",
+@@ -15047,7 +15077,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -16051,8 +16081,18 @@
+   "b10f802fa3f8a882": "Spróbuj odpowiedzieć po rozwiązaniu problemu z połączeniem lub oczekującymi danymi.",
+   "837993cecee361ca": "Rozmowa",
+   "8199deb7ae65312b": "Wątek nadrzędny",
+-  "da7eaac788ee189c": ["Sforkowane z: ", ["title"]],
+-  "9387a8ef7971f6fa": ["Uruchomione przez: ", ["title"]],
++  "da7eaac788ee189c": [
++    "Sforkowane z: ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Uruchomione przez: ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Krok uruchomienia przepływu pracy",
+   "dbd3febb5f3e109a": "Otwórz uruchomienie",
+   "687716a9a272fdbc": [
+@@ -16067,7 +16107,12 @@
+   "730483f0d07d3c11": "Kompozytor jest zajęty; spróbuj ponownie, gdy będzie gotowy.",
+   "271a3606de81e9f3": "Wiadomości z aplikacji wymagają uruchomionego wątku.",
+   "94dd8557c6472b2a": "Nie udało się wysłać wiadomości aplikacji.",
+-  "b0cfab8608b4fb40": ["Otwórz uruchomienie przepływu pracy: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Otwórz uruchomienie przepływu pracy: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Wątek źródłowy",
+   "a3bf0c85c10be78d": "Czaty boczne nie mogą uruchamiać czatów bocznych.",
+   "809d0e3585ae77f9": "Wątki subagentów nie mogą uruchamiać czatów bocznych.",
+@@ -24284,7 +24329,12 @@
+   "70821a606b7a7b4f": "Zatrzymaj cały przepływ pracy",
+   "14172f88d51d8511": "Niepowodzenie",
+   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
+-  "ef739f0494c3851b": ["Otwórz wątek ", ["title"]],
++  "ef739f0494c3851b": [
++    "Otwórz wątek ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Rozpoczynanie",
+   "9d5919ee08628e3e": "W toku",
+   "e5a415ec6e6134ad": "W kolejce",
+@@ -24314,20 +24364,13 @@
+   ],
+   "658f0fb266dfb29d": "Nie udało się otworzyć wątku nadrzędnego",
+   "7e2cba596d81ca14": "Wątek nadrzędny został usunięty",
+-  "d31763024acacb68": [
+-    "Oddelegowano z ",
+-    [
+-      "label"
+-    ],
+-    ". Połącz się z nim, aby otworzyć wątek nadrzędny."
+-  ],
+-  "31c8f30f37ec949b": "Oddelegowano z powiązanego środowiska. Połącz się z nim, aby otworzyć wątek nadrzędny.",
+   "a11ac76703e592b9": [
+     "Otwórz agenta nadrzędnego na ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Otwórz agenta nadrzędnego w powiązanym środowisku",
+   "2f1833ad03b2c8e2": "Poprzedni agenci",
+   "a5e8accd9ab1ecdd": "Nie udało się scalić z powrotem",
+   "23d9cb78e50a71b5": "Nie udało się rozłączyć sesji agenta",
+@@ -24535,7 +24578,6 @@
+   "bec2ae5558e973aa": "z innego komputera",
+   "dd551f89d570c20b": "Otwórz pierwotny wątek",
+   "071df873d735b899": "Agent",
+-  "b4dbac491d26efaf": "Inne środowisko",
+   "a15d535be88d2ed9": "Migawka jest za duża, aby ją skopiować.",
+   "dfcaa7a8efd41b6e": "Ty",
+   "62ded9fcbceb5b7b": [
+@@ -24722,7 +24764,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Zweryfikuj konto Google",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "odpowiedź z:" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "odpowiedź z:"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Otwórz czat",
+   "3a02a2fef4bc8115": "Aktywność",
+   "2e3883e61e916493": "obraz",
+@@ -26942,10 +26995,34 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob: ", ["count"], " bajt]"],
+-        "few": ["[blob: ", ["count"], " bajty]"],
+-        "many": ["[blob: ", ["count"], " bajtów]"],
+-        "other": ["[blob: ", ["count"], " bajta]"]
++        "one": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bajt]"
++        ],
++        "few": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bajty]"
++        ],
++        "many": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bajtów]"
++        ],
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bajta]"
++        ]
+       }
+     ]
+   ],
+@@ -27487,7 +27564,9 @@
+   "18f26fa9b4f77e2a": "Nie udało się uzyskać dostępu do folderu obszaru roboczego.",
+   "623482ca8f86ccef": "Nie udało się uzyskać dostępu do pliku lub go odczytać. Może on nie istnieć lub być niedostępny.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " zmienił się na dysku podczas edycji. Otwórz go ponownie, aby wybrać wersję do zachowania."
+   ],
+   "ae5369a4ed8ad286": "Wczytywanie pliku",
+@@ -27755,11 +27834,37 @@
+   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
+   "72676bb6ee0259c2": "Stan",
+   "b41dac24853bef0c": "Udział",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " ukrytych"
++      "hidden",
++      "plural",
++      {
++        "few": [
++          [
++            "hidden"
++          ],
++          " ukryte"
++        ],
++        "many": [
++          [
++            "hidden"
++          ],
++          " ukrytych"
++        ],
++        "one": [
++          [
++            "hidden"
++          ],
++          " ukryty"
++        ],
++        "other": [
++          [
++            "hidden"
++          ],
++          " ukrytych"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Dowolny",
+   "2b234896c0ffea22": [
+@@ -28483,6 +28588,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Zainstaluj, zaloguj się, wklej kod.",
++  "da747dbbf25cb77b": [
++    "Bez zmian: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "Nie udało się włączyć: ",
+     [
+@@ -28800,7 +28912,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Aby zmienić poziom lub ją wyłączyć, otwórz Ustawienia. Szczegóły opisuje",
+     " ",
+-    { "t": "a", "i": 1, "c": "polityka prywatności" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "polityka prywatności"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Wstecz",
+@@ -29527,11 +29643,37 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ plików"
++      "count",
++      "plural",
++      {
++        "few": [
++          [
++            "count"
++          ],
++          "+ pliki"
++        ],
++        "many": [
++          [
++            "count"
++          ],
++          "+ plików"
++        ],
++        "one": [
++          [
++            "count"
++          ],
++          "+ plik"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ plików"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "przeglągnięto w ",
+@@ -37007,6 +37149,12 @@
+           ],
+           " ukrytych"
+         ],
++        "one": [
++          [
++            "count"
++          ],
++          " ukryty"
++        ],
+         "other": [
+           [
+             "count"
+@@ -38190,7 +38338,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Zaplanowane przez:", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Zaplanowane przez:",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Dostawy",
+   "fdf273ca647a967f": "Usuń",
+   "bb8f728be563f991": [
+@@ -38663,6 +38818,7 @@
+   "62510e88066336b3": "Zresetuj język do domyślnego",
+   "3f671ca6449aa067": "Zresetuj format czasu do domyślnego",
+   "f2450e56e5c042ec": "Format znacznika czasu",
++  "63d8ab81051a8bf2": "Prywatność i telemetria",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -40194,15 +40350,37 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Zablokowana przez ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Zablokowana przez ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Starsza wersja",
+   "91918dfbe73ab070": "Wstrzymana do odpowiedzi powłoki logowania",
+   "97f824a265ee1e18": "Telemetria jest wyłączona na tym komputerze.",
+   "6cbc054cf15f1091": "Wyłączyć telemetrię?",
+-  "c80d8d0fee52ffa6": ["Użyć telemetrii na poziomie „", ["level"], "”?"],
+-  "f9a8bf7a0e75f97a": ["Dotyczy: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Użyć telemetrii na poziomie „",
++    [
++      "level"
++    ],
++    "”?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Dotyczy: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Wyłącz",
+-  "0ee7299e06421f87": ["Użyj: ", ["level"]],
++  "0ee7299e06421f87": [
++    "Użyj: ",
++    [
++      "level"
++    ]
++  ],
+   "2521a9e6a981eb30": "Poziom telemetrii",
+   "5fbc215fa4304404": "Wysyłaj więcej także z",
+   "22b99825e8a1eb24": "Dowiedz się więcej",
+@@ -41700,7 +41878,7 @@
+           [
+             "sessions"
+           ],
+-          " sesje"
++          " sesji"
+         ],
+         "many": [
+           [
+@@ -41712,7 +41890,7 @@
+           [
+             "sessions"
+           ],
+-          " sesja"
++          " sesji"
+         ],
+         "other": [
+           [
+@@ -44558,12 +44736,6 @@
+   "d1d1a52cef61e4ec": "Standard",
+   "713e62905a105d79": "Szybki",
+   "b451c62a2d45932a": "Ultra szybki",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " mapuje ten model. Najpierw usuń go z „Zastosuj do” lub wyczyść jego mapowanie."
+-  ],
+   "bb2db27d3ed868e3": "Mapuj na inny model.",
+   "71d97f138542bbf4": [
+     [
+@@ -44575,7 +44747,14 @@
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Mapowania modeli nie mogą tworzyć cyklu.",
+   "e54f751c41b4342b": "Używaj liczb nieujemnych dla cen.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " jest wymagane."
++  ],
+   "ffcc98184d347eb2": [
+     "Mapowania modeli nie mogą tworzyć cyklu na ",
+     [
+@@ -44583,6 +44762,38 @@
+     ],
+     "."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " mapuje ten model. Najpierw usuń go z „Zastosuj do” lub wyczyść jego mapowanie."
++        ],
++        "few": [
++          [
++            "target"
++          ],
++          " mapują ten model. Najpierw usuń je z „Zastosuj do” lub wyczyść ich mapowania."
++        ],
++        "many": [
++          [
++            "target"
++          ],
++          " mapują ten model. Najpierw usuń je z „Zastosuj do” lub wyczyść ich mapowania."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " mapują ten model. Najpierw usuń je z „Zastosuj do” lub wyczyść ich mapowania."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "Zaktualizuj serwer, aby mapować modele",
+   "00933e00ea3ba26b": "Nie udało się zapisać. Spróbuj ponownie.",
+   "99a4c3e88fad5453": "Limity",
+@@ -47223,6 +47434,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "Gość wysłał wiadomość do tego wątku. Przejrzyj ją, zanim uśpisz wątek.",
++  "1e7db752035af50b": "Ten wątek wciąż rozpoczyna turę. Spróbuj ponownie, gdy będzie działał.",
++  "0a3aced20df43c2c": "Dodać maszynę do T3 Connect?",
++  "a45e9ac0fee48bf8": "Sprawdź",
++  "c92bbabf1eecd3d7": "Prośby o dołączenie do T3 Connect",
++  "af82430ae1f4707a": "Wyświetl powiadomienie, gdy maszyna poprosi o dołączenie. Zamknięcie powiadomienia lub odrzucenie prośby wycisza nowe powiadomienia na 24 godziny.",
++  "01a419e11bbdf6df": "Dodaj maszynę",
++  "db97f5806fa2df30": "Zgłoszona nazwa",
++  "b4dbac491d26efaf": "Inne środowisko",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -47792,7 +48012,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index a52fb303d3..7e2d04811b 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -6681,6 +6681,36 @@
+     ],
+     "."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "'",
++    [
++      "name"
++    ],
++    "' excede o limite de anexo de ",
++    [
++      "limit"
++    ],
++    " MB pelo T3 Connect. Conecte-se por LAN ou Tailscale para anexar arquivos de até ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
++  "41bbc658cf19dbe0": [
++    "'",
++    [
++      "name"
++    ],
++    "' excede o limite de anexo de ",
++    [
++      "limit"
++    ],
++    " MB nesta conexão. Conecte-se por LAN ou Tailscale para anexar arquivos de até ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
+   "b4761d662bed1fc9": "Não é possível criar um fork a partir da última resposta.",
+   "7a852a806bf97a90": "Não foi possível acessar esse ambiente pelo T3 Connect com esta conta.",
+   "2cab5cc58b8bf952": "As versões das ferramentas de dispositivo não foram verificadas.",
+@@ -11152,7 +11182,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -11162,7 +11192,7 @@
+           [
+             "progress"
+           ],
+-          " tentativas)"
++          " tentativa)"
+         ],
+         "other": [
+           "Provedor recuperado (",
+@@ -11184,7 +11214,7 @@
+           [
+             "progress"
+           ],
+-          " tentativas"
++          " tentativa"
+         ],
+         "other": [
+           "Limite de uso atingido após ",
+@@ -11206,7 +11236,7 @@
+           [
+             "progress"
+           ],
+-          " tentativas"
++          " tentativa"
+         ],
+         "other": [
+           "Erro do provedor após ",
+@@ -12038,8 +12068,18 @@
+   "b10f802fa3f8a882": "Tente responder depois que a conexão ou a resposta pendente for resolvida.",
+   "837993cecee361ca": "Conversa",
+   "8199deb7ae65312b": "Thread principal",
+-  "da7eaac788ee189c": ["Fork de ", ["title"]],
+-  "9387a8ef7971f6fa": ["Iniciada por ", ["title"]],
++  "da7eaac788ee189c": [
++    "Fork de ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Iniciada por ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Etapa da execução do workflow",
+   "dbd3febb5f3e109a": "Abrir execução",
+   "687716a9a272fdbc": [
+@@ -12054,7 +12094,12 @@
+   "730483f0d07d3c11": "O editor de mensagens está ocupado; tente novamente quando estiver pronto.",
+   "271a3606de81e9f3": "Mensagens de apps precisam de uma thread iniciada.",
+   "94dd8557c6472b2a": "Não foi possível enviar a mensagem do app.",
+-  "b0cfab8608b4fb40": ["Abrir a execução do workflow: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Abrir a execução do workflow: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Thread de origem",
+   "a3bf0c85c10be78d": "Chats paralelos não podem iniciar chats paralelos.",
+   "809d0e3585ae77f9": "Threads de subagentes não podem iniciar chats paralelos.",
+@@ -19355,7 +19400,12 @@
+   "70821a606b7a7b4f": "Parar todo o workflow",
+   "14172f88d51d8511": "Com falha",
+   "2a61b633ec5035a5": "Nenhum agente ainda",
+-  "ef739f0494c3851b": ["Abrir a thread ", ["title"]],
++  "ef739f0494c3851b": [
++    "Abrir a thread ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Iniciando",
+   "9d5919ee08628e3e": "Executando",
+   "e5a415ec6e6134ad": "Na fila",
+@@ -19385,20 +19435,13 @@
+   ],
+   "658f0fb266dfb29d": "Não foi possível abrir a thread principal",
+   "7e2cba596d81ca14": "A thread principal foi excluída",
+-  "d31763024acacb68": [
+-    "Delegada de ",
+-    [
+-      "label"
+-    ],
+-    ". Conecte-se a ele para abrir a thread principal."
+-  ],
+-  "31c8f30f37ec949b": "Delegada de um ambiente vinculado. Conecte-se a ele para abrir a thread principal.",
+   "a11ac76703e592b9": [
+     "Abrir o agente principal em ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Abrir o agente principal em um ambiente vinculado",
+   "2f1833ad03b2c8e2": "Agentes anteriores",
+   "a5e8accd9ab1ecdd": "Não foi possível mesclar de volta",
+   "23d9cb78e50a71b5": "Não foi possível desconectar a sessão do agente",
+@@ -19605,7 +19648,6 @@
+   "bec2ae5558e973aa": "de outra máquina",
+   "dd551f89d570c20b": "Abrir a thread original",
+   "071df873d735b899": "Agente",
+-  "b4dbac491d26efaf": "Outro ambiente",
+   "a15d535be88d2ed9": "O snapshot é grande demais para copiar.",
+   "dfcaa7a8efd41b6e": "Você",
+   "62ded9fcbceb5b7b": [
+@@ -19792,7 +19834,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Verificar conta Google",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "respondida por" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "respondida por"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Abrir chat",
+   "3a02a2fef4bc8115": "Atividade",
+   "2e3883e61e916493": "imagem",
+@@ -21820,8 +21873,20 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob: ", ["count"], " byte]"],
+-        "other": ["[blob: ", ["count"], " bytes]"]
++        "one": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " byte]"
++        ],
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " bytes]"
++        ]
+       }
+     ]
+   ],
+@@ -22267,7 +22332,9 @@
+   "18f26fa9b4f77e2a": "Não foi possível acessar a pasta do workspace.",
+   "623482ca8f86ccef": "Não foi possível acessar ou ler o arquivo. Ele pode não existir ou estar inacessível.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " mudou no disco enquanto você editava. Abra-o novamente para escolher qual versão manter."
+   ],
+   "ae5369a4ed8ad286": "Carregando o arquivo",
+@@ -22535,11 +22602,19 @@
+   "9d82ebf35bfb4043": "Nada aconteceu aqui ainda.",
+   "72676bb6ee0259c2": "Estado",
+   "b41dac24853bef0c": "Envolvimento",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " ocultos"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " ocultos"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Qualquer",
+   "2b234896c0ffea22": [
+@@ -23183,6 +23258,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Instale, entre, cole um código.",
++  "da747dbbf25cb77b": [
++    "Não alterado: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "Não foi possível ativar ",
+     [
+@@ -23392,7 +23474,11 @@
+   "eaedd21a082e28dd": [
+     "O T3 Code coleta dados de uso do produto pseudonimizados para melhorar o app. Para mudar o nível ou desativar, abra os Ajustes. Para mais detalhes, consulte a",
+     " ",
+-    { "t": "a", "i": 1, "c": "política de privacidade" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "política de privacidade"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Voltar",
+@@ -24064,11 +24150,25 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ arquivos"
++      "count",
++      "plural",
++      {
++        "one": [
++          [
++            "count"
++          ],
++          "+ arquivos"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ arquivos"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "vistos no ",
+@@ -31783,7 +31883,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Agendada por", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Agendada por",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Entregas",
+   "fdf273ca647a967f": "Excluir",
+   "bb8f728be563f991": [
+@@ -32200,6 +32307,7 @@
+   "62510e88066336b3": "Redefinir o idioma para o padrão",
+   "3f671ca6449aa067": "Redefinir o formato de horário para o padrão",
+   "f2450e56e5c042ec": "Formato de horário",
++  "63d8ab81051a8bf2": "Privacidade e telemetria",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -33673,15 +33781,37 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Bloqueada por ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Bloqueada por ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Versão antiga",
+   "91918dfbe73ab070": "Pausada até o shell de login responder",
+   "97f824a265ee1e18": "A telemetria está desativada neste computador.",
+   "6cbc054cf15f1091": "Desativar a telemetria?",
+-  "c80d8d0fee52ffa6": ["Usar a telemetria ", ["level"], "?"],
+-  "f9a8bf7a0e75f97a": ["Aplica-se a: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Usar a telemetria ",
++    [
++      "level"
++    ],
++    "?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Aplica-se a: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Desativar",
+-  "0ee7299e06421f87": ["Usar ", ["level"]],
++  "0ee7299e06421f87": [
++    "Usar ",
++    [
++      "level"
++    ]
++  ],
+   "2521a9e6a981eb30": "Nível de telemetria",
+   "5fbc215fa4304404": "Enviar mais também de",
+   "22b99825e8a1eb24": "Saiba mais",
+@@ -37287,24 +37417,25 @@
+   "d1d1a52cef61e4ec": "Padrão",
+   "713e62905a105d79": "Rápido",
+   "b451c62a2d45932a": "Ultrarrápido",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " mapeia este modelo. Remova-o de \"Aplicar a\" ou limpe o mapeamento dele primeiro."
+-  ],
+   "bb2db27d3ed868e3": "Mapeie para outro modelo.",
+   "71d97f138542bbf4": [
+     [
+       "field"
+     ],
+-    " é obrigatório em ",
++    " é obrigatória em ",
+     [
+       "target"
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Os mapeamentos de modelos não podem formar um ciclo.",
+   "e54f751c41b4342b": "Use números não negativos para os preços.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " é obrigatória."
++  ],
+   "ffcc98184d347eb2": [
+     "Os mapeamentos de modelos não podem formar um ciclo em ",
+     [
+@@ -37312,6 +37443,26 @@
+     ],
+     "."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " mapeia este modelo. Remova-o de \"Aplicar a\" ou limpe o mapeamento dele primeiro."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " mapeiam este modelo. Remova-os de \"Aplicar a\" ou limpe os mapeamentos deles primeiro."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "Atualize o servidor para mapear modelos",
+   "00933e00ea3ba26b": "Não foi possível salvar. Tente novamente.",
+   "99a4c3e88fad5453": "Limites",
+@@ -39708,6 +39859,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "Um convidado enviou uma mensagem para esta thread. Revise-a antes de adiar a thread.",
++  "1e7db752035af50b": "Esta thread ainda está iniciando um turno. Tente novamente quando ela estiver em execução.",
++  "0a3aced20df43c2c": "Adicionar máquina ao T3 Connect?",
++  "a45e9ac0fee48bf8": "Revisar",
++  "c92bbabf1eecd3d7": "Solicitações de entrada no T3 Connect",
++  "af82430ae1f4707a": "Mostrar uma notificação quando uma máquina solicitar acesso. Dispensar a notificação ou rejeitar a solicitação silencia novas notificações por 24 horas.",
++  "01a419e11bbdf6df": "Adicionar máquina",
++  "db97f5806fa2df30": "Nome informado",
++  "b4dbac491d26efaf": "Outro ambiente",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -40277,7 +40437,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 1a46785938..0fcc1b2509 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -10109,7 +10109,37 @@
+     ],
+     "."
+   ],
+-  "b4761d662bed1fc9": "Не удалось создать ветку от последнего ответа.",
++  "2aabcddd7a2b2a6b": [
++    "'",
++    [
++      "name"
++    ],
++    "' превышает лимит вложений ",
++    [
++      "limit"
++    ],
++    " МБ через T3 Connect. Подключитесь по локальной сети или через Tailscale, чтобы прикреплять файлы до ",
++    [
++      "directLimit"
++    ],
++    " ГБ."
++  ],
++  "41bbc658cf19dbe0": [
++    "'",
++    [
++      "name"
++    ],
++    "' превышает лимит вложений ",
++    [
++      "limit"
++    ],
++    " МБ для этого подключения. Подключитесь по локальной сети или через Tailscale, чтобы прикреплять файлы до ",
++    [
++      "directLimit"
++    ],
++    " ГБ."
++  ],
++  "b4761d662bed1fc9": "Не удалось создать ответвление от последнего ответа.",
+   "7a852a806bf97a90": "Не удалось связаться с этим окружением через T3 Connect с этим аккаунтом.",
+   "2cab5cc58b8bf952": "Версии инструментов устройств не проверены.",
+   "faf9a54c3da0cfa0": "Device Hub",
+@@ -15047,7 +15077,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -16061,8 +16091,18 @@
+   "b10f802fa3f8a882": "Попробуйте ответить после восстановления подключения или завершения ожидающего ввода.",
+   "837993cecee361ca": "Беседа",
+   "8199deb7ae65312b": "Родительский тред",
+-  "da7eaac788ee189c": ["Ответвлено от: ", ["title"]],
+-  "9387a8ef7971f6fa": ["Запущено из: ", ["title"]],
++  "da7eaac788ee189c": [
++    "Ответвлено от: ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Запущено из: ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Шаг запуска воркфлоу",
+   "dbd3febb5f3e109a": "Открыть запуск",
+   "687716a9a272fdbc": [
+@@ -16077,7 +16117,12 @@
+   "730483f0d07d3c11": "Поле ввода занято; повторите, когда оно будет готово.",
+   "271a3606de81e9f3": "Для сообщений из приложений нужен начатый тред.",
+   "94dd8557c6472b2a": "Не удалось отправить сообщение приложения.",
+-  "b0cfab8608b4fb40": ["Открыть запуск воркфлоу: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Открыть запуск воркфлоу: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Исходный тред",
+   "a3bf0c85c10be78d": "Из бокового чата нельзя начать боковой чат.",
+   "809d0e3585ae77f9": "Треды субагентов не могут начинать боковые чаты.",
+@@ -24415,7 +24460,12 @@
+   "70821a606b7a7b4f": "Остановить весь воркфлоу",
+   "14172f88d51d8511": "Ошибка",
+   "2a61b633ec5035a5": "Агентов пока нет",
+-  "ef739f0494c3851b": ["Открыть тред ", ["title"]],
++  "ef739f0494c3851b": [
++    "Открыть тред ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Запуск",
+   "9d5919ee08628e3e": "Выполняется",
+   "e5a415ec6e6134ad": "В очереди",
+@@ -24445,20 +24495,13 @@
+   ],
+   "658f0fb266dfb29d": "Не удалось открыть родительский тред",
+   "7e2cba596d81ca14": "Родительский тред удалён",
+-  "d31763024acacb68": [
+-    "Делегировано из ",
+-    [
+-      "label"
+-    ],
+-    ". Подключитесь к нему, чтобы открыть родительский тред."
+-  ],
+-  "31c8f30f37ec949b": "Делегировано из привязанного окружения. Подключитесь к нему, чтобы открыть родительский тред.",
+   "a11ac76703e592b9": [
+     "Открыть родительского агента на ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Открыть родительского агента в привязанном окружении",
+   "2f1833ad03b2c8e2": "Предыдущие агенты",
+   "a5e8accd9ab1ecdd": "Не удалось влить обратно",
+   "23d9cb78e50a71b5": "Не удалось отключить сеанс агента",
+@@ -24663,7 +24706,6 @@
+   "bec2ae5558e973aa": "с другой машины",
+   "dd551f89d570c20b": "Открыть исходный тред",
+   "071df873d735b899": "Агент",
+-  "b4dbac491d26efaf": "Другая среда",
+   "a15d535be88d2ed9": "Снимок слишком большой для копирования.",
+   "dfcaa7a8efd41b6e": "Вы",
+   "62ded9fcbceb5b7b": [
+@@ -24850,7 +24892,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Подтвердить аккаунт Google",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "ответ из:" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "ответ из:"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Открыть чат",
+   "3a02a2fef4bc8115": "Активность",
+   "2e3883e61e916493": "изображение",
+@@ -27086,10 +27139,34 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob: ", ["count"], " байт]"],
+-        "few": ["[blob: ", ["count"], " байта]"],
+-        "many": ["[blob: ", ["count"], " байт]"],
+-        "other": ["[blob: ", ["count"], " байта]"]
++        "one": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " байт]"
++        ],
++        "few": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " байта]"
++        ],
++        "many": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " байт]"
++        ],
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " байта]"
++        ]
+       }
+     ]
+   ],
+@@ -27631,7 +27708,9 @@
+   "18f26fa9b4f77e2a": "Нет доступа к папке рабочей области.",
+   "623482ca8f86ccef": "Не удалось получить доступ к файлу или прочитать его. Возможно, он отсутствует или недоступен.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " изменился на диске, пока вы его редактировали. Откройте его снова, чтобы выбрать, какую версию оставить."
+   ],
+   "ae5369a4ed8ad286": "Загрузка файла",
+@@ -27899,10 +27978,18 @@
+   "9d82ebf35bfb4043": "Здесь пока ничего не происходило.",
+   "72676bb6ee0259c2": "Состояние",
+   "b41dac24853bef0c": "Участие",
+-  "5bcb1854d06fdb27": [
+-    "Скрыто: ",
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          "Скрыто: ",
++          [
++            "hidden"
++          ]
++        ]
++      }
+     ]
+   ],
+   "e339f34bb2e4ad66": "Любая",
+@@ -28627,6 +28714,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Установите, войдите, вставьте код.",
++  "da747dbbf25cb77b": [
++    "Не изменено: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "Не удалось включить ",
+     [
+@@ -28944,7 +29038,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code собирает псевдонимизированные данные об использовании продукта, чтобы улучшать приложение. Чтобы изменить уровень или отключить сбор, откройте Настройки. Подробности — см.",
+     " ",
+-    { "t": "a", "i": 1, "c": "политику конфиденциальности" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "политику конфиденциальности"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Назад",
+@@ -29656,11 +29754,37 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ файлов"
++      "count",
++      "plural",
++      {
++        "few": [
++          [
++            "count"
++          ],
++          "+ файла"
++        ],
++        "many": [
++          [
++            "count"
++          ],
++          "+ файлов"
++        ],
++        "one": [
++          [
++            "count"
++          ],
++          "+ файл"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ файла"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "просмотрено в ",
+@@ -38405,7 +38529,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Запланировано из:", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Запланировано из:",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Доставки",
+   "fdf273ca647a967f": "Удалить",
+   "bb8f728be563f991": [
+@@ -38878,6 +39009,7 @@
+   "62510e88066336b3": "Сбросить язык к значению по умолчанию",
+   "3f671ca6449aa067": "Сбросить формат времени к значению по умолчанию",
+   "f2450e56e5c042ec": "Формат времени",
++  "63d8ab81051a8bf2": "Конфиденциальность и телеметрия",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -40406,15 +40538,38 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Заблокировано: ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Заблокировано: ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Старая версия",
+   "91918dfbe73ab070": "Приостановлено, пока не ответит оболочка входа",
+   "97f824a265ee1e18": "На этом компьютере телеметрия отключена.",
+   "6cbc054cf15f1091": "Выключить телеметрию?",
+-  "c80d8d0fee52ffa6": ["Использовать уровень телеметрии «", ["level"], "»?"],
+-  "f9a8bf7a0e75f97a": ["Применяется к: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Использовать уровень телеметрии «",
++    [
++      "level"
++    ],
++    "»?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Применяется к: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Выключить",
+-  "0ee7299e06421f87": ["Использовать «", ["level"], "»"],
++  "0ee7299e06421f87": [
++    "Использовать «",
++    [
++      "level"
++    ],
++    "»"
++  ],
+   "2521a9e6a981eb30": "Уровень телеметрии",
+   "5fbc215fa4304404": "Отправлять больше также с",
+   "22b99825e8a1eb24": "Подробнее",
+@@ -44846,24 +45001,25 @@
+   "d1d1a52cef61e4ec": "Стандартная",
+   "713e62905a105d79": "Быстрая",
+   "b451c62a2d45932a": "Сверхбыстрая",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " сопоставляет эту модель. Сначала удалите его из «Применить к» или очистите его сопоставление."
+-  ],
+   "bb2db27d3ed868e3": "Сопоставьте с другой моделью.",
+   "71d97f138542bbf4": [
+     [
+       "field"
+     ],
+-    " обязательно для ",
++    " обязателен для ",
+     [
+       "target"
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Сопоставления моделей не могут образовывать цикл.",
+   "e54f751c41b4342b": "Цены должны быть неотрицательными числами.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " обязателен."
++  ],
+   "ffcc98184d347eb2": [
+     "Сопоставления моделей не могут образовывать цикл в ",
+     [
+@@ -44871,6 +45027,44 @@
+     ],
+     "."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " сопоставляет эту модель. Сначала удалите его из «Применить к» или очистите его сопоставление."
++        ],
++        "one": [
++          [
++            "target"
++          ],
++          " сопоставляют эту модель. Сначала удалите их из «Применить к» или очистите их сопоставления."
++        ],
++        "few": [
++          [
++            "target"
++          ],
++          " сопоставляют эту модель. Сначала удалите их из «Применить к» или очистите их сопоставления."
++        ],
++        "many": [
++          [
++            "target"
++          ],
++          " сопоставляют эту модель. Сначала удалите их из «Применить к» или очистите их сопоставления."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " сопоставляют эту модель. Сначала удалите их из «Применить к» или очистите их сопоставления."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "Обновите сервер, чтобы сопоставлять модели",
+   "00933e00ea3ba26b": "Не удалось сохранить. Попробуйте ещё раз.",
+   "99a4c3e88fad5453": "Лимиты",
+@@ -47531,6 +47725,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "Гость отправил сообщение в этот тред. Просмотрите его, прежде чем откладывать тред.",
++  "1e7db752035af50b": "Этот тред ещё начинает ход. Попробуйте снова, когда он запустится.",
++  "0a3aced20df43c2c": "Добавить машину в T3 Connect?",
++  "a45e9ac0fee48bf8": "Проверить",
++  "c92bbabf1eecd3d7": "Запросы на подключение к T3 Connect",
++  "af82430ae1f4707a": "Показывать уведомление, когда машина запрашивает подключение. Если закрыть уведомление или отклонить запрос, новые уведомления не будут появляться в течение 24 часов.",
++  "01a419e11bbdf6df": "Добавить машину",
++  "db97f5806fa2df30": "Заявленное имя",
++  "b4dbac491d26efaf": "Другая среда",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -48100,7 +48303,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index b70fc17518..38f08ae2ae 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -6680,6 +6680,36 @@
+     ],
+     " för bilagor."
+   ],
++  "2aabcddd7a2b2a6b": [
++    "”",
++    [
++      "name"
++    ],
++    "” överskrider gränsen på ",
++    [
++      "limit"
++    ],
++    " MB för bilagor via T3 Connect. Anslut via LAN eller Tailscale för att bifoga filer på upp till ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
++  "41bbc658cf19dbe0": [
++    "”",
++    [
++      "name"
++    ],
++    "” överskrider gränsen på ",
++    [
++      "limit"
++    ],
++    " MB för bilagor på den här anslutningen. Anslut via LAN eller Tailscale för att bifoga filer på upp till ",
++    [
++      "directLimit"
++    ],
++    " GB."
++  ],
+   "b4761d662bed1fc9": "Det går inte att forka från det senaste svaret.",
+   "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
+   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
+@@ -11158,7 +11188,7 @@
+     ],
+     ")"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -12041,8 +12071,18 @@
+   "b10f802fa3f8a882": "Försök svara när anslutningen eller den väntande inmatningen är löst.",
+   "837993cecee361ca": "Konversation",
+   "8199deb7ae65312b": "Överordnad tråd",
+-  "da7eaac788ee189c": ["Forkad från ", ["title"]],
+-  "9387a8ef7971f6fa": ["Startad av ", ["title"]],
++  "da7eaac788ee189c": [
++    "Forkad från ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "Startad av ",
++    [
++      "title"
++    ]
++  ],
+   "0e6e50ef4a7327bf": "Steg i arbetsflödeskörningen",
+   "dbd3febb5f3e109a": "Öppna körning",
+   "687716a9a272fdbc": [
+@@ -12057,7 +12097,12 @@
+   "730483f0d07d3c11": "Inmatningsfältet är upptaget; försök igen när det är redo.",
+   "271a3606de81e9f3": "Meddelanden från appar kräver en startad tråd.",
+   "94dd8557c6472b2a": "Kunde inte skicka appens meddelande.",
+-  "b0cfab8608b4fb40": ["Öppna arbetsflödeskörning: ", ["title"]],
++  "b0cfab8608b4fb40": [
++    "Öppna arbetsflödeskörning: ",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "Källtråd",
+   "a3bf0c85c10be78d": "Sidochattar kan inte starta sidochattar.",
+   "809d0e3585ae77f9": "Subagenttrådar kan inte starta sidochattar.",
+@@ -19350,7 +19395,12 @@
+   "70821a606b7a7b4f": "Stoppa hela arbetsflödet",
+   "14172f88d51d8511": "Misslyckad",
+   "2a61b633ec5035a5": "Inga agenter än",
+-  "ef739f0494c3851b": ["Öppna tråden ", ["title"]],
++  "ef739f0494c3851b": [
++    "Öppna tråden ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "Startar",
+   "9d5919ee08628e3e": "Körs",
+   "e5a415ec6e6134ad": "I kö",
+@@ -19380,20 +19430,13 @@
+   ],
+   "658f0fb266dfb29d": "Kunde inte öppna den överordnade tråden",
+   "7e2cba596d81ca14": "Den överordnade tråden togs bort",
+-  "d31763024acacb68": [
+-    "Delegerad från ",
+-    [
+-      "label"
+-    ],
+-    ". Anslut till den för att öppna den överordnade tråden."
+-  ],
+-  "31c8f30f37ec949b": "Delegerad från en länkad miljö. Anslut till den för att öppna den överordnade tråden.",
+   "a11ac76703e592b9": [
+     "Öppna den överordnade agenten på ",
+     [
+       "label"
+     ]
+   ],
++  "d888e308d64709c6": "Öppna den överordnade agenten i en länkad miljö",
+   "2f1833ad03b2c8e2": "Tidigare agenter",
+   "a5e8accd9ab1ecdd": "Kunde inte merga tillbaka",
+   "23d9cb78e50a71b5": "Kunde inte koppla från agentsessionen",
+@@ -19601,7 +19644,6 @@
+   "bec2ae5558e973aa": "från en annan dator",
+   "dd551f89d570c20b": "Öppna den ursprungliga tråden",
+   "071df873d735b899": "Agent",
+-  "b4dbac491d26efaf": "Annan miljö",
+   "a15d535be88d2ed9": "Ögonblicksbilden är för stor för att kopieras.",
+   "dfcaa7a8efd41b6e": "Du",
+   "62ded9fcbceb5b7b": [
+@@ -19788,7 +19830,18 @@
+     }
+   ],
+   "91aadfc843c600de": "Verifiera Google-konto",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "besvarad av" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "besvarad av"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "Öppna chatt",
+   "3a02a2fef4bc8115": "Aktivitet",
+   "2e3883e61e916493": "bild",
+@@ -21813,8 +21866,20 @@
+       "count",
+       "plural",
+       {
+-        "one": ["[blob: ", ["count"], " byte]"],
+-        "other": ["[blob: ", ["count"], " byte]"]
++        "one": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " byte]"
++        ],
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " byte]"
++        ]
+       }
+     ]
+   ],
+@@ -22260,7 +22325,9 @@
+   "18f26fa9b4f77e2a": "Det gick inte att komma åt arbetsytans mapp.",
+   "623482ca8f86ccef": "Det gick inte att komma åt eller läsa filen. Den kan saknas eller vara otillgänglig.",
+   "f05f9e7ce750bfdf": [
+-    ["path"],
++    [
++      "path"
++    ],
+     " ändrades på disken medan du redigerade. Öppna filen igen för att välja vilken version du vill behålla."
+   ],
+   "ae5369a4ed8ad286": "Läser in fil",
+@@ -22526,11 +22593,19 @@
+   "9d82ebf35bfb4043": "Inget har hänt här än.",
+   "72676bb6ee0259c2": "Status",
+   "b41dac24853bef0c": "Inblandning",
+-  "5bcb1854d06fdb27": [
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " dolda"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          [
++            "hidden"
++          ],
++          " dolda"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "Alla",
+   "2b234896c0ffea22": [
+@@ -23176,6 +23251,13 @@
+     "."
+   ],
+   "379879dcccc4b8de": "Installera, logga in, klistra in en kod.",
++  "da747dbbf25cb77b": [
++    "Inte ändrat: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "1c91c20dd24869e1": [
+     "Kunde inte aktivera ",
+     [
+@@ -23387,7 +23469,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Öppna Inställningar för att ändra nivån eller stänga av det. Mer information finns i",
+     " ",
+-    { "t": "a", "i": 1, "c": "integritetspolicyn" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "integritetspolicyn"
++    },
+     "."
+   ],
+   "3ea437f214bc0c1d": "Tillbaka",
+@@ -24064,11 +24150,25 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ filer"
++      "count",
++      "plural",
++      {
++        "one": [
++          [
++            "count"
++          ],
++          "+ filer"
++        ],
++        "other": [
++          [
++            "count"
++          ],
++          "+ filer"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "visade i ",
+@@ -29937,11 +30037,11 @@
+     ],
+     "."
+   ],
+-  "be21b2f58d2e4c60": "Rubriknamn",
++  "be21b2f58d2e4c60": "Huvudnamn",
+   "1894118c5ac15892": "Variabelnamn",
+   "3bcdb4aa83c99ebf": "Värde",
+   "427ae6ae4b00ea39": [
+-    "Värde för rubriken ",
++    "Värde för huvudet ",
+     [
+       "name"
+     ]
+@@ -29952,7 +30052,7 @@
+       "name"
+     ]
+   ],
+-  "305dbd9eab931373": "Ta bort rubrik",
++  "305dbd9eab931373": "Ta bort huvud",
+   "a8f1086a51ee475d": "Ta bort variabel",
+   "6c0859dc1af3b156": "Alla agenter får den från T3 Code. Agentens egen konfiguration förblir som den är.",
+   "c6441dec648218e1": "Alla agenter i den här miljön får den.",
+@@ -31638,7 +31738,7 @@
+       "fields"
+     ]
+   ],
+-  "35acdd5b785b9f56": "Rubriker",
++  "35acdd5b785b9f56": "HTTP-huvuden",
+   "c4a5007af7ea4eb1": "Fråga",
+   "87735bb456317f47": "Brödtext (avkortad)",
+   "d713a16db5371d65": "Brödtext",
+@@ -31774,7 +31874,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["Schemalagd av", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "Schemalagd av",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "Leveranser",
+   "fdf273ca647a967f": "Ta bort",
+   "bb8f728be563f991": [
+@@ -32191,6 +32298,7 @@
+   "62510e88066336b3": "Återställ språk till standard",
+   "3f671ca6449aa067": "Återställ tidsformat till standard",
+   "f2450e56e5c042ec": "Format för tidsstämplar",
++  "63d8ab81051a8bf2": "Integritet och telemetri",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -33666,15 +33774,37 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["Låst av ", ["source"]],
++  "38b45c3faaa2f21d": [
++    "Låst av ",
++    [
++      "source"
++    ]
++  ],
+   "7f88501bdc37dd74": "Äldre version",
+   "91918dfbe73ab070": "Pausad tills inloggningsskalet svarar",
+   "97f824a265ee1e18": "Telemetri är avstängt på den här datorn.",
+   "6cbc054cf15f1091": "Stänga av telemetri?",
+-  "c80d8d0fee52ffa6": ["Använda telemetrinivån ", ["level"], "?"],
+-  "f9a8bf7a0e75f97a": ["Gäller: ", ["names"], "."],
++  "c80d8d0fee52ffa6": [
++    "Använda telemetrinivån ",
++    [
++      "level"
++    ],
++    "?"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "Gäller: ",
++    [
++      "names"
++    ],
++    "."
++  ],
+   "688280f8a1e75025": "Stäng av",
+-  "0ee7299e06421f87": ["Använd ", ["level"]],
++  "0ee7299e06421f87": [
++    "Använd ",
++    [
++      "level"
++    ]
++  ],
+   "2521a9e6a981eb30": "Telemetrinivå",
+   "5fbc215fa4304404": "Skicka mer även från",
+   "22b99825e8a1eb24": "Läs mer",
+@@ -37271,12 +37401,6 @@
+   "d1d1a52cef61e4ec": "Standard",
+   "713e62905a105d79": "Snabb",
+   "b451c62a2d45932a": "Ultrasnabb",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " mappar den här modellen. Ta bort den från ”Tillämpa på” eller rensa dess mappning först."
+-  ],
+   "bb2db27d3ed868e3": "Mappa till en annan modell.",
+   "71d97f138542bbf4": [
+     [
+@@ -37288,7 +37412,14 @@
+     ],
+     "."
+   ],
++  "49a7a4ee4cebf518": "Modellmappningar får inte bilda en cykel.",
+   "e54f751c41b4342b": "Använd icke-negativa tal för priser.",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " krävs."
++  ],
+   "ffcc98184d347eb2": [
+     "Modellmappningar får inte bilda en cykel på ",
+     [
+@@ -37296,6 +37427,26 @@
+     ],
+     "."
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " mappar den här modellen. Ta bort den från ”Tillämpa på” eller rensa dess mappning först."
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " mappar den här modellen. Ta bort dem från ”Tillämpa på” eller rensa deras mappningar först."
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "Uppdatera servern för att mappa modeller",
+   "00933e00ea3ba26b": "Kunde inte spara. Försök igen.",
+   "99a4c3e88fad5453": "Gränser",
+@@ -39675,6 +39826,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "En gäst har skickat ett meddelande till tråden. Läs det innan du snoozar tråden.",
++  "1e7db752035af50b": "Tråden håller fortfarande på att starta en omgång. Försök igen när den körs.",
++  "0a3aced20df43c2c": "Lägg till maskin i T3 Connect?",
++  "a45e9ac0fee48bf8": "Granska",
++  "c92bbabf1eecd3d7": "Förfrågningar om att gå med i T3 Connect",
++  "af82430ae1f4707a": "Visa en avisering när en maskin vill ansluta. Om du stänger aviseringen eller avslår förfrågan tystas nya aviseringar i 24 timmar.",
++  "01a419e11bbdf6df": "Lägg till maskin",
++  "db97f5806fa2df30": "Rapporterat namn",
++  "b4dbac491d26efaf": "Annan miljö",
+   "bf3831bde3f4df56": "Delta",
+   "15f5f03f58a86ce7": "List view",
+   "081cda0c3b5534bd": [
+@@ -40244,7 +40404,6 @@
+   "f0165909dab6d325": "Agent quotas",
+   "1a90414b20baab99": "Search agents (/)",
+   "7c249173aae010c6": "cached",
+-  "06833c1a3d034eac": "Source thread",
+   "bf43162c940c1963": "Fri",
+   "3834c92f80820ab6": "Unpin from canvas",
+   "7e3408d1af589d77": "Fit to canvas (F)",
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 20939a7c11..27c7b90270 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -5068,6 +5068,36 @@
+     ],
+     " 的附件大小限制。"
+   ],
++  "2aabcddd7a2b2a6b": [
++    "“",
++    [
++      "name"
++    ],
++    "”超出了 T3 Connect 连接 ",
++    [
++      "limit"
++    ],
++    " MB 的附件大小限制。通过局域网或 Tailscale 连接可附加最大 ",
++    [
++      "directLimit"
++    ],
++    " GB 的文件。"
++  ],
++  "41bbc658cf19dbe0": [
++    "“",
++    [
++      "name"
++    ],
++    "”超出了此连接 ",
++    [
++      "limit"
++    ],
++    " MB 的附件大小限制。通过局域网或 Tailscale 连接可附加最大 ",
++    [
++      "directLimit"
++    ],
++    " GB 的文件。"
++  ],
+   "b4761d662bed1fc9": "无法从最后一条回复分叉。",
+   "7a852a806bf97a90": "无法使用此账号通过 T3 Connect 访问该环境。",
+   "2cab5cc58b8bf952": "尚未检查设备工具版本。",
+@@ -9344,7 +9374,7 @@
+     ],
+     "）"
+   ],
+-  "bbcaa620cee86923": [
++  "263afa19a3ef31de": [
+     [
+       "attempt",
+       "plural",
+@@ -10178,8 +10208,19 @@
+   "b10f802fa3f8a882": "请在连接恢复或待处理的输入完成后重试回复。",
+   "837993cecee361ca": "对话",
+   "8199deb7ae65312b": "父会话",
+-  "da7eaac788ee189c": ["分叉自 ", ["title"]],
+-  "9387a8ef7971f6fa": ["由 ", ["title"], " 启动"],
++  "da7eaac788ee189c": [
++    "分叉自 ",
++    [
++      "title"
++    ]
++  ],
++  "9387a8ef7971f6fa": [
++    "由 ",
++    [
++      "title"
++    ],
++    " 启动"
++  ],
+   "0e6e50ef4a7327bf": "工作流运行的步骤",
+   "dbd3febb5f3e109a": "打开运行",
+   "687716a9a272fdbc": [
+@@ -10194,7 +10235,12 @@
+   "730483f0d07d3c11": "输入框正忙，请在就绪后重试。",
+   "271a3606de81e9f3": "来自应用的消息需要已开始的会话。",
+   "94dd8557c6472b2a": "无法发送应用的消息。",
+-  "b0cfab8608b4fb40": ["打开工作流运行：", ["title"]],
++  "b0cfab8608b4fb40": [
++    "打开工作流运行：",
++    [
++      "title"
++    ]
++  ],
+   "06833c1a3d034eac": "来源会话",
+   "a3bf0c85c10be78d": "侧聊中不能再开始侧聊。",
+   "809d0e3585ae77f9": "子智能体会话不能开始侧聊。",
+@@ -17010,7 +17056,12 @@
+   "70821a606b7a7b4f": "停止整个工作流",
+   "14172f88d51d8511": "失败",
+   "2a61b633ec5035a5": "还没有智能体",
+-  "ef739f0494c3851b": ["打开会话 ", ["title"]],
++  "ef739f0494c3851b": [
++    "打开会话 ",
++    [
++      "title"
++    ]
++  ],
+   "46a1f59b084a6fbe": "正在启动",
+   "9d5919ee08628e3e": "运行中",
+   "e5a415ec6e6134ad": "排队中",
+@@ -17041,14 +17092,6 @@
+   ],
+   "658f0fb266dfb29d": "无法打开父会话",
+   "7e2cba596d81ca14": "父会话已被删除",
+-  "d31763024acacb68": [
+-    "委派自 ",
+-    [
+-      "label"
+-    ],
+-    "。连接到它以打开父会话。"
+-  ],
+-  "31c8f30f37ec949b": "委派自已关联的环境。连接到它以打开父会话。",
+   "a11ac76703e592b9": [
+     "在 ",
+     [
+@@ -17056,6 +17099,7 @@
+     ],
+     " 上打开父智能体"
+   ],
++  "d888e308d64709c6": "在已关联的环境中打开父智能体",
+   "2f1833ad03b2c8e2": "之前的智能体",
+   "a5e8accd9ab1ecdd": "无法合并回去",
+   "23d9cb78e50a71b5": "无法断开智能体会话",
+@@ -17263,7 +17307,6 @@
+   "bec2ae5558e973aa": "来自另一台机器",
+   "dd551f89d570c20b": "打开原会话",
+   "071df873d735b899": "智能体",
+-  "b4dbac491d26efaf": "其他环境",
+   "a15d535be88d2ed9": "快照过大，无法复制。",
+   "dfcaa7a8efd41b6e": "你",
+   "62ded9fcbceb5b7b": [
+@@ -17450,7 +17493,18 @@
+     }
+   ],
+   "91aadfc843c600de": "验证 Google 账户",
+-  "0aee0f02b1b40ceb": [{ "t": "span", "i": 1, "c": "回答自" }, " ", { "i": 2, "v": "v" }],
++  "0aee0f02b1b40ceb": [
++    {
++      "t": "span",
++      "i": 1,
++      "c": "回答自"
++    },
++    " ",
++    {
++      "i": 2,
++      "v": "v"
++    }
++  ],
+   "a2aaca7ff8310186": "打开聊天",
+   "3a02a2fef4bc8115": "活动",
+   "2e3883e61e916493": "图片",
+@@ -19386,7 +19440,13 @@
+       "count",
+       "plural",
+       {
+-        "other": ["[blob: ", ["count"], " 字节]"]
++        "other": [
++          "[blob: ",
++          [
++            "count"
++          ],
++          " 字节]"
++        ]
+       }
+     ]
+   ],
+@@ -19793,7 +19853,9 @@
+   "623482ca8f86ccef": "无法访问或读取该文件，它可能已不存在或无权访问。",
+   "f05f9e7ce750bfdf": [
+     "编辑期间，",
+-    ["path"],
++    [
++      "path"
++    ],
+     " 在磁盘上发生了变化。请重新打开它，选择要保留的版本。"
+   ],
+   "ae5369a4ed8ad286": "正在加载文件",
+@@ -20062,12 +20124,20 @@
+   "9d82ebf35bfb4043": "这里还没有任何动态。",
+   "72676bb6ee0259c2": "状态",
+   "b41dac24853bef0c": "参与方式",
+-  "5bcb1854d06fdb27": [
+-    "已隐藏 ",
++  "eeb78eea8e8a26a5": [
+     [
+-      "hidden"
+-    ],
+-    " 个"
++      "hidden",
++      "plural",
++      {
++        "other": [
++          "已隐藏 ",
++          [
++            "hidden"
++          ],
++          " 个"
++        ]
++      }
++    ]
+   ],
+   "e339f34bb2e4ad66": "任意",
+   "2b234896c0ffea22": [
+@@ -20679,6 +20749,13 @@
+     " 上设置你的智能体。"
+   ],
+   "379879dcccc4b8de": "安装、登录、粘贴代码。",
++  "da747dbbf25cb77b": [
++    "未更改：",
++    [
++      "names"
++    ],
++    "。"
++  ],
+   "1c91c20dd24869e1": [
+     "无法开启 ",
+     [
+@@ -20843,7 +20920,11 @@
+   "eaedd21a082e28dd": [
+     "T3 Code 会收集假名化产品使用数据以改进应用。要更改级别或将其关闭，请打开“设置”。详情请参阅",
+     " ",
+-    { "t": "a", "i": 1, "c": "隐私政策" },
++    {
++      "t": "a",
++      "i": 1,
++      "c": "隐私政策"
++    },
+     "。"
+   ],
+   "3ea437f214bc0c1d": "返回",
+@@ -21499,11 +21580,19 @@
+       }
+     ]
+   ],
+-  "ddadb39f4b251309": [
++  "4b385e7de73cb88a": [
+     [
+-      "count"
+-    ],
+-    "+ 个文件"
++      "count",
++      "plural",
++      {
++        "other": [
++          [
++            "count"
++          ],
++          "+ 个文件"
++        ]
++      }
++    ]
+   ],
+   "f192df1431dc553d": [
+     "已在 ",
+@@ -28725,7 +28814,14 @@
+       "i": 1
+     }
+   ],
+-  "95b576909ec269d0": ["安排自", " ", { "i": 1, "v": "v" }],
++  "95b576909ec269d0": [
++    "安排自",
++    " ",
++    {
++      "i": 1,
++      "v": "v"
++    }
++  ],
+   "f2a687289f3b3c81": "投递记录",
+   "fdf273ca647a967f": "删除",
+   "bb8f728be563f991": [
+@@ -29113,6 +29209,7 @@
+   "62510e88066336b3": "重置语言为默认值",
+   "3f671ca6449aa067": "重置时间格式为默认值",
+   "f2450e56e5c042ec": "时间格式",
++  "63d8ab81051a8bf2": "隐私与遥测",
+   "76fe26bbd888a7eb": [
+     [
+       "modifierLabel"
+@@ -30575,15 +30672,39 @@
+       }
+     }
+   ],
+-  "38b45c3faaa2f21d": ["已被 ", ["source"], " 锁定"],
++  "38b45c3faaa2f21d": [
++    "已被 ",
++    [
++      "source"
++    ],
++    " 锁定"
++  ],
+   "7f88501bdc37dd74": "旧版本",
+   "91918dfbe73ab070": "已暂停，等待其登录 shell 响应",
+   "97f824a265ee1e18": "此电脑上的遥测已关闭。",
+   "6cbc054cf15f1091": "关闭遥测？",
+-  "c80d8d0fee52ffa6": ["使用“", ["level"], "”遥测级别？"],
+-  "f9a8bf7a0e75f97a": ["应用于：", ["names"], "。"],
++  "c80d8d0fee52ffa6": [
++    "使用“",
++    [
++      "level"
++    ],
++    "”遥测级别？"
++  ],
++  "f9a8bf7a0e75f97a": [
++    "应用于：",
++    [
++      "names"
++    ],
++    "。"
++  ],
+   "688280f8a1e75025": "关闭",
+-  "0ee7299e06421f87": ["使用“", ["level"], "”"],
++  "0ee7299e06421f87": [
++    "使用“",
++    [
++      "level"
++    ],
++    "”"
++  ],
+   "2521a9e6a981eb30": "遥测级别",
+   "5fbc215fa4304404": "同时从以下位置发送更多",
+   "22b99825e8a1eb24": "了解详情",
+@@ -33922,12 +34043,6 @@
+   "d1d1a52cef61e4ec": "标准",
+   "713e62905a105d79": "快速",
+   "b451c62a2d45932a": "极速",
+-  "f8bfe6b9e3a7d662": [
+-    [
+-      "target"
+-    ],
+-    " 已映射这个模型。请先在“应用到”中移除它，或清除它的映射。"
+-  ],
+   "bb2db27d3ed868e3": "请映射到另一个模型。",
+   "71d97f138542bbf4": [
+     [
+@@ -33939,13 +34054,40 @@
+     ],
+     " 为必填项。"
+   ],
++  "49a7a4ee4cebf518": "模型映射不能形成循环。",
+   "e54f751c41b4342b": "价格请使用非负数。",
++  "479fd7841e2bcf7c": [
++    [
++      "field"
++    ],
++    " 为必填项。"
++  ],
+   "ffcc98184d347eb2": [
+     [
+       "target"
+     ],
+     " 上的模型映射不能形成循环。"
+   ],
++  "c3de9d2c72180c5a": [
++    [
++      "count",
++      "plural",
++      {
++        "=1": [
++          [
++            "target"
++          ],
++          " 已映射这个模型。请先在“应用到”中移除它，或清除它的映射。"
++        ],
++        "other": [
++          [
++            "target"
++          ],
++          " 已映射这个模型。请先在“应用到”中移除它们，或清除它们的映射。"
++        ]
++      }
++    ]
++  ],
+   "bb73dd0d9c91a45a": "更新服务器后才能映射模型",
+   "00933e00ea3ba26b": "无法保存，请重试。",
+   "99a4c3e88fad5453": "限制",
+@@ -36150,6 +36292,15 @@
+       }
+     ]
+   ],
++  "945d51eefb352167": "访客向此会话发送了一条消息。请先查看，再将会话设为稍后处理。",
++  "1e7db752035af50b": "此会话仍在开始轮次。请在它运行后重试。",
++  "0a3aced20df43c2c": "要将此计算机添加到 T3 Connect 吗？",
++  "a45e9ac0fee48bf8": "查看",
++  "c92bbabf1eecd3d7": "T3 Connect 加入请求",
++  "af82430ae1f4707a": "当计算机请求加入时显示通知。关闭通知或拒绝请求后，24 小时内不再显示新通知。",
++  "01a419e11bbdf6df": "添加计算机",
++  "db97f5806fa2df30": "设备自报名称",
++  "b4dbac491d26efaf": "其他环境",
+   "bf3831bde3f4df56": "增量",
+   "15f5f03f58a86ce7": "列表视图",
+   "081cda0c3b5534bd": [
+@@ -36721,7 +36872,6 @@
+   "f0165909dab6d325": "Agent 余量",
+   "1a90414b20baab99": "搜索智能体 (/)",
+   "7c249173aae010c6": "缓存",
+-  "06833c1a3d034eac": "来源会话",
+   "bf43162c940c1963": "周五",
+   "3834c92f80820ab6": "取消固定到画布",
+   "7e3408d1af589d77": "自适应画布 (F)",
+diff --git a/apps/web/src/routes/_chat.settings.tsx b/apps/web/src/routes/_chat.settings.tsx
+index 951a6fc9a3..8acbdef015 100644
+--- a/apps/web/src/routes/_chat.settings.tsx
++++ b/apps/web/src/routes/_chat.settings.tsx
+@@ -20,7 +20,10 @@ import {
+   T3GlassToolbarLayer,
+   useWebGL2GlassActive,
+ } from "../workspace/liquid-glass-ui/T3LiquidGlassAdapter";
+-import { SettingsPageContainer } from "../components/settings/settingsLayout";
++import {
++  SettingsLoadingNotice,
++  SettingsPageContainer,
++} from "../components/settings/settingsLayout";
+ import { useRenderedSettingsPathname } from "../components/settings/useRenderedSettingsPathname";
+ import {
+   redirectSettingsEntry,
+diff --git a/apps/web/src/workspace/buildMeta.ts b/apps/web/src/workspace/buildMeta.ts
+index 0dafb3227f..f7ce6f4c6d 100644
+--- a/apps/web/src/workspace/buildMeta.ts
++++ b/apps/web/src/workspace/buildMeta.ts
+@@ -1,6 +1,6 @@
+ export const CUSTOM_FRONTEND_META = {
+   edition: "T3 Code Ignorance Edition",
+   version: "0.8.0-ade",
+-  upstreamBaseline: "4c66f86f102f",
++  upstreamBaseline: "28f2c2db5c86",
+   architecture: "apps/web",
+ } as const;

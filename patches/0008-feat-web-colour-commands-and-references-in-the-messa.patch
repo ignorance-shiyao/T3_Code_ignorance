@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 00:04:44 +0800
-Subject: [PATCH 8/8] feat(web): colour commands and references in the message
- input
+Subject: [PATCH 08/10] feat(web): colour commands and references in the
+ message input
 
 Commands, skills, models, files, images and MCP names looked like ordinary text. Each kind now has its own colour and tint, in the editor and in the collapsed input. Only commands that would run at that position are marked, and the text that gets sent stays the same.
 ---
@@ -20,7 +20,7 @@ Commands, skills, models, files, images and MCP names looked like ordinary text.
  create mode 100644 apps/web/src/workspace/composerTokens.ts
 
 diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
-index 04acfeed8c..736361ef96 100644
+index a773b89461..a0ef86471f 100644
 --- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 +++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
 @@ -168,6 +168,12 @@ import {
@@ -99,10 +99,10 @@ index dabe1f4844..4fd7bca76b 100644
    };
    return useRender({
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index a7fdd0ce52..4b19d9c95b 100644
+index 3aef5e49e1..62d46323fb 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
-@@ -175,6 +175,7 @@ import {
+@@ -178,6 +178,7 @@ import {
  import { ComposerBanner } from "./ComposerBanner";
  import { ReadAloudBar } from "./ReadAloudBar";
  import { composerMainSurfaceClassName } from "./ComposerSurface";
@@ -110,7 +110,7 @@ index a7fdd0ce52..4b19d9c95b 100644
  import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
  import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
  import {
-@@ -1401,6 +1402,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -1410,6 +1411,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    const selectedProviderSlashCommands = selectedProviderStatus
      ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
      : NO_PROVIDER_SLASH_COMMANDS;
@@ -128,7 +128,7 @@ index a7fdd0ce52..4b19d9c95b 100644
    const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
      useProviderWorkspaceSnapshotRefresh({
        environmentId,
-@@ -5191,6 +5203,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5211,6 +5223,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      <CollapsedComposerPromptPreview
                        prompt={prompt}
                        skills={selectedProviderSkills}
@@ -136,7 +136,7 @@ index a7fdd0ce52..4b19d9c95b 100644
                        contextRecords={composerContextRecords}
                        theme={resolvedTheme}
                      />
-@@ -5398,6 +5411,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5418,6 +5431,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                      buildContextClipboardFragment={buildContextClipboardFragmentStable}
                      importContextFragment={importContextFragmentStable}
                      skills={selectedProviderSkills}
@@ -215,7 +215,7 @@ index cd31e79e1f..3ef9ff56d4 100644
        case "model":
          return segment.source;
 diff --git a/apps/web/src/components/composerContextPresentation.tsx b/apps/web/src/components/composerContextPresentation.tsx
-index bf1779650c..11cf248a04 100644
+index 20c36ed9b6..1317dd0a02 100644
 --- a/apps/web/src/components/composerContextPresentation.tsx
 +++ b/apps/web/src/components/composerContextPresentation.tsx
 @@ -60,6 +60,7 @@ import {

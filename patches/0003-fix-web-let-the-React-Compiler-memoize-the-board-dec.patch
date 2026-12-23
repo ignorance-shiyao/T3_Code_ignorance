@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 09:59:25 +0800
-Subject: [PATCH 3/4] fix(web): let the React Compiler memoize the board
+Subject: [PATCH 03/10] fix(web): let the React Compiler memoize the board
  decision strip
 
 Drops manual useCallback wrappers that the project lint rule forbids in compiled files, and reads pending requests from the thread details state.

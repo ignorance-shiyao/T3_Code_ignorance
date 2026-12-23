@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 09:59:25 +0800
-Subject: [PATCH 2/4] chore(web): carry development tooling onto upstream 6546
+Subject: [PATCH 02/10] chore(web): carry development tooling onto upstream
+ 6627
 
 Keeps the custom frontend's development scripts and configuration with the product code after the upstream move.
 ---
@@ -101,7 +102,7 @@ Keeps the custom frontend's development scripts and configuration with the produ
  .../usage/UsagePage.toolbar.browser.test.tsx  |  151 ++
  .../UsagePriceOverrides.browser.test.tsx      |  413 ++++++
  .../usage/UsageProviderChart.browser.test.tsx |  121 ++
- .../workflows/WorkflowInbox.browser.test.tsx  |  364 ++++-
+ .../workflows/WorkflowInbox.browser.test.tsx  |  368 ++++-
  apps/web/src/terminalUiStateStore.test.ts     |   20 +
  .../BoardDecisionAndSettings.browser.test.tsx |  253 ++++
  .../HomePage.needs-you.browser.test.tsx       |  713 ++++++++++
@@ -150,7 +151,7 @@ Keeps the custom frontend's development scripts and configuration with the produ
  apps/web/test/browserSetup.ts                 |    2 +
  apps/web/test/fakeEnvironment.ts              |   12 +
  apps/web/vite.config.ts                       |   16 +
- 145 files changed, 22943 insertions(+), 25 deletions(-)
+ 145 files changed, 22943 insertions(+), 29 deletions(-)
  create mode 100644 apps/web/release-engineering/ci-patch-verify.candidate.yml
  create mode 100755 apps/web/release-engineering/quality-gate.sh
  create mode 100755 apps/web/release-engineering/t3c.candidate.sh
@@ -1832,10 +1833,10 @@ index 0000000000..848b9fbd67
 +  }
 +},20000);
 diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
-index c2d963e34c..4e39af6fd0 100644
+index 4c7cc5fcfd..ed0311fd74 100644
 --- a/apps/web/src/components/CommandPalette.browser.test.tsx
 +++ b/apps/web/src/components/CommandPalette.browser.test.tsx
-@@ -147,6 +147,47 @@ describe("CommandPalette open intents", () => {
+@@ -174,6 +174,47 @@ describe("CommandPalette open intents", () => {
      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
    });
  
@@ -2307,7 +2308,7 @@ index 0000000000..bb9c24866b
 +  expect(close).toHaveBeenCalledTimes(1);
 +});
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index f900975f54..d8eb914585 100644
+index 4aa0cdfd78..b68e843f99 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -704,6 +704,75 @@ describe("sidebar render isolation", () => {
@@ -8765,10 +8766,10 @@ index e627d145b6..4ce42317bf 100644
      using _drafts = setup();
      const original = file("shared.ts", 1, "rename-pure", "old.ts");
 diff --git a/apps/web/src/components/files/PdfViewer.browser.test.tsx b/apps/web/src/components/files/PdfViewer.browser.test.tsx
-index f714ebb711..e48594eb18 100644
+index 38540d97d7..b1cda607de 100644
 --- a/apps/web/src/components/files/PdfViewer.browser.test.tsx
 +++ b/apps/web/src/components/files/PdfViewer.browser.test.tsx
-@@ -82,6 +82,33 @@ function testPdf(
+@@ -83,6 +83,33 @@ function testPdf(
    return new Blob([source], { type: "application/pdf" });
  }
  
@@ -8906,21 +8907,21 @@ index 0000000000..cfc67725e2
 +  }
 +}, 20000);
 diff --git a/apps/web/src/components/issue/IssuesPage.browser.test.tsx b/apps/web/src/components/issue/IssuesPage.browser.test.tsx
-index 5aa63fb71d..073e1b12e8 100644
+index 593663e2c6..ed646c82d8 100644
 --- a/apps/web/src/components/issue/IssuesPage.browser.test.tsx
 +++ b/apps/web/src/components/issue/IssuesPage.browser.test.tsx
-@@ -9,6 +9,9 @@ import {
- import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+@@ -12,6 +12,9 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
  import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+ import { Profiler } from "react";
  import { describe, expect, it, vi } from "vite-plus/test";
 +import { userEvent } from "vite-plus/test/browser";
 +import "~/index.css";
 +import { readUiStylePreferences, updateUiStylePreferences } from "~/workspace/uiStyleStore";
  
- import { act, render } from "../../../test/render";
+ import { act, fakeTimers, render } from "../../../test/render";
  
-@@ -256,3 +259,42 @@ describe("IssuesPage selection", () => {
-     expect(writeText).toHaveBeenCalledWith("https://github.com/owner/repo/issues/7");
+@@ -365,3 +368,42 @@ describe("IssuesPage selection", () => {
+     }
    });
  });
 +
@@ -9923,7 +9924,7 @@ index 0000000000..c1a139ff44
 +  expect(reload).toHaveBeenCalledTimes(1);
 +});
 diff --git a/apps/web/src/components/preview/PreviewView.browser.test.tsx b/apps/web/src/components/preview/PreviewView.browser.test.tsx
-index edd94c464d..c191825edd 100644
+index f87cc65701..acb66e487f 100644
 --- a/apps/web/src/components/preview/PreviewView.browser.test.tsx
 +++ b/apps/web/src/components/preview/PreviewView.browser.test.tsx
 @@ -6,13 +6,19 @@ import {
@@ -14946,21 +14947,25 @@ index 0000000000..9bf99ff0e7
 +  await expect.poll(() => tooltip.element().textContent).toContain("3.30K");
 +});
 diff --git a/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx b/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
-index 9d58ab8069..dd3df1cc9d 100644
+index 177a5de03e..662125f3ec 100644
 --- a/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
 +++ b/apps/web/src/components/workflows/WorkflowInbox.browser.test.tsx
-@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
+@@ -10,11 +10,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
  import { page as browserPage, userEvent } from "vite-plus/test/browser";
  
  import "~/index.css";
+-import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
+-
 -import { render } from "../../../test/render";
+-import { appAtomRegistry } from "../../rpc/atomRegistry";
+-import { primaryServerKeybindingsAtom } from "../../state/server";
 +import { act, render } from "../../../test/render";
 +import { getThemeSnapshot, setAppearanceMode } from "../../hooks/useTheme";
 +import { readUiStylePreferences, updateUiStylePreferences } from "../../workspace/uiStyleStore";
  import { WorkflowInbox } from "./WorkflowInbox";
  
  const environmentId = EnvironmentId.make("laptop");
-@@ -200,6 +202,154 @@ function setup() {
+@@ -204,6 +202,154 @@ function setup() {
  }
  
  describe("WorkflowInbox", () => {
@@ -15115,8 +15120,8 @@ index 9d58ab8069..dd3df1cc9d 100644
    it("answers only on confirm, stays put on failure, advances on success, and ends clear", async () => {
      setup();
      await using _ = await desktop();
-@@ -255,3 +405,215 @@ describe("WorkflowInbox", () => {
-     ]);
+@@ -308,3 +454,215 @@ describe("WorkflowInbox", () => {
+     expect(selectedRow()).toContain("#1 Crash");
    });
  });
 +

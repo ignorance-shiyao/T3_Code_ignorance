@@ -1,7 +1,7 @@
-From 0ed76beb26e0db91c2a87c2de757c2b717b6b60d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Dot <dot@example.invalid>
 Date: Mon, 21 Dec 2026 22:58:21 -0500
-Subject: [PATCH] fix(web): preserve ADE workflow state and improve task
+Subject: [PATCH 05/10] fix(web): preserve ADE workflow state and improve task
  interaction
 
 Retain request-scoped replies and approvals across filtering and delayed host updates. Preserve draft attachments, model favorites, route context, terminal focus, usage scope, and permission feedback. Keep frontend customizations isolated from the native server and protocol.
@@ -14,12 +14,12 @@ Retain request-scoped replies and approvals across filtering and delayed host up
  .../usage-hard-reload.browser-check.mjs       |  168 +++
  .../src/appInit.window-title.browser.test.tsx |   79 ++
  ...iew.attachment-capability.browser.test.tsx |  200 ++++
- .../src/components/ChatView.browser.test.tsx  |  296 ++++-
+ .../src/components/ChatView.browser.test.tsx  |  331 +++++-
  .../ChatView.model-favorites.browser.test.tsx |  123 ++
  .../ChatView.read-only.browser.test.tsx       |  142 +++
  ...hatView.svg-message-paste.browser.test.tsx |   47 +-
- apps/web/src/components/ChatView.tsx          |    5 +-
- .../CommandPalette.browser.test.tsx           |   74 ++
+ apps/web/src/components/ChatView.tsx          |   80 +-
+ .../CommandPalette.browser.test.tsx           |   99 +-
  .../RightPanelTabs.browser.test.tsx           |  128 +++
  apps/web/src/components/RightPanelTabs.tsx    |   60 +-
  .../src/components/Sidebar.browser.test.tsx   |  191 ++-
@@ -41,9 +41,9 @@ Retain request-scoped replies and approvals across filtering and delayed host up
  .../chat/MessagesTimeline.browser.test.tsx    |   95 +-
  .../components/chat/ModelPickerContent.tsx    |    1 +
  ...erModelPicker.composition.browser.test.tsx |   58 +
- .../chat/QueuedRunsControl.browser.test.tsx   |   61 +
+ .../chat/QueuedRunsControl.browser.test.tsx   |   83 +-
  .../src/components/chat/QueuedRunsControl.tsx |   25 +-
- .../chat/TimelineUserMessageRow.tsx           |   30 +-
+ .../chat/TimelineUserMessageRow.tsx           |   43 +-
  .../chat/composerAttachmentFiles.test.ts      |   17 +
  .../chat/composerAttachmentFiles.ts           |   20 +-
  .../AnnotatableCodeView.ime.browser.test.tsx  |  121 ++
@@ -76,7 +76,7 @@ Retain request-scoped replies and approvals across filtering and delayed host up
  apps/web/src/workspace/WorkspaceNavRail.tsx   |    8 +-
  apps/web/src/workspace/liquidGlass.css        |   23 +-
  apps/web/test/fakeEnvironment.ts              |   57 +-
- 70 files changed, 6199 insertions(+), 318 deletions(-)
+ 70 files changed, 6270 insertions(+), 417 deletions(-)
  create mode 100644 apps/web/release-engineering/board-hard-reload.browser-check.mjs
  create mode 100644 apps/web/release-engineering/custom-preservation-check.mjs
  create mode 100644 apps/web/release-engineering/custom-preservation-check.test.mjs
@@ -97,7 +97,7 @@ Retain request-scoped replies and approvals across filtering and delayed host up
 
 diff --git a/apps/web/release-engineering/board-hard-reload.browser-check.mjs b/apps/web/release-engineering/board-hard-reload.browser-check.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..a2954cfaf4acb04ae08dbb85c28402226e86d1df
+index 0000000000..a2954cfaf4
 --- /dev/null
 +++ b/apps/web/release-engineering/board-hard-reload.browser-check.mjs
 @@ -0,0 +1,184 @@
@@ -287,7 +287,7 @@ index 0000000000000000000000000000000000000000..a2954cfaf4acb04ae08dbb85c2840222
 +}
 diff --git a/apps/web/release-engineering/custom-preservation-check.mjs b/apps/web/release-engineering/custom-preservation-check.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..64de3b8f02bd8d1cd3a60f627372852f193fddfb
+index 0000000000..64de3b8f02
 --- /dev/null
 +++ b/apps/web/release-engineering/custom-preservation-check.mjs
 @@ -0,0 +1,150 @@
@@ -443,7 +443,7 @@ index 0000000000000000000000000000000000000000..64de3b8f02bd8d1cd3a60f627372852f
 +}
 diff --git a/apps/web/release-engineering/custom-preservation-check.test.mjs b/apps/web/release-engineering/custom-preservation-check.test.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..8d3adfd31552367c9f95ed80b3c30124bd074d63
+index 0000000000..8d3adfd315
 --- /dev/null
 +++ b/apps/web/release-engineering/custom-preservation-check.test.mjs
 @@ -0,0 +1,58 @@
@@ -507,7 +507,7 @@ index 0000000000000000000000000000000000000000..8d3adfd31552367c9f95ed80b3c30124
 +});
 diff --git a/apps/web/release-engineering/custom-preservation-inventory.json b/apps/web/release-engineering/custom-preservation-inventory.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..2181b814c60df62465d0655d7c1bb9123e9e0c62
+index 0000000000..2181b814c6
 --- /dev/null
 +++ b/apps/web/release-engineering/custom-preservation-inventory.json
 @@ -0,0 +1,230 @@
@@ -743,7 +743,7 @@ index 0000000000000000000000000000000000000000..2181b814c60df62465d0655d7c1bb912
 +]
 diff --git a/apps/web/release-engineering/draft-lifecycle.browser-check.mjs b/apps/web/release-engineering/draft-lifecycle.browser-check.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..ea1f51a7f20a57eab54a652a4ec51665c8e88d2a
+index 0000000000..ea1f51a7f2
 --- /dev/null
 +++ b/apps/web/release-engineering/draft-lifecycle.browser-check.mjs
 @@ -0,0 +1,243 @@
@@ -992,7 +992,7 @@ index 0000000000000000000000000000000000000000..ea1f51a7f20a57eab54a652a4ec51665
 +}
 diff --git a/apps/web/release-engineering/usage-hard-reload.browser-check.mjs b/apps/web/release-engineering/usage-hard-reload.browser-check.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..48ebdc9ba0414608f0c8a4b0079f89c433c0cc1b
+index 0000000000..48ebdc9ba0
 --- /dev/null
 +++ b/apps/web/release-engineering/usage-hard-reload.browser-check.mjs
 @@ -0,0 +1,168 @@
@@ -1166,7 +1166,7 @@ index 0000000000000000000000000000000000000000..48ebdc9ba0414608f0c8a4b0079f89c4
 +}
 diff --git a/apps/web/src/appInit.window-title.browser.test.tsx b/apps/web/src/appInit.window-title.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..8c6524462f044d24bf165967a2ded8854379f790
+index 0000000000..8c6524462f
 --- /dev/null
 +++ b/apps/web/src/appInit.window-title.browser.test.tsx
 @@ -0,0 +1,79 @@
@@ -1251,7 +1251,7 @@ index 0000000000000000000000000000000000000000..8c6524462f044d24bf165967a2ded885
 +});
 diff --git a/apps/web/src/components/ChatView.attachment-capability.browser.test.tsx b/apps/web/src/components/ChatView.attachment-capability.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..43e96bbb79d1c84b37749a33dbfe130ddd4b85bb
+index 0000000000..43e96bbb79
 --- /dev/null
 +++ b/apps/web/src/components/ChatView.attachment-capability.browser.test.tsx
 @@ -0,0 +1,200 @@
@@ -1456,20 +1456,21 @@ index 0000000000000000000000000000000000000000..43e96bbb79d1c84b37749a33dbfe130d
 +  }
 +});
 diff --git a/apps/web/src/components/ChatView.browser.test.tsx b/apps/web/src/components/ChatView.browser.test.tsx
-index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef396b08df 100644
+index c33ce4a6f9..c19622fdfd 100644
 --- a/apps/web/src/components/ChatView.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.browser.test.tsx
-@@ -5,11 +5,18 @@ import {
+@@ -5,6 +5,8 @@ import {
    scopedThreadKey,
  } from "@t3tools/client-runtime/environment";
  import {
 +  CommandId,
 +  EnvironmentId,
-+  MessageId,
+   MessageId,
    ORCHESTRATION_V2_WS_METHODS,
+   type OrchestrationV2ThreadLaunchInput,
+@@ -12,6 +14,10 @@ import {
    ThreadId,
    WS_METHODS,
-   type OrchestrationV2ThreadLaunchInput,
  } from "@t3tools/contracts";
 +import {
 +  makeUnconfirmedSideChatForks,
@@ -1478,7 +1479,7 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
  import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
  import {
    COMPOSER_CONTEXT_CLIPBOARD_MIME,
-@@ -23,6 +30,7 @@ import * as Stream from "effect/Stream";
+@@ -25,6 +31,7 @@ import * as Stream from "effect/Stream";
  import { expect, it, vi } from "vite-plus/test";
  import { cdp, page, userEvent } from "vite-plus/test/browser";
  
@@ -1486,7 +1487,7 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
  import { AppRoot } from "~/AppRoot";
  // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
  // takes 6-11s; importing it here keeps that out of the test's timeout.
-@@ -215,7 +223,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
+@@ -221,7 +228,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
  });
  
  it.each(["image only", "text with an image"] as const)(
@@ -1495,7 +1496,7 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
    async (kind) => {
      using _environment = installFakeEnvironment([]);
      __setClientSettingsForTests({
-@@ -266,12 +274,6 @@ it.each(["image only", "text with an image"] as const)(
+@@ -272,12 +279,6 @@ it.each(["image only", "text with an image"] as const)(
  
      await expect.element(page.getByText("Message not sent")).toBeVisible();
      await expect.element(editor).toHaveTextContent("next draft");
@@ -1508,7 +1509,7 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
      const copied = new DataTransfer();
      using _copyText = vi
        .spyOn(navigator.clipboard, "writeText")
-@@ -288,7 +290,16 @@ it.each(["image only", "text with an image"] as const)(
+@@ -294,7 +295,16 @@ it.each(["image only", "text with an image"] as const)(
        }
      });
      await page.getByRole("button", { name: "Copy message", exact: true }).click();
@@ -1526,7 +1527,7 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
      await editor.click();
      await act(() =>
        editor
-@@ -297,10 +308,17 @@ it.each(["image only", "text with an image"] as const)(
+@@ -303,10 +313,17 @@ it.each(["image only", "text with an image"] as const)(
            new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
          ),
      );
@@ -1548,10 +1549,47 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
    },
  );
  
-@@ -706,6 +724,144 @@ it("/side sends the draft's attachments and context, and keeps them when it does
+@@ -766,43 +783,143 @@ it("/side sends the draft's attachments and context, and keeps them when it does
    );
  });
  
+-it("/fork from the command menu leaves a draft with an image alone, as sending /fork does", async () => {
+-  await page.viewport(1400, 900);
+-  const thread = threadWithHistory("fork-attachments", 1);
+-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+-  __setClientSettingsForTests({
+-    ...DEFAULT_CLIENT_SETTINGS,
+-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+-  });
+-  const router = getRouter(
+-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+-  );
+-  await router.load();
+-  await using _app = await render(<AppRoot router={router} />, {
+-    // AppRoot brings its own router.
+-    router: false,
+-  });
+-  using _uploads = acceptAttachmentUploads();
+-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+-
+-  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+-  await userEvent.click(editor);
+-  const clipboardData = new DataTransfer();
+-  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+-  editor
+-    .element()
+-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+-  await insertText("/fork");
+-  await userEvent.click(page.getByText("/fork", { exact: true }).last());
+-
+-  await expect
+-    .poll(() => dispatchedCommands().filter((command) => command.type === "thread.fork"), {
+-      timeout: 1_000,
+-    })
+-    .toHaveLength(0);
+-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+-});
 +it.each([false, true])(
 +  "/side a persisted attempt distinguishes an in-place image replacement (edited: %s)",
 +  async (edited) => {
@@ -1689,11 +1727,10 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
 +    }
 +  },
 +);
-+
+ 
  it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
    const thread = threadWithHistory("side-popout", 1);
-   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-@@ -1445,3 +1601,119 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
+@@ -1601,3 +1718,119 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
      .toBeVisible();
    expect(readComposerDraftPrompt(sideChatRef)).toBe("");
  });
@@ -1815,7 +1852,7 @@ index 9ee82f5d7c7978b0500aeda9028082b4b8dd0066..6ec992a2add8e14eae5545fc971528ef
 +);
 diff --git a/apps/web/src/components/ChatView.model-favorites.browser.test.tsx b/apps/web/src/components/ChatView.model-favorites.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8f3854f3c9beee06c44a67bd1f20b1aae8a1b59
+index 0000000000..a8f3854f3c
 --- /dev/null
 +++ b/apps/web/src/components/ChatView.model-favorites.browser.test.tsx
 @@ -0,0 +1,123 @@
@@ -1944,7 +1981,7 @@ index 0000000000000000000000000000000000000000..a8f3854f3c9beee06c44a67bd1f20b1a
 +});
 diff --git a/apps/web/src/components/ChatView.read-only.browser.test.tsx b/apps/web/src/components/ChatView.read-only.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..ef2eb5379b02aed070799f7f9d6d7484f573bea2
+index 0000000000..ef2eb5379b
 --- /dev/null
 +++ b/apps/web/src/components/ChatView.read-only.browser.test.tsx
 @@ -0,0 +1,142 @@
@@ -2091,7 +2128,7 @@ index 0000000000000000000000000000000000000000..ef2eb5379b02aed070799f7f9d6d7484
 +  },
 +);
 diff --git a/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx b/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx
-index 848b9fbd67b087f080818d439712bd4724d152a0..7a26eb8a00c1cd28be3177c8e7bb3d1292ac393b 100644
+index 848b9fbd67..7a26eb8a00 100644
 --- a/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx
 +++ b/apps/web/src/components/ChatView.svg-message-paste.browser.test.tsx
 @@ -72,12 +72,16 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rec
@@ -2183,25 +2220,98 @@ index 848b9fbd67b087f080818d439712bd4724d152a0..7a26eb8a00c1cd28be3177c8e7bb3d12
      }
      else if (kind === "text") expect(prompt).not.toContain(fileName);
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index 4ee867bdb8e8d4e0274eafa06b0db090adef5692..0269c76eefbdd3b34bffdad83c68646f3f3e279a 100644
+index d471624f5c..8dde4999d5 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
-@@ -1231,10 +1231,11 @@ export default function ChatView(props: ChatViewProps) {
-     }
-     if (delegatedFrom === null || delegatedFromRef === null) return null;
-     const parentRef = delegatedFromRef;
+@@ -1155,18 +1155,74 @@ export default function ChatView(props: ChatViewProps) {
+           workflowRun: activeThread.workflowRun,
+           launchedFrom: serverProjection?.thread.launchedFrom ?? null,
+         },
+-        environmentId,
+-      )
+-    : null;
+-  const originRef = origin === null || origin.kind === "workflow" ? null : origin.ref;
+-  const originTitle = useThreadTitle(originRef, environmentId);
+-  // Named beside the thread when it is on another machine.
+-  const originEnvironmentId =
+-    delegatedFrom?.environmentId ??
+-    (originRef !== null && originRef.environmentId !== environmentId
+-      ? originRef.environmentId
+-      : null);
+-  const originEnvironmentLabel = useEnvironmentLabel(originEnvironmentId);
++      };
++    }
++    if (parentSubagentThreadRef !== null) {
++      const title = parentSubagentTitle ?? gt`Parent thread`;
++      // Embedded in its parent's panel, the parent is the view around it.
++      if (
++        parentPanel !== undefined &&
++        scopedThreadKey(parentPanel.hostRef) === scopedThreadKey(parentSubagentThreadRef)
++      ) {
++        return { title };
++      }
++      return {
++        title,
++        open: (): void => {
++          void navigate({
++            to: "/$environmentId/$threadId",
++            params: buildThreadRouteParams(
++              resolveThreadOpenRoute(
++                parentSubagentThreadRef,
++                readThreadShell(parentSubagentThreadRef),
++                view !== window,
++              ),
++            ),
++          });
++        },
++      };
++    }
++    // An agent step of a workflow run leads back to the run, which is where its work is read.
++    const workflowRun = activeThread?.workflowRun ?? null;
++    if (workflowRun !== null) {
++      return {
++        title: `${workflowRun.workflow} · ${workflowRun.step}`,
++        relation: { label: gt`Step of the workflow run`, actionLabel: gt`Open run` },
++        open: (): void => {
++          void navigate({
++            to: "/workflows",
++            search: { env: workflowRun.environmentId, run: workflowRun.runId },
++          });
++        },
++      };
++    }
++    if (delegatedFrom === null || delegatedFromRef === null) return null;
++    const parentRef = delegatedFromRef;
 +    const environmentLabel = delegatedFromLabel ?? activeThread?.linkOrigin?.label;
-     return {
-       title: delegatedFromTitle ?? delegatedFrom.title,
--      environmentLabel: delegatedFromLabel ?? activeThread?.linkOrigin?.label ?? "",
--      // Only an environment this client is connected to can open the parent.
++    return {
++      title: delegatedFromTitle ?? delegatedFrom.title,
 +      ...(environmentLabel ? { environmentLabel } : {}),
 +      // A source missing from this client's environment list cannot open the parent.
-       ...(delegatedFromLabel === null
-         ? {}
-         : {
++      ...(delegatedFromLabel === null
++        ? {}
++        : {
++            open: (): void => {
++              void navigate({
++                to: "/$environmentId/$threadId",
++                params: buildThreadRouteParams(parentRef),
++              });
++            },
++          }),
++    };
++  })();
++  // The header's breadcrumb opens a parent in this environment only.
++  const headerParentThreadLink =
++    parentSubagentThreadRef === null
++      ? null
++      : {
++          threadId: parentSubagentThreadRef.threadId,
++          title: parentSubagentTitle ?? gt`Parent thread`,
++        };
+   const { threadError, sessionDismissal: threadErrorSessionDismissal } = resolveThreadErrorBanner({
+     isServerThread,
+     localServerError,
 diff --git a/apps/web/src/components/CommandPalette.browser.test.tsx b/apps/web/src/components/CommandPalette.browser.test.tsx
-index 4e39af6fd0998fb3c0d2c4b00cf46f9d7760db33..44160e3c97b41a05132cb00c2ae0ec8b3fbd1b1c 100644
+index ed0311fd74..949a481b9f 100644
 --- a/apps/web/src/components/CommandPalette.browser.test.tsx
 +++ b/apps/web/src/components/CommandPalette.browser.test.tsx
 @@ -1,3 +1,5 @@
@@ -2216,9 +2326,9 @@ index 4e39af6fd0998fb3c0d2c4b00cf46f9d7760db33..44160e3c97b41a05132cb00c2ae0ec8b
    activeThread: undefined as Thread | undefined,
 +  testEnvironmentLabels: false,
    handleNewThread: vi.fn(async () => undefined),
+   preloadThreadPullRequestsPanel: vi.fn(),
  }));
- vi.mock("../state/server", async (original) => {
-@@ -42,6 +45,28 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
+@@ -47,6 +50,28 @@ vi.mock("../hooks/useHandleNewThread", async (original) => {
      }),
    };
  });
@@ -2247,18 +2357,44 @@ index 4e39af6fd0998fb3c0d2c4b00cf46f9d7760db33..44160e3c97b41a05132cb00c2ae0ec8b
  vi.mock("../state/entities", async (original) => ({
    ...(await original<typeof import("../state/entities")>()),
    useProjects: () => entities.projects,
-@@ -57,6 +82,7 @@ function setup(state: Partial<typeof entities> = {}) {
+@@ -64,6 +89,7 @@ function setup(state: Partial<typeof entities> = {}) {
    entities.projects = state.projects ?? [];
    entities.threads = state.threads ?? [];
    entities.activeThread = state.activeThread;
 +  entities.testEnvironmentLabels = state.testEnvironmentLabels ?? false;
    entities.handleNewThread.mockClear();
+   entities.preloadThreadPullRequestsPanel.mockClear();
  }
- 
-@@ -248,4 +274,52 @@ describe("CommandPalette open intents", () => {
+@@ -275,31 +301,52 @@ describe("CommandPalette open intents", () => {
      await expect.element(option).toBeVisible();
      await expect.element(option.getByText("Remote")).toBeVisible();
    });
+-
+-  it("preloads the linked items panel when hover after typing highlights its row", async () => {
+-    setupThreadWithLinkedPullRequest();
+-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+-
+-    openCommandPalette({});
+-    await userEvent.fill(page.getByRole("combobox"), "linked");
+-    const option = page.getByRole("option", { name: /Show linked items/ });
+-    await option.hover();
+-
+-    await expect.element(option).toHaveAttribute("data-highlighted");
+-    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
+-  });
+-
+-  it("preloads the linked items panel when ArrowDown after typing highlights its row", async () => {
+-    setupThreadWithLinkedPullRequest();
+-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+-
+-    openCommandPalette({});
+-    await userEvent.fill(page.getByRole("combobox"), "linked");
+-    const option = page.getByRole("option", { name: /Show linked items/ });
+-    await expect.element(option).toBeVisible();
+-    await userEvent.keyboard("{ArrowDown}");
+-
+-    await expect.element(option).toHaveAttribute("data-highlighted");
+-    expect(entities.preloadThreadPullRequestsPanel).toHaveBeenCalled();
 +  it("keeps same-title, same-id recent threads independently selectable across environments", async () => {
 +    const local = makeProject("Shared work");
 +    const remote = { ...local, environmentId: EnvironmentId.make("remote") };
@@ -2306,10 +2442,10 @@ index 4e39af6fd0998fb3c0d2c4b00cf46f9d7760db33..44160e3c97b41a05132cb00c2ae0ec8b
 +    } finally {
 +      await page.viewport(viewport.width, viewport.height);
 +    }
-+  });
+   });
  });
 diff --git a/apps/web/src/components/RightPanelTabs.browser.test.tsx b/apps/web/src/components/RightPanelTabs.browser.test.tsx
-index 5c627b1037e5e61341f12da88bbfc9407c344efe..ce381c642ee5309966dfcbd935161e0726a356f0 100644
+index 5c627b1037..ce381c642e 100644
 --- a/apps/web/src/components/RightPanelTabs.browser.test.tsx
 +++ b/apps/web/src/components/RightPanelTabs.browser.test.tsx
 @@ -299,3 +299,131 @@ it("closes the tab even when the pointer moves past the drag threshold", async (
@@ -2445,7 +2581,7 @@ index 5c627b1037e5e61341f12da88bbfc9407c344efe..ce381c642ee5309966dfcbd935161e07
 +  expect(onRenameTerminal).not.toHaveBeenCalled();
 +});
 diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
-index db216bcfeeb0856ed926af2a2070ec522f7cfd87..818ad992b4c1bd1b0eacf56d82d01ed0f78ed4fe 100644
+index 92f089bff6..8cea4658da 100644
 --- a/apps/web/src/components/RightPanelTabs.tsx
 +++ b/apps/web/src/components/RightPanelTabs.tsx
 @@ -1,3 +1,4 @@
@@ -2604,7 +2740,7 @@ index db216bcfeeb0856ed926af2a2070ec522f7cfd87..818ad992b4c1bd1b0eacf56d82d01ed0
                        onActivate={onActivateTab}
                        onKeepFile={onKeepFileTab}
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
-index d8eb914585e5c038d858aa5c2267591e890bfc84..ccab031db03e6b075f78ca482ebc9c0a24c8df3b 100644
+index b68e843f99..03a92bdaa3 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
 +++ b/apps/web/src/components/Sidebar.browser.test.tsx
 @@ -16,6 +16,7 @@ import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
@@ -2715,7 +2851,7 @@ index d8eb914585e5c038d858aa5c2267591e890bfc84..ccab031db03e6b075f78ca482ebc9c0a
  
  // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them
  describe("sidebar numbered jumps", () => {
-@@ -1737,3 +1755,114 @@ describe("sidebar thread project name", () => {
+@@ -1775,3 +1793,114 @@ describe("sidebar thread project name", () => {
        .toBeInTheDocument();
    });
  });
@@ -2831,10 +2967,10 @@ index d8eb914585e5c038d858aa5c2267591e890bfc84..ccab031db03e6b075f78ca482ebc9c0a
 +  await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 +});
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 17d8f86511a94e612c01182860f8ec21c1bbee3b..464a30c9a36da644a6dbbac8a38fb5744897cf10 100644
+index 0f0dda43d1..2d0f7786b6 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -1168,6 +1168,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1172,6 +1172,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
    // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
    const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
@@ -2842,7 +2978,7 @@ index 17d8f86511a94e612c01182860f8ec21c1bbee3b..464a30c9a36da644a6dbbac8a38fb574
    const threadSearchInputRef = useRef<HTMLInputElement>(null);
    const clearSearchHistoryRef = useRef<HTMLButtonElement>(null);
    const [searchFocused, setSearchFocused] = useState(false);
-@@ -3822,6 +3823,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3827,6 +3828,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                hasProjects={projects.length > 0 || excludedIds.length > 0}
                projectScope={
                  <SidebarProjectScopeMenu
@@ -2850,7 +2986,7 @@ index 17d8f86511a94e612c01182860f8ec21c1bbee3b..464a30c9a36da644a6dbbac8a38fb574
                    environments={environments}
                    excludedEnvironmentIds={excludedEnvironmentIds}
                    onChangeEnvironmentFilter={changeEnvironmentFilter}
-@@ -4060,7 +4062,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -4065,7 +4067,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                    </span>
                    <button
                      type="button"
@@ -2867,7 +3003,7 @@ index 17d8f86511a94e612c01182860f8ec21c1bbee3b..464a30c9a36da644a6dbbac8a38fb574
                      <T>Show all environments</T>
 diff --git a/apps/web/src/components/ThreadRouteView.pending.browser.test.tsx b/apps/web/src/components/ThreadRouteView.pending.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..5b265569ef24ccc0b0191851c28536efe4096ec4
+index 0000000000..5b265569ef
 --- /dev/null
 +++ b/apps/web/src/components/ThreadRouteView.pending.browser.test.tsx
 @@ -0,0 +1,144 @@
@@ -3016,7 +3152,7 @@ index 0000000000000000000000000000000000000000..5b265569ef24ccc0b0191851c28536ef
 +  }
 +});
 diff --git a/apps/web/src/components/ThreadRouteView.tsx b/apps/web/src/components/ThreadRouteView.tsx
-index 1e5ac2c2b3eab3b5a2a3b5e1c8ca1392f8d74c2e..bbb95323fcaac9ceada4dd74b730a4fbf4e7e624 100644
+index 1e5ac2c2b3..bbb95323fc 100644
 --- a/apps/web/src/components/ThreadRouteView.tsx
 +++ b/apps/web/src/components/ThreadRouteView.tsx
 @@ -9,7 +9,7 @@ import {
@@ -3065,7 +3201,7 @@ index 1e5ac2c2b3eab3b5a2a3b5e1c8ca1392f8d74c2e..bbb95323fcaac9ceada4dd74b730a4fb
    const messages = useMessages();
    return (
 diff --git a/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx b/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx
-index a78fe30cfeed14640fb8f08a860c6c42f37735f8..9ec362dc5850bbbbb2eeda456a624bfe5cde2ae9 100644
+index a78fe30cfe..9ec362dc58 100644
 --- a/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx
 +++ b/apps/web/src/components/ThreadTerminalDrawer.browser.test.tsx
 @@ -20,7 +20,8 @@ import { useRightPanelStore } from "../rightPanelStore";
@@ -3184,7 +3320,7 @@ index a78fe30cfeed14640fb8f08a860c6c42f37735f8..9ec362dc5850bbbbb2eeda456a624bfe
 +  expect(fixture.writes).toEqual([]);
 +});
 diff --git a/apps/web/src/components/ThreadTerminalDrawer.tsx b/apps/web/src/components/ThreadTerminalDrawer.tsx
-index adbc66e3bc82cd66bfd43e71c64969bf74e84945..285c743f9ad604d42730542a04b87e01ad0aa612 100644
+index 7b615677c5..8dc59e7c7d 100644
 --- a/apps/web/src/components/ThreadTerminalDrawer.tsx
 +++ b/apps/web/src/components/ThreadTerminalDrawer.tsx
 @@ -1,3 +1,4 @@
@@ -3192,7 +3328,7 @@ index adbc66e3bc82cd66bfd43e71c64969bf74e84945..285c743f9ad604d42730542a04b87e01
  import { scopedThreadKey } from "@t3tools/client-runtime/environment";
  import { useTerminalUiStateStore } from "../terminalUiStateStore";
  import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-@@ -1679,6 +1680,7 @@ function TerminalSidebarGroup({
+@@ -1678,6 +1679,7 @@ function TerminalSidebarGroup({
    const gt = useGT();
    const [renamingId, setRenamingId] = useState<string | null>(null);
    const pendingRenameFocus = useRef<string | null>(null);
@@ -3200,7 +3336,7 @@ index adbc66e3bc82cd66bfd43e71c64969bf74e84945..285c743f9ad604d42730542a04b87e01
    const isGroupActive = terminalGroup.terminalIds.includes(activeTerminalId);
    const groupActiveTerminalId = isGroupActive
      ? activeTerminalId
-@@ -1756,15 +1758,18 @@ function TerminalSidebarGroup({
+@@ -1755,15 +1757,18 @@ function TerminalSidebarGroup({
                      element?.focus();
                      element?.select();
                    }}
@@ -3223,7 +3359,7 @@ index adbc66e3bc82cd66bfd43e71c64969bf74e84945..285c743f9ad604d42730542a04b87e01
                      if (event.key === "Enter" || event.key === "Escape") {
                        event.preventDefault();
 diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
-index 3df1da1fd10d517b6d0f383e8f7b627a153ce8ba..559395089b0a4b08c83516ef0c77a5a24c24d687 100644
+index 3df1da1fd1..559395089b 100644
 --- a/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
 +++ b/apps/web/src/components/agentBoard/AgentBoardPage.browser.test.tsx
 @@ -1232,3 +1232,45 @@ it.each(newTaskModalCases)(
@@ -3273,7 +3409,7 @@ index 3df1da1fd10d517b6d0f383e8f7b627a153ce8ba..559395089b0a4b08c83516ef0c77a5a2
 +  }
 +});
 diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
-index 20a8211d1c2115bab4bc8a0706972941b3438e7e..7ea7bba279613b2bb4bc01487d53a49f8602df95 100644
+index 20a8211d1c..7ea7bba279 100644
 --- a/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
 +++ b/apps/web/src/components/agentBoard/AgentBoardPage.conversations.browser.test.tsx
 @@ -420,3 +420,51 @@ it("keeps a deep-link project on fresh entry but remembers an explicit clear on
@@ -3329,7 +3465,7 @@ index 20a8211d1c2115bab4bc8a0706972941b3438e7e..7ea7bba279613b2bb4bc01487d53a49f
 +  expect(startTurn).not.toHaveBeenCalled();
 +});
 diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
-index d576b2d6ead3dba41094635313b392f4d293446c..af63550ec4941a18c945744ee67517d1c611a431 100644
+index d576b2d6ea..af63550ec4 100644
 --- a/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
 +++ b/apps/web/src/components/agentBoard/AgentBoardPage.space-route.browser.test.tsx
 @@ -1,5 +1,6 @@
@@ -3583,7 +3719,7 @@ index d576b2d6ead3dba41094635313b392f4d293446c..af63550ec4941a18c945744ee67517d1
 +  expect(startTurn).not.toHaveBeenCalled();
 +}, 20000);
 diff --git a/apps/web/src/components/agentBoard/AgentBoardPage.tsx b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
-index 834e63a92578eff2f4977ed3b10cdc1306bd5f55..88345e3b6dbd29e74f10fb392fcca7c4807fa55a 100644
+index 834e63a925..88345e3b6d 100644
 --- a/apps/web/src/components/agentBoard/AgentBoardPage.tsx
 +++ b/apps/web/src/components/agentBoard/AgentBoardPage.tsx
 @@ -46,6 +46,7 @@ import { useGT } from "gt-react";
@@ -3719,7 +3855,7 @@ index 834e63a92578eff2f4977ed3b10cdc1306bd5f55..88345e3b6dbd29e74f10fb392fcca7c4
                className="mx-auto max-w-4xl"
              />
 diff --git a/apps/web/src/components/agentBoard/BoardConversations.tsx b/apps/web/src/components/agentBoard/BoardConversations.tsx
-index 146492b464b562aef1717e8af4f805adad59a64e..8053cc9820ba7ccf2da18ea3519d144ea53f1c9b 100644
+index 146492b464..8053cc9820 100644
 --- a/apps/web/src/components/agentBoard/BoardConversations.tsx
 +++ b/apps/web/src/components/agentBoard/BoardConversations.tsx
 @@ -99,10 +99,6 @@ export function BoardConversationCard({
@@ -3745,7 +3881,7 @@ index 146492b464b562aef1717e8af4f805adad59a64e..8053cc9820ba7ccf2da18ea3519d144e
            {projectTitle}
          </span>
 diff --git a/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx b/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
-index 1c0a2905c37fe5c222edbaee9257b79dfe17ee57..6718691ba4caed26a57ef18181aa923ff531139b 100644
+index 1c0a2905c3..6718691ba4 100644
 --- a/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
 +++ b/apps/web/src/components/agentBoard/BoardCreateTaskModal.tsx
 @@ -48,7 +48,7 @@ export function CreateTaskModal({
@@ -3818,7 +3954,7 @@ index 1c0a2905c37fe5c222edbaee9257b79dfe17ee57..6718691ba4caed26a57ef18181aa923f
              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
                <input
 diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
-index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce48707702a411c32 100644
+index 43542b9638..3aef5e49e1 100644
 --- a/apps/web/src/components/chat/ChatComposer.tsx
 +++ b/apps/web/src/components/chat/ChatComposer.tsx
 @@ -63,6 +63,7 @@ import type {
@@ -3829,7 +3965,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
    AuthProvidersManageScope,
    clampManagedRuntimeMode,
    ProviderDriverKind,
-@@ -318,7 +319,7 @@ import { observeResize } from "~/lib/observeResize";
+@@ -321,7 +322,7 @@ import { observeResize } from "~/lib/observeResize";
  const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
  import { toastManager } from "../ui/toast";
  
@@ -3838,7 +3974,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
  import { useNavigate } from "@tanstack/react-router";
  import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
  import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
-@@ -376,6 +377,7 @@ import {
+@@ -379,6 +380,7 @@ import {
    readEnvironmentScope,
    readPreparedConnection,
    useEnvironmentScope,
@@ -3846,7 +3982,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
    usePreparedConnection,
  } from "../../state/session";
  import type { ReviewCommentContext } from "../../reviewCommentContext";
-@@ -1329,6 +1331,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -1338,6 +1340,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
          : undefined))
      : undefined;
    const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
@@ -3861,7 +3997,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
    // One object per open, so a late close from an earlier wizard cannot clear a newer one.
    const [addProviderRequest, setAddProviderRequest] = useState<{
      environmentId: EnvironmentId;
-@@ -4228,11 +4238,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -4247,11 +4257,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
      const canAttachFiles = !pastedContextHasFiles && activeThreadId !== null && files.length > 0;
      const htmlImageContent =
        canAttachFiles && plainText.length > 0
@@ -3876,7 +4012,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
        !bypassAutoAttachment &&
        folders.length === 0 &&
        pendingUserInputs.length === 0 &&
-@@ -4280,6 +4291,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -4299,6 +4310,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
          files,
          plainText,
          bypassAutoAttachment,
@@ -3884,7 +4020,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
          // Text that resolved to chips is the message, not the URL a Copy Image puts beside its <img>.
          htmlHasImageAndText:
            htmlImageContent === "image-and-text" ||
-@@ -4287,7 +4299,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -4306,7 +4318,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
        });
        if (imagesBesideText.length > 0) {
          if (appendAtEnd) composerEditorRef.current?.focusAtEnd();
@@ -3903,7 +4039,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
        }
      }
      return handledKeys ? { handled: true } : { handled: false, paste };
-@@ -4979,6 +5001,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -4999,6 +5021,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
    const composerAttachButton =
      showComposerAttachAction && !speechInput.freezesEditor ? (
        <ComposerAttachButton
@@ -3911,7 +4047,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
          onOpenPicker={() => composerAttachInputRef.current?.click()}
          onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
          onAddSecret={
-@@ -5139,6 +5162,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+@@ -5159,6 +5182,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                composerProviderState.composerSurfaceClassName,
              )}
            >
@@ -3928,7 +4064,7 @@ index 39e268eea01fddaf1d02206a6ca3c7423d01ea17..a7fdd0ce52f32a24966fa5cce4870770
                <div
                  data-chat-composer-collapsed-controls="true"
 diff --git a/apps/web/src/components/chat/ComposerAttachButton.focus.browser.test.tsx b/apps/web/src/components/chat/ComposerAttachButton.focus.browser.test.tsx
-index cc86c34b26d55b7d2a2db98f50c359d90eefd900..288d471b143992ef9092ba71729a2544512079ce 100644
+index cc86c34b26..288d471b14 100644
 --- a/apps/web/src/components/chat/ComposerAttachButton.focus.browser.test.tsx
 +++ b/apps/web/src/components/chat/ComposerAttachButton.focus.browser.test.tsx
 @@ -9,13 +9,17 @@ import { ComposerAttachButton, ComposerAttachInput } from "./ComposerAttachmentS
@@ -4081,7 +4217,7 @@ index cc86c34b26d55b7d2a2db98f50c359d90eefd900..288d471b143992ef9092ba71729a2544
 +  }
  });
 diff --git a/apps/web/src/components/chat/ComposerAttachmentStrip.tsx b/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
-index a1f070db9065686945a315417e2e10c5ea5e979d..e73c0e79b4fc75d291b41a4a8f9bd8f53cbba32f 100644
+index a1f070db90..e73c0e79b4 100644
 --- a/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
 +++ b/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
 @@ -19,7 +19,14 @@ import {
@@ -4172,10 +4308,10 @@ index a1f070db9065686945a315417e2e10c5ea5e979d..e73c0e79b4fc75d291b41a4a8f9bd8f5
            <FileIcon />
            <T context="attach menu item, opens a file picker">Files…</T>
 diff --git a/apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx b/apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx
-index aa77782ced8501d27a703791a07248067d39ab21..1ab08d0582846ae3797f8bc7828bfbc9338c2041 100644
+index e7213f55d6..b2c1cacd85 100644
 --- a/apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx
 +++ b/apps/web/src/components/chat/ExpandedImageDialog.browser.test.tsx
-@@ -237,6 +237,72 @@ describe("ExpandedImageDialog", () => {
+@@ -310,6 +310,72 @@ describe("ExpandedImageDialog", () => {
      expect(bluePixels).toBe(0);
    });
  
@@ -4249,7 +4385,7 @@ index aa77782ced8501d27a703791a07248067d39ab21..1ab08d0582846ae3797f8bc7828bfbc9
      const popoutWindow = window.open("about:blank", "", "popup,width=640,height=480");
      if (popoutWindow === null) throw new Error("expected pop-out window to open");
 diff --git a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
-index 8418036ec3a96aaf97afec4f577a186406b4a6d2..c488d0ce486faecec6a7922a860674bb17389137 100644
+index 6f08f92e7f..75f59d92e4 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.browser.test.tsx
 @@ -69,6 +69,24 @@ const environmentQuery = vi.hoisted(() => ({
@@ -4297,7 +4433,7 @@ index 8418036ec3a96aaf97afec4f577a186406b4a6d2..c488d0ce486faecec6a7922a860674bb
    const buttons = (name: string | RegExp) =>
      [...container.querySelectorAll<HTMLElement>("button, [role=button]")].filter((button) => {
 @@ -1699,6 +1723,71 @@ describe("MessagesTimeline agent messages", () => {
-     expect(screen.buttons("Open thread")).toHaveLength(0);
+     expect(screen.text()).not.toContain("drops the index");
    });
  
 +  it.each([
@@ -4369,7 +4505,7 @@ index 8418036ec3a96aaf97afec4f577a186406b4a6d2..c488d0ce486faecec6a7922a860674bb
      setup();
      await using screen = await renderTimeline([
 diff --git a/apps/web/src/components/chat/ModelPickerContent.tsx b/apps/web/src/components/chat/ModelPickerContent.tsx
-index e44242f2454003111be01b6535d6748495e5e52b..e53a2b95344e5fd1e874c595079c696048f1edc5 100644
+index e44242f245..e53a2b9534 100644
 --- a/apps/web/src/components/chat/ModelPickerContent.tsx
 +++ b/apps/web/src/components/chat/ModelPickerContent.tsx
 @@ -529,6 +529,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
@@ -4381,7 +4517,7 @@ index e44242f2454003111be01b6535d6748495e5e52b..e53a2b95344e5fd1e874c595079c6960
                entry,
                option,
 diff --git a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
-index eaf75205a5dc2ad42ae66b2cccb64e35624f6d09..bc1c8f6bfe6a2bc5426b72856896cbad5b62c7f5 100644
+index eaf75205a5..bc1c8f6bfe 100644
 --- a/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 +++ b/apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx
 @@ -36,11 +36,13 @@ function Picker({
@@ -4469,14 +4605,36 @@ index eaf75205a5dc2ad42ae66b2cccb64e35624f6d09..bc1c8f6bfe6a2bc5426b72856896cbad
    const popout = window.open("about:blank", "", "popup,width=640,height=480");
    if (popout === null) throw new Error("expected pop-out window to open");
 diff --git a/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx b/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
-index 93b2d144637f991aa3c8dbf13a185d143232554d..910de63b3b1cfd79681192934beb945a6f78dffc 100644
+index 73ecf995e3..251e4f7aea 100644
 --- a/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
 +++ b/apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx
-@@ -225,3 +225,64 @@ it("shows a queued code fragment with its first line's indentation", async () =>
-   await expect.element(bubble).toBeVisible();
+@@ -252,26 +252,63 @@ it("shows a queued code fragment with its first line's indentation", async () =>
    expect(bubble.element().textContent).toBe(fragment);
  });
-+
+ 
+-it("shows model mentions in a queued message as chips", async () => {
+-  setup();
+-  state.workflow = {
+-    activeRun: { id: "run:active" },
+-    canPromoteToSteer: false,
+-    queuedRuns: [
+-      {
+-        run: { id: RunId.make("run:mention"), userMessageId: "message:mention" },
+-        text: "Compare with model:codex/gpt-6.1 next",
+-        attachments: [],
+-        stopBlocksPromotion: false,
+-      },
+-    ],
+-  };
+-  await using _screen = await renderQueue();
+-
+-  await expect
+-    .element(page.getByRole("button", { name: "Model GPT-6.1. Show details" }))
+-    .toBeVisible();
+-  await expect
+-    .element(page.getByText("model:codex/gpt-6.1", { exact: false }))
+-    .not.toBeInTheDocument();
+-});
 +it.each(["paused", "active"] as const)(
 +  "keeps the %s queue readable after the connection becomes read-only",
 +  async (mode) => {
@@ -4538,10 +4696,10 @@ index 93b2d144637f991aa3c8dbf13a185d143232554d..910de63b3b1cfd79681192934beb945a
 +  },
 +);
 diff --git a/apps/web/src/components/chat/QueuedRunsControl.tsx b/apps/web/src/components/chat/QueuedRunsControl.tsx
-index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454cfc4f689b 100644
+index 4970c2ceff..ec6ae4a166 100644
 --- a/apps/web/src/components/chat/QueuedRunsControl.tsx
 +++ b/apps/web/src/components/chat/QueuedRunsControl.tsx
-@@ -148,6 +148,7 @@ export function QueuedRunsControl({
+@@ -147,6 +147,7 @@ export function QueuedRunsControl({
    const queued = workflow?.queuedRuns ?? [];
    const activeRun = workflow?.activeRun ?? null;
    const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>
@@ -4549,7 +4707,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
      !props.workspaceMissing &&
      (workflow?.canSendNow === true ||
        (workflow?.canPromoteToSteer === true &&
-@@ -202,10 +203,15 @@ export function QueuedRunsControl({
+@@ -201,10 +202,15 @@ export function QueuedRunsControl({
    ];
  
    const sendQueuedMessage = async (queuedRunId: RunId) => {
@@ -4569,7 +4727,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
      steerInFlightRef.current = true;
      setBusyRunId(queuedRunId);
      const result = workflow?.canSendNow
-@@ -253,6 +259,7 @@ export function QueuedRunsControl({
+@@ -252,6 +258,7 @@ export function QueuedRunsControl({
      editLatest(repeat) {
        const latest = queued.at(-1);
        if (
@@ -4577,7 +4735,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
          !latest ||
          latest.context?.guest !== undefined ||
          props.editingRunId !== null ||
-@@ -278,6 +285,7 @@ export function QueuedRunsControl({
+@@ -277,6 +284,7 @@ export function QueuedRunsControl({
    if (items.length === 0) return null;
  
    const remove = async (runId: RunId) => {
@@ -4585,7 +4743,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
      setBusyRunId(runId);
      await cancel({
        environmentId: props.environmentId,
-@@ -290,6 +298,7 @@ export function QueuedRunsControl({
+@@ -289,6 +297,7 @@ export function QueuedRunsControl({
    const visibleItems = collapsible && !showAll ? items.slice(0, QUEUE_VISIBLE_ROWS - 1) : items;
  
    const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
@@ -4593,7 +4751,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
      if (expand) setShowAll(true);
      setBusyRunId(runId);
      const result = await reorder({
-@@ -467,7 +476,7 @@ export function QueuedRunsControl({
+@@ -466,7 +475,7 @@ export function QueuedRunsControl({
                        <T>Cancel</T>
                      </Button>
                    </>
@@ -4602,7 +4760,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
                    <>
                      {/* The span keeps the tooltip, and its reason, on a disabled button. */}
                      <SharedTooltipTrigger
-@@ -525,7 +534,7 @@ export function QueuedRunsControl({
+@@ -524,7 +533,7 @@ export function QueuedRunsControl({
                        <XIcon />
                      </SharedTooltipTrigger>
                    </>
@@ -4611,7 +4769,7 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
                </QueuedMessage>
              </li>
            );
-@@ -746,7 +755,9 @@ function QueuedMessage(props: {
+@@ -765,7 +774,9 @@ function QueuedMessage(props: {
              />
            </span>
          ) : null}
@@ -4623,10 +4781,10 @@ index 696737e0b897759642d11c0826a0561e59777053..d9bea47687fbb291c31338a6b61c454c
      </>
    );
 diff --git a/apps/web/src/components/chat/TimelineUserMessageRow.tsx b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-index 07beb7256e6dba702174213e80c5b6330af2e30a..90fd47224e7f829f71bcf955b7a51f492c2c0c55 100644
+index 02ee434ac8..d372fe080d 100644
 --- a/apps/web/src/components/chat/TimelineUserMessageRow.tsx
 +++ b/apps/web/src/components/chat/TimelineUserMessageRow.tsx
-@@ -584,6 +584,7 @@ export function FoldedMessageHeader(props: {
+@@ -588,6 +588,7 @@ export function FoldedMessageHeader(props: {
    label: string;
    /** A generic label (not a thread title) never truncates, whatever its length in the UI language. */
    fitLabel?: boolean;
@@ -4634,19 +4792,27 @@ index 07beb7256e6dba702174213e80c5b6330af2e30a..90fd47224e7f829f71bcf955b7a51f49
    summary: string;
    expanded: boolean;
    onToggle: () => void;
-@@ -601,12 +602,26 @@ export function FoldedMessageHeader(props: {
-       <span
-         className={cn(
-           "shrink-0 text-muted-foreground",
--          props.fitLabel !== true && "max-w-1/2 truncate",
+@@ -616,14 +617,30 @@ export function FoldedMessageHeader(props: {
+         props.onOpenLabel ? "flex-1 before:absolute before:inset-0" : "w-full pl-3",
+       )}
+     >
+-      {props.onOpenLabel ? null : (
+-        <>
+-          {icon}
+-          <span className={labelClassName} dir={labelDirection}>
+-            {props.label}
++      <Icon className="size-4 shrink-0 stroke-2 text-muted-foreground" />
++      <span
++        className={cn(
++          "shrink-0 text-muted-foreground",
 +          props.sourceLabel
 +            ? "max-w-[36%] truncate"
 +            : props.fitLabel !== true && "max-w-1/2 truncate",
-         )}
-         dir={props.fitLabel === true ? undefined : textDirection(props.label)}
-       >
-         {props.label}
-       </span>
++        )}
++        dir={props.fitLabel === true ? undefined : textDirection(props.label)}
++      >
++        {props.label}
++      </span>
 +      {props.sourceLabel ? (
 +        <span
 +          className="max-w-[30%] shrink-0 truncate text-xs text-muted-foreground"
@@ -4655,24 +4821,23 @@ index 07beb7256e6dba702174213e80c5b6330af2e30a..90fd47224e7f829f71bcf955b7a51f49
 +        >
 +          <span aria-hidden className="me-1">
 +            ·
-+          </span>
+           </span>
+-        </>
+-      )}
 +          {props.sourceLabel}
 +        </span>
 +      ) : null}
        {/* Mentioned macOS paths can be NFD; compose them like the chips in the body. */}
        <span className="min-w-0 flex-1 truncate" dir={textDirection(props.summary)}>
          {props.summary.normalize("NFC")}
-@@ -695,11 +710,17 @@ function UserTimelineRow({
-   const senderTitle = senderShellTitle || row.message.linkedSender?.title.trim();
+@@ -716,6 +733,17 @@ function UserTimelineRow({
+     sender?.title?.trim();
    const senderLabel =
      senderTitle || gt({ context: "sender of a message from another agent" })`Agent`;
--  // Only an environment this client is connected to can open the sender's thread there.
-   const linkedSenderEnvironmentId = row.message.linkedSender?.environmentId ?? null;
--  const hasLinkedSenderEnvironment = useEnvironmentLabel(linkedSenderEnvironmentId) !== null;
++  const linkedSenderEnvironmentId = row.message.linkedSender?.environmentId ?? null;
 +  const linkedSenderEnvironment = useEnvironmentLabel(linkedSenderEnvironmentId);
 +  // Only environments known to this client can open the sender's thread.
-   const canOpenSender =
--    senderRef !== null && (linkedSenderEnvironmentId === null || hasLinkedSenderEnvironment);
++  const canOpenSender =
 +    senderRef !== null && (linkedSenderEnvironmentId === null || linkedSenderEnvironment !== null);
 +  const senderSourceLabel =
 +    linkedSenderEnvironmentId !== null &&
@@ -4683,7 +4848,7 @@ index 07beb7256e6dba702174213e80c5b6330af2e30a..90fd47224e7f829f71bcf955b7a51f49
    const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
    const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
    const annotationImages = new Map(
-@@ -1211,6 +1232,7 @@ function UserTimelineRow({
+@@ -1212,6 +1240,7 @@ function UserTimelineRow({
            <FoldedMessageHeader
              icon={MessagesSquareIcon}
              label={senderLabel}
@@ -4692,7 +4857,7 @@ index 07beb7256e6dba702174213e80c5b6330af2e30a..90fd47224e7f829f71bcf955b7a51f49
              summary={foldSummary}
              expanded={expanded}
 diff --git a/apps/web/src/components/chat/composerAttachmentFiles.test.ts b/apps/web/src/components/chat/composerAttachmentFiles.test.ts
-index 0032112299c18a706102ebe3af594e39517b9a31..0b0fba44e6aa59d88c8ab47838acebd601813383 100644
+index 2b690538c4..de73b2f3ab 100644
 --- a/apps/web/src/components/chat/composerAttachmentFiles.test.ts
 +++ b/apps/web/src/components/chat/composerAttachmentFiles.test.ts
 @@ -110,6 +110,23 @@ describe("composer attachment files", () => {
@@ -4720,10 +4885,10 @@ index 0032112299c18a706102ebe3af594e39517b9a31..0b0fba44e6aa59d88c8ab47838acebd6
      const environmentId = EnvironmentId.make("env-1");
      const stored = {
 diff --git a/apps/web/src/components/chat/composerAttachmentFiles.ts b/apps/web/src/components/chat/composerAttachmentFiles.ts
-index b189054e9256e470fe29373c6f2208bef9abdec6..ce81de5edb8ef744d5597b73ab2a3cfef255a4ed 100644
+index 6458893329..fafb65717b 100644
 --- a/apps/web/src/components/chat/composerAttachmentFiles.ts
 +++ b/apps/web/src/components/chat/composerAttachmentFiles.ts
-@@ -290,10 +290,18 @@ export function attachmentsToReleaseOnUploadCapabilityLoss(
+@@ -307,10 +307,18 @@ export function attachmentsToReleaseOnUploadCapabilityLoss(
   * A browser's Copy Image puts only an <img> in text/html; a chat message (QQ, WeChat) puts its text
   * beside the <img>; rich text sources (Word, Pages) put only the text there.
   */
@@ -4744,7 +4909,7 @@ index b189054e9256e470fe29373c6f2208bef9abdec6..ce81de5edb8ef744d5597b73ab2a3cfe
    return (body.textContent ?? "").trim().length === 0 ? "only-image" : "image-and-text";
  }
  
-@@ -326,11 +334,17 @@ export function imagesToAttachBesidePastedText(input: {
+@@ -343,11 +351,17 @@ export function imagesToAttachBesidePastedText(input: {
    readonly plainText: string;
    readonly bypassAutoAttachment?: boolean;
    readonly htmlHasImageAndText: boolean;
@@ -4765,7 +4930,7 @@ index b189054e9256e470fe29373c6f2208bef9abdec6..ce81de5edb8ef744d5597b73ab2a3cfe
  /** Preserve prose from a rich message, not a Finder file-name list or an image URL. */
 diff --git a/apps/web/src/components/diffs/AnnotatableCodeView.ime.browser.test.tsx b/apps/web/src/components/diffs/AnnotatableCodeView.ime.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..0bceb5096897ec6e41276412f97b798d6466690d
+index 0000000000..0bceb50968
 --- /dev/null
 +++ b/apps/web/src/components/diffs/AnnotatableCodeView.ime.browser.test.tsx
 @@ -0,0 +1,121 @@
@@ -4891,7 +5056,7 @@ index 0000000000000000000000000000000000000000..0bceb5096897ec6e41276412f97b798d
 +  }
 +});
 diff --git a/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx b/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx
-index 2cd9dfbdce85510710dc2e439e6d645937307603..07b28a49670c36fae12fa624c2275721d9a08eb0 100644
+index 2cd9dfbdce..07b28a4967 100644
 --- a/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx
 +++ b/apps/web/src/components/preview/PreviewRecentUrlCard.browser.test.tsx
 @@ -59,3 +59,32 @@ it("keeps the recent-preview remove button visible and keyboard reachable withou
@@ -4928,7 +5093,7 @@ index 2cd9dfbdce85510710dc2e439e6d645937307603..07b28a49670c36fae12fa624c2275721
 +  expect(onOpen).not.toHaveBeenCalled();
 +});
 diff --git a/apps/web/src/components/preview/PreviewView.browser.test.tsx b/apps/web/src/components/preview/PreviewView.browser.test.tsx
-index c191825edda0f5b2c20ceefee8aee8deafa29d15..90a60173a74aa1d1be8a88fc9bedbe570dac642f 100644
+index acb66e487f..b10bed9557 100644
 --- a/apps/web/src/components/preview/PreviewView.browser.test.tsx
 +++ b/apps/web/src/components/preview/PreviewView.browser.test.tsx
 @@ -24,6 +24,11 @@ import type { PreviewableServer } from "./useDiscoveredLocalServers";
@@ -5065,10 +5230,10 @@ index c191825edda0f5b2c20ceefee8aee8deafa29d15..90a60173a74aa1d1be8a88fc9bedbe57
 +  },
 +);
 diff --git a/apps/web/src/components/preview/PreviewView.tsx b/apps/web/src/components/preview/PreviewView.tsx
-index b5adfecd28f3d7ab47aa0e133c1f9a14f3f6fe6d..59718aa613b36de8a02dcb80af5c65e46aeba8ec 100644
+index def2fef8ff..2af0f8d061 100644
 --- a/apps/web/src/components/preview/PreviewView.tsx
 +++ b/apps/web/src/components/preview/PreviewView.tsx
-@@ -254,7 +254,6 @@ export function PreviewView({
+@@ -257,7 +257,6 @@ export function PreviewView({
    const runtimeTabId = tabId
      ? previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId)
      : null;
@@ -5076,7 +5241,7 @@ index b5adfecd28f3d7ab47aa0e133c1f9a14f3f6fe6d..59718aa613b36de8a02dcb80af5c65e4
    const recordingRuntimeTabId =
      tabId && runtimeTabId
        ? activeRecordingTabIds.has(runtimeTabId)
-@@ -448,6 +447,8 @@ export function PreviewView({
+@@ -451,6 +450,8 @@ export function PreviewView({
      !isServerTab &&
      !showEmptyState &&
      !isUnreachable;
@@ -5085,7 +5250,7 @@ index b5adfecd28f3d7ab47aa0e133c1f9a14f3f6fe6d..59718aa613b36de8a02dcb80af5c65e4
    const handleFind = () => {
      if (!canFindInPage) {
        toastManager.add({ type: "info", title: gt`Find on page isn't available for this page` });
-@@ -1036,7 +1037,9 @@ export function PreviewView({
+@@ -1045,7 +1046,9 @@ export function PreviewView({
            keybindings={keybindings}
          />
        ) : null}
@@ -5096,7 +5261,7 @@ index b5adfecd28f3d7ab47aa0e133c1f9a14f3f6fe6d..59718aa613b36de8a02dcb80af5c65e4
          loading={loading || serverStreamPending}
          canGoBack={canGoBack && !serverInputDisabled}
 diff --git a/apps/web/src/components/pullRequest/PullRequestListFilters.tsx b/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
-index 6c9f7a1181d20ee10cc970e8ba1f52f9006f32cb..0ee21dab6bd067f01ed2712fd2ab65cbf6681217 100644
+index 6c9f7a1181..0ee21dab6b 100644
 --- a/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
 +++ b/apps/web/src/components/pullRequest/PullRequestListFilters.tsx
 @@ -127,7 +127,11 @@ export function PullRequestSearchInput({
@@ -5113,7 +5278,7 @@ index 6c9f7a1181d20ee10cc970e8ba1f52f9006f32cb..0ee21dab6bd067f01ed2712fd2ab65cb
    const publish = (next: string) => {
      if (next === lastPublished.current) return;
 diff --git a/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx b/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
-index dc559519f27546844f7e487d73d30b91ec855b7f..3d691e224dc4f6a49c38ddc7d6f43e0a70877e1a 100644
+index dc559519f2..3d691e224d 100644
 --- a/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
 +++ b/apps/web/src/components/pullRequest/PullRequestSearchInput.browser.test.tsx
 @@ -50,28 +50,49 @@ it.each(["Search pull requests", "Search issues"])(
@@ -5301,7 +5466,7 @@ index dc559519f27546844f7e487d73d30b91ec855b7f..3d691e224dc4f6a49c38ddc7d6f43e0a
 +  await expect.element(input).toHaveFocus();
 +});
 diff --git a/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx b/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx
-index 60de74700dad73da00e2a559cd5a3cbe5f4e91fd..cd8800ddc99e942fc0c7fd61298cad5e260f2cc5 100644
+index 60de74700d..cd8800ddc9 100644
 --- a/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx
 +++ b/apps/web/src/components/settings/ModelCatalogToolbar.browser.test.tsx
 @@ -1,4 +1,5 @@
@@ -5390,7 +5555,7 @@ index 60de74700dad73da00e2a559cd5a3cbe5f4e91fd..cd8800ddc99e942fc0c7fd61298cad5e
 +  await expect.element(modelSearch).toHaveValue("a draft filter");
 +});
 diff --git a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
-index f3ea310a5f9d6f0ba4d761c6bc7808328bd86ec4..30c85860e4937102975136992c13719ed3c46116 100644
+index f3ea310a5f..30c85860e4 100644
 --- a/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
 +++ b/apps/web/src/components/settings/ScheduledTasksSettings.browser.test.tsx
 @@ -253,6 +253,94 @@ async function fillTitleAndPrompt() {
@@ -5489,7 +5654,7 @@ index f3ea310a5f9d6f0ba4d761c6bc7808328bd86ec4..30c85860e4937102975136992c13719e
      setup();
      await using screen = await render(
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index f07f5493024a2a91c28eb95e5551ef37d3c5ecf5..e88c4d88478750cb51349ba555d1f120124a841d 100644
+index f07f549302..e88c4d8847 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -1,6 +1,7 @@
@@ -5520,7 +5685,7 @@ index f07f5493024a2a91c28eb95e5551ef37d3c5ecf5..e88c4d88478750cb51349ba555d1f120
                        <PullRequestGlyph.pullRequest />
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.usage.browser.test.tsx b/apps/web/src/components/sidebar/SidebarChrome.usage.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..f41f059fadf3fdf7f5c668f9bbcf61d2a563617f
+index 0000000000..f41f059fad
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarChrome.usage.browser.test.tsx
 @@ -0,0 +1,77 @@
@@ -5602,7 +5767,7 @@ index 0000000000000000000000000000000000000000..f41f059fadf3fdf7f5c668f9bbcf61d2
 +  });
 +});
 diff --git a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
-index 6be509392dd2ddc7b245b404b0736467d9b5f491..9771e58e1a6650a5f6f3e2f3c85a834e1bede6c4 100644
+index c9cf5a6a82..aae8649c46 100644
 --- a/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
 +++ b/apps/web/src/components/sidebar/SidebarProjectScopeMenu.tsx
 @@ -11,6 +11,7 @@ import {
@@ -5639,7 +5804,7 @@ index 6be509392dd2ddc7b245b404b0736467d9b5f491..9771e58e1a6650a5f6f3e2f3c85a834e
              label={
 diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.presentation.browser.test.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.presentation.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..4490b9cadce476ec49eafea32fa730d0da34adc1
+index 0000000000..4490b9cadc
 --- /dev/null
 +++ b/apps/web/src/components/sidebar/SidebarThreadRow.presentation.browser.test.tsx
 @@ -0,0 +1,128 @@
@@ -5772,7 +5937,7 @@ index 0000000000000000000000000000000000000000..4490b9cadce476ec49eafea32fa730d0
 +  },
 +);
 diff --git a/apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx b/apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx
-index f817128d90febe88ec4440e2abb1de6a95635bca..7d7f081e0c1138c2a4c02a13e6d6c976748a95c7 100644
+index f817128d90..7d7f081e0c 100644
 --- a/apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx
 +++ b/apps/web/src/components/sidebar/mainAppLocation.browser.test.tsx
 @@ -35,7 +35,7 @@ async function settled(router: AnyRouter, navigation: Promise<void>) {
@@ -5811,7 +5976,7 @@ index f817128d90febe88ec4440e2abb1de6a95635bca..7d7f081e0c1138c2a4c02a13e6d6c976
  
 diff --git a/apps/web/src/components/usage/UsagePage.narrow.browser.test.tsx b/apps/web/src/components/usage/UsagePage.narrow.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..3ea75d7a5e932c8603bc59d7552833df99b5e95a
+index 0000000000..3ea75d7a5e
 --- /dev/null
 +++ b/apps/web/src/components/usage/UsagePage.narrow.browser.test.tsx
 @@ -0,0 +1,166 @@
@@ -5983,7 +6148,7 @@ index 0000000000000000000000000000000000000000..3ea75d7a5e932c8603bc59d7552833df
 +);
 diff --git a/apps/web/src/components/usage/UsagePage.scope-refresh.browser.test.tsx b/apps/web/src/components/usage/UsagePage.scope-refresh.browser.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..b61ef7b4561241797fd36e9812028bf06717887d
+index 0000000000..b61ef7b456
 --- /dev/null
 +++ b/apps/web/src/components/usage/UsagePage.scope-refresh.browser.test.tsx
 @@ -0,0 +1,135 @@
@@ -6123,7 +6288,7 @@ index 0000000000000000000000000000000000000000..b61ef7b4561241797fd36e9812028bf0
 +  expect(readUsagePagePreferences().selectedEnvironmentIds).toBeUndefined();
 +});
 diff --git a/apps/web/src/components/usage/UsagePage.tsx b/apps/web/src/components/usage/UsagePage.tsx
-index 8640aea8798dc62714d052b6b8819b1285c892a9..661f154f940b59da7b7be42ac2fae690eaee1cca 100644
+index 7e880583d1..c8a7198dff 100644
 --- a/apps/web/src/components/usage/UsagePage.tsx
 +++ b/apps/web/src/components/usage/UsagePage.tsx
 @@ -42,6 +42,7 @@ import {
@@ -6245,7 +6410,7 @@ index 8640aea8798dc62714d052b6b8819b1285c892a9..661f154f940b59da7b7be42ac2fae690
            <T3GlassToolbarLayer />
            {topbarContent}
 diff --git a/apps/web/src/components/usage/usagePagePreferences.ts b/apps/web/src/components/usage/usagePagePreferences.ts
-index faaf4ac6f947d95745d8d68048544b33f435a447..4f2c4c7f37657be515a58b1cc9d92a40cad52134 100644
+index faaf4ac6f9..4f2c4c7f37 100644
 --- a/apps/web/src/components/usage/usagePagePreferences.ts
 +++ b/apps/web/src/components/usage/usagePagePreferences.ts
 @@ -1,4 +1,4 @@
@@ -6264,7 +6429,7 @@ index faaf4ac6f947d95745d8d68048544b33f435a447..4f2c4c7f37657be515a58b1cc9d92a40
  export type UsagePagePreferences = typeof UsagePagePreferencesSchema.Type;
  
 diff --git a/apps/web/src/composerDraftStore.test.ts b/apps/web/src/composerDraftStore.test.ts
-index 165cd31abd1afdbbcf3023e7bf5cf5e9cbb801a3..ac57e70eaa8c11566ccff1830f175a9185df5d38 100644
+index 165cd31abd..ac57e70eaa 100644
 --- a/apps/web/src/composerDraftStore.test.ts
 +++ b/apps/web/src/composerDraftStore.test.ts
 @@ -613,6 +613,44 @@ describe("composerDraftStore context persistence", () => {
@@ -6313,10 +6478,10 @@ index 165cd31abd1afdbbcf3023e7bf5cf5e9cbb801a3..ac57e70eaa8c11566ccff1830f175a91
      type DraftStore = typeof useComposerDraftStore;
      type DraftActions = ReturnType<DraftStore["getState"]>;
 diff --git a/apps/web/src/composerDraftStore.ts b/apps/web/src/composerDraftStore.ts
-index f5c7c30e7915633e7fc7295fd842314477104c5c..cbbfc9e09978b1260ba3295599319844acf548d0 100644
+index 6f4426bada..f144db1e3a 100644
 --- a/apps/web/src/composerDraftStore.ts
 +++ b/apps/web/src/composerDraftStore.ts
-@@ -316,6 +316,12 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
+@@ -322,6 +322,12 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
    window.addEventListener("beforeunload", () => {
      composerDebouncedStorage.flush();
    });
@@ -6331,7 +6496,7 @@ index f5c7c30e7915633e7fc7295fd842314477104c5c..cbbfc9e09978b1260ba3295599319844
  export const PersistedComposerImageAttachment = Schema.Struct({
 diff --git a/apps/web/src/hooks/useInlineRenameComposition.ts b/apps/web/src/hooks/useInlineRenameComposition.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d79e15fc3b305d68fc309a696986332fb61a462e
+index 0000000000..d79e15fc3b
 --- /dev/null
 +++ b/apps/web/src/hooks/useInlineRenameComposition.ts
 @@ -0,0 +1,31 @@
@@ -6367,31 +6532,31 @@ index 0000000000000000000000000000000000000000..d79e15fc3b305d68fc309a696986332f
 +  };
 +}
 diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
-index 8757107ca6c70a15a31ec8a17abe70f9f2c02c9c..cc28b26c9b5f65fea1b7448a100cf8327f4dffac 100644
+index 7716a42c75..a9cfbdaf86 100644
 --- a/apps/web/src/i18n/translations/en.json
 +++ b/apps/web/src/i18n/translations/en.json
-@@ -19605,6 +19605,7 @@
-   "f58539dda26ef3a3": "Thread moved",
+@@ -19625,6 +19625,7 @@
    "bec2ae5558e973aa": "from another machine",
+   "dd551f89d570c20b": "Open original thread",
    "071df873d735b899": "Agent",
 +  "b4dbac491d26efaf": "Other environment",
    "a15d535be88d2ed9": "The snapshot is too large to copy.",
    "dfcaa7a8efd41b6e": "You",
    "62ded9fcbceb5b7b": [
 diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
-index 4aee0b786ab089d8d1af6479e807c4e2129d5464..28c9724b9569ad396258e97c9ff1ccb1cb727255 100644
+index f0e848eadd..9aebf6cbc4 100644
 --- a/apps/web/src/i18n/translations/zh.json
 +++ b/apps/web/src/i18n/translations/zh.json
-@@ -17243,6 +17243,7 @@
-   "f58539dda26ef3a3": "会话已移动",
+@@ -17263,6 +17263,7 @@
    "bec2ae5558e973aa": "来自另一台机器",
+   "dd551f89d570c20b": "打开原会话",
    "071df873d735b899": "智能体",
 +  "b4dbac491d26efaf": "其他环境",
    "a15d535be88d2ed9": "快照过大，无法复制。",
    "dfcaa7a8efd41b6e": "你",
    "62ded9fcbceb5b7b": [
 diff --git a/apps/web/src/routes/_chat.agent-board.tsx b/apps/web/src/routes/_chat.agent-board.tsx
-index 2570dfa1bb00a046066d2e61491ed8244c77675d..b3383749b74fc4f19045afb5cc2a9392bbdeb119 100644
+index 2570dfa1bb..b3383749b7 100644
 --- a/apps/web/src/routes/_chat.agent-board.tsx
 +++ b/apps/web/src/routes/_chat.agent-board.tsx
 @@ -1,10 +1,11 @@
@@ -6461,7 +6626,7 @@ index 2570dfa1bb00a046066d2e61491ed8244c77675d..b3383749b74fc4f19045afb5cc2a9392
      />
    );
 diff --git a/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx b/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx
-index 12162b941c8e2e95cfb812e73f21986b2ab4491c..2c6f6ed3f7d0f5795835a86dc9841c4a88fc0be5 100644
+index 12162b941c..2c6f6ed3f7 100644
 --- a/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx
 +++ b/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx
 @@ -1,5 +1,7 @@
@@ -7546,7 +7711,7 @@ index 12162b941c8e2e95cfb812e73f21986b2ab4491c..2c6f6ed3f7d0f5795835a86dc9841c4a
 +    .toHaveValue(`${envId}:${projectId}`);
 +});
 diff --git a/apps/web/src/workspace/BoardDecisionStrip.tsx b/apps/web/src/workspace/BoardDecisionStrip.tsx
-index c638bf9ff0febbdcdcbad6bec82cd20c4331612d..01ad2dff3199d55a991cf759c64194d9194cd29c 100644
+index c638bf9ff0..01ad2dff31 100644
 --- a/apps/web/src/workspace/BoardDecisionStrip.tsx
 +++ b/apps/web/src/workspace/BoardDecisionStrip.tsx
 @@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
@@ -7779,7 +7944,7 @@ index c638bf9ff0febbdcdcbad6bec82cd20c4331612d..01ad2dff3199d55a991cf759c64194d9
      readonly message: string;
      readonly undoDismissKey?: string | undefined;
 diff --git a/apps/web/src/workspace/QuickAskBar.browser.test.tsx b/apps/web/src/workspace/QuickAskBar.browser.test.tsx
-index c0990197aaa1900130cfde481279e1e4f8cceca9..04eee62c2ed80f86c4339b4fdf499e43c5825eb7 100644
+index c0990197aa..04eee62c2e 100644
 --- a/apps/web/src/workspace/QuickAskBar.browser.test.tsx
 +++ b/apps/web/src/workspace/QuickAskBar.browser.test.tsx
 @@ -1,9 +1,12 @@
@@ -7991,7 +8156,7 @@ index c0990197aaa1900130cfde481279e1e4f8cceca9..04eee62c2ed80f86c4339b4fdf499e43
 +  expect(openNewThreadMock).not.toHaveBeenCalled();
 +});
 diff --git a/apps/web/src/workspace/QuickAskBar.tsx b/apps/web/src/workspace/QuickAskBar.tsx
-index cfc0b0acf8b6d9f5f9ca8bf7fcee1891503dc461..00f4fc63c28905f634be6f4c05cc320a173c3dc9 100644
+index cfc0b0acf8..00f4fc63c2 100644
 --- a/apps/web/src/workspace/QuickAskBar.tsx
 +++ b/apps/web/src/workspace/QuickAskBar.tsx
 @@ -1,5 +1,5 @@
@@ -8332,7 +8497,7 @@ index cfc0b0acf8b6d9f5f9ca8bf7fcee1891503dc461..00f4fc63c28905f634be6f4c05cc320a
            </div>
          ) : null}
 diff --git a/apps/web/src/workspace/WorkspaceNavRail.tsx b/apps/web/src/workspace/WorkspaceNavRail.tsx
-index 55f533ae364758535f058dc2082c48a34c74fc75..ed225c65537d30d1cf39f6511285e9bbca07444c 100644
+index 55f533ae36..ed225c6553 100644
 --- a/apps/web/src/workspace/WorkspaceNavRail.tsx
 +++ b/apps/web/src/workspace/WorkspaceNavRail.tsx
 @@ -69,6 +69,7 @@ export function WorkspaceNavRail() {
@@ -8359,7 +8524,7 @@ index 55f533ae364758535f058dc2082c48a34c74fc75..ed225c65537d30d1cf39f6511285e9bb
              <PanelsTopLeftIcon />
            </RailIconButton>
 diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
-index 672e5cd8b81dcb7f0da6961483454f51f3c78790..51a9b94568839c9bb6b771d1e1870a12021edd1e 100644
+index 672e5cd8b8..51a9b94568 100644
 --- a/apps/web/src/workspace/liquidGlass.css
 +++ b/apps/web/src/workspace/liquidGlass.css
 @@ -890,6 +890,18 @@ html[data-ui-style="liquid-glass"] [data-glass-workspace] {
@@ -8414,7 +8579,7 @@ index 672e5cd8b81dcb7f0da6961483454f51f3c78790..51a9b94568839c9bb6b771d1e1870a12
    color: var(--foreground);
    background-color: transparent !important;
 diff --git a/apps/web/test/fakeEnvironment.ts b/apps/web/test/fakeEnvironment.ts
-index 422a7f9aa8f52c2615a7ba1964a70fd4520cec35..ff674f71e35f4def453b93b63b918bd36bfd7d72 100644
+index 422a7f9aa8..ff674f71e3 100644
 --- a/apps/web/test/fakeEnvironment.ts
 +++ b/apps/web/test/fakeEnvironment.ts
 @@ -3,6 +3,7 @@

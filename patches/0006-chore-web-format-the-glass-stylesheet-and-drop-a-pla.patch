@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 23:35:56 +0800
-Subject: [PATCH 6/8] chore(web): format the glass stylesheet and drop a
+Subject: [PATCH 06/10] chore(web): format the glass stylesheet and drop a
  platform-specific key
 
 The formatter rejected one gradient rule. The Home key does not move the caret in macOS Chromium, so arrow keys are used instead.

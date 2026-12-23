@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 00:05:53 +0800
-Subject: [PATCH] fix(web): translate the new draft and reply notices
+Subject: [PATCH 09/10] fix(web): translate the new draft and reply notices
 
 Four notices reached every language in English, or with no entry at all.
 ---
@@ -19,18 +19,18 @@ Four notices reached every language in English, or with no entry at all.
  11 files changed, 42 insertions(+)
 
 diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
-index b1b9b85b96..f142bc4436 100644
+index 2f8d48683c..de715e80e8 100644
 --- a/apps/web/src/i18n/translations/de.json
 +++ b/apps/web/src/i18n/translations/de.json
-@@ -19631,6 +19631,7 @@
-   "f58539dda26ef3a3": "Thread verschoben",
+@@ -19651,6 +19651,7 @@
    "bec2ae5558e973aa": "von einem anderen Rechner",
+   "dd551f89d570c20b": "Ursprünglichen Thread öffnen",
    "071df873d735b899": "Agent",
 +  "b4dbac491d26efaf": "Andere Umgebung",
    "a15d535be88d2ed9": "Der Snapshot ist zu groß zum Kopieren.",
    "dfcaa7a8efd41b6e": "Du",
    "62ded9fcbceb5b7b": [
-@@ -39834,6 +39835,7 @@
+@@ -39882,6 +39883,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -38,7 +38,7 @@ index b1b9b85b96..f142bc4436 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -39987,6 +39989,7 @@
+@@ -40035,6 +40037,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -46,7 +46,7 @@ index b1b9b85b96..f142bc4436 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -40438,6 +40441,7 @@
+@@ -40486,6 +40489,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -55,10 +55,10 @@ index b1b9b85b96..f142bc4436 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
-index cc28b26c9b..9e8e6acf90 100644
+index a9cfbdaf86..6eea915cc6 100644
 --- a/apps/web/src/i18n/translations/en.json
 +++ b/apps/web/src/i18n/translations/en.json
-@@ -39845,6 +39845,7 @@
+@@ -39892,6 +39892,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -66,7 +66,7 @@ index cc28b26c9b..9e8e6acf90 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -39998,6 +39999,7 @@
+@@ -40045,6 +40046,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -74,7 +74,7 @@ index cc28b26c9b..9e8e6acf90 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -40449,6 +40451,7 @@
+@@ -40496,6 +40498,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -83,18 +83,18 @@ index cc28b26c9b..9e8e6acf90 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
-index e478977c75..f173885b63 100644
+index b6afb9272f..99d16eb724 100644
 --- a/apps/web/src/i18n/translations/es.json
 +++ b/apps/web/src/i18n/translations/es.json
-@@ -19622,6 +19622,7 @@
-   "f58539dda26ef3a3": "Hilo movido",
+@@ -19642,6 +19642,7 @@
    "bec2ae5558e973aa": "desde otra máquina",
+   "dd551f89d570c20b": "Abrir el hilo original",
    "071df873d735b899": "Agente",
 +  "b4dbac491d26efaf": "Otro entorno",
    "a15d535be88d2ed9": "La instantánea es demasiado grande para copiarla.",
    "dfcaa7a8efd41b6e": "Tú",
    "62ded9fcbceb5b7b": [
-@@ -39869,6 +39870,7 @@
+@@ -39933,6 +39934,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -102,7 +102,7 @@ index e478977c75..f173885b63 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -40022,6 +40024,7 @@
+@@ -40086,6 +40088,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -110,7 +110,7 @@ index e478977c75..f173885b63 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -40473,6 +40476,7 @@
+@@ -40537,6 +40540,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -119,18 +119,18 @@ index e478977c75..f173885b63 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
-index 10de66c916..700a7e2532 100644
+index f651b62085..210eca3fb2 100644
 --- a/apps/web/src/i18n/translations/fr.json
 +++ b/apps/web/src/i18n/translations/fr.json
-@@ -19452,6 +19452,7 @@
-   "f58539dda26ef3a3": "Fil déplacé",
+@@ -19472,6 +19472,7 @@
    "bec2ae5558e973aa": "depuis une autre machine",
+   "dd551f89d570c20b": "Ouvrir le fil d’origine",
    "071df873d735b899": "Agent",
 +  "b4dbac491d26efaf": "Autre environnement",
    "a15d535be88d2ed9": "L’instantané est trop volumineux pour être copié.",
    "dfcaa7a8efd41b6e": "Vous",
    "62ded9fcbceb5b7b": [
-@@ -39651,6 +39652,7 @@
+@@ -39715,6 +39716,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -138,7 +138,7 @@ index 10de66c916..700a7e2532 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -39804,6 +39806,7 @@
+@@ -39868,6 +39870,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -146,7 +146,7 @@ index 10de66c916..700a7e2532 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -40255,6 +40258,7 @@
+@@ -40319,6 +40322,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -155,18 +155,18 @@ index 10de66c916..700a7e2532 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
-index 302f582eb8..b4c84c0d92 100644
+index b05a50e6ad..52e495e07f 100644
 --- a/apps/web/src/i18n/translations/ja.json
 +++ b/apps/web/src/i18n/translations/ja.json
-@@ -17107,6 +17107,7 @@
-   "f58539dda26ef3a3": "スレッドを移動しました",
+@@ -17127,6 +17127,7 @@
    "bec2ae5558e973aa": "別のマシンから",
+   "dd551f89d570c20b": "元のスレッドを開く",
    "071df873d735b899": "エージェント",
 +  "b4dbac491d26efaf": "別の環境",
    "a15d535be88d2ed9": "スナップショットが大きすぎてコピーできません。",
    "dfcaa7a8efd41b6e": "あなた",
    "62ded9fcbceb5b7b": [
-@@ -35929,6 +35930,7 @@
+@@ -35976,6 +35977,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -174,7 +174,7 @@ index 302f582eb8..b4c84c0d92 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -36082,6 +36084,7 @@
+@@ -36129,6 +36131,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -182,7 +182,7 @@ index 302f582eb8..b4c84c0d92 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -36533,6 +36536,7 @@
+@@ -36580,6 +36583,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -191,18 +191,18 @@ index 302f582eb8..b4c84c0d92 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
-index 4392cbbca2..6295716f3b 100644
+index 61832f2fab..a32479cf86 100644
 --- a/apps/web/src/i18n/translations/ko.json
 +++ b/apps/web/src/i18n/translations/ko.json
-@@ -17159,6 +17159,7 @@
-   "f58539dda26ef3a3": "스레드 이동됨",
+@@ -17179,6 +17179,7 @@
    "bec2ae5558e973aa": "다른 머신에서",
+   "dd551f89d570c20b": "원본 스레드 열기",
    "071df873d735b899": "에이전트",
 +  "b4dbac491d26efaf": "다른 환경",
    "a15d535be88d2ed9": "스냅샷이 너무 커서 복사할 수 없습니다.",
    "dfcaa7a8efd41b6e": "나",
    "62ded9fcbceb5b7b": [
-@@ -36019,6 +36020,7 @@
+@@ -36066,6 +36067,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -210,7 +210,7 @@ index 4392cbbca2..6295716f3b 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -36172,6 +36174,7 @@
+@@ -36219,6 +36221,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -218,7 +218,7 @@ index 4392cbbca2..6295716f3b 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -36623,6 +36626,7 @@
+@@ -36670,6 +36673,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -227,18 +227,18 @@ index 4392cbbca2..6295716f3b 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
-index 08861eb1e3..3999b147d3 100644
+index 4522d4773f..202c4a89cc 100644
 --- a/apps/web/src/i18n/translations/pl.json
 +++ b/apps/web/src/i18n/translations/pl.json
-@@ -24515,6 +24515,7 @@
-   "f58539dda26ef3a3": "Wątek przeniesiony",
+@@ -24535,6 +24535,7 @@
    "bec2ae5558e973aa": "z innego komputera",
+   "dd551f89d570c20b": "Otwórz pierwotny wątek",
    "071df873d735b899": "Agent",
 +  "b4dbac491d26efaf": "Inne środowisko",
    "a15d535be88d2ed9": "Migawka jest za duża, aby ją skopiować.",
    "dfcaa7a8efd41b6e": "Ty",
    "62ded9fcbceb5b7b": [
-@@ -47327,6 +47328,7 @@
+@@ -47376,6 +47377,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -246,7 +246,7 @@ index 08861eb1e3..3999b147d3 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -47480,6 +47482,7 @@
+@@ -47529,6 +47531,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -254,7 +254,7 @@ index 08861eb1e3..3999b147d3 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -47931,6 +47934,7 @@
+@@ -47980,6 +47983,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -263,18 +263,18 @@ index 08861eb1e3..3999b147d3 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
-index a9752b602d..0103c5c708 100644
+index 497eb46af4..a52fb303d3 100644
 --- a/apps/web/src/i18n/translations/pt-BR.json
 +++ b/apps/web/src/i18n/translations/pt-BR.json
-@@ -19585,6 +19585,7 @@
-   "f58539dda26ef3a3": "Thread movida",
+@@ -19605,6 +19605,7 @@
    "bec2ae5558e973aa": "de outra máquina",
+   "dd551f89d570c20b": "Abrir a thread original",
    "071df873d735b899": "Agente",
 +  "b4dbac491d26efaf": "Outro ambiente",
    "a15d535be88d2ed9": "O snapshot é grande demais para copiar.",
    "dfcaa7a8efd41b6e": "Você",
    "62ded9fcbceb5b7b": [
-@@ -39814,6 +39815,7 @@
+@@ -39861,6 +39862,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -282,7 +282,7 @@ index a9752b602d..0103c5c708 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -39967,6 +39969,7 @@
+@@ -40014,6 +40016,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -290,7 +290,7 @@ index a9752b602d..0103c5c708 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -40418,6 +40421,7 @@
+@@ -40465,6 +40468,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -299,18 +299,18 @@ index a9752b602d..0103c5c708 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
-index b7f13b5111..e85ae41d3b 100644
+index 7c49991a91..1a46785938 100644
 --- a/apps/web/src/i18n/translations/ru.json
 +++ b/apps/web/src/i18n/translations/ru.json
-@@ -24643,6 +24643,7 @@
-   "f58539dda26ef3a3": "Тред перенесён",
+@@ -24663,6 +24663,7 @@
    "bec2ae5558e973aa": "с другой машины",
+   "dd551f89d570c20b": "Открыть исходный тред",
    "071df873d735b899": "Агент",
 +  "b4dbac491d26efaf": "Другая среда",
    "a15d535be88d2ed9": "Снимок слишком большой для копирования.",
    "dfcaa7a8efd41b6e": "Вы",
    "62ded9fcbceb5b7b": [
-@@ -47635,6 +47636,7 @@
+@@ -47684,6 +47685,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -318,7 +318,7 @@ index b7f13b5111..e85ae41d3b 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -47788,6 +47790,7 @@
+@@ -47837,6 +47839,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -326,7 +326,7 @@ index b7f13b5111..e85ae41d3b 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -48239,6 +48242,7 @@
+@@ -48288,6 +48291,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -335,18 +335,18 @@ index b7f13b5111..e85ae41d3b 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
-index 6e1953f612..0b99f85162 100644
+index d2fb52846d..b70fc17518 100644
 --- a/apps/web/src/i18n/translations/sv.json
 +++ b/apps/web/src/i18n/translations/sv.json
-@@ -19581,6 +19581,7 @@
-   "f58539dda26ef3a3": "Tråd flyttad",
+@@ -19601,6 +19601,7 @@
    "bec2ae5558e973aa": "från en annan dator",
+   "dd551f89d570c20b": "Öppna den ursprungliga tråden",
    "071df873d735b899": "Agent",
 +  "b4dbac491d26efaf": "Annan miljö",
    "a15d535be88d2ed9": "Ögonblicksbilden är för stor för att kopieras.",
    "dfcaa7a8efd41b6e": "Du",
    "62ded9fcbceb5b7b": [
-@@ -39781,6 +39782,7 @@
+@@ -39828,6 +39829,7 @@
    "befafe8b2e7988ce": "Isolated worktree",
    "8dababf5ad7546e8": "Model efficiency",
    "157caf1135354798": "Could not open a draft for this project. Your message was kept.",
@@ -354,7 +354,7 @@ index 6e1953f612..0b99f85162 100644
    "69cbfb1272fdab0f": "Copy prompt",
    "78ec783eff977f77": "New input",
    "a0edf03e706fffa0": "Stale suggestion",
-@@ -39934,6 +39936,7 @@
+@@ -39981,6 +39983,7 @@
    "aec04c7d4dbfd2fa": "Time range",
    "374b55b2683adb75": "Reply",
    "20025080a6232b35": "Open the thread to review the latest state.",
@@ -362,7 +362,7 @@ index 6e1953f612..0b99f85162 100644
    "d87f14c8d9a1e099": "Overview",
    "b9f013faa0494d8b": "Expand all",
    "1d3b2cf126fb5c9c": "Delete review item",
-@@ -40385,6 +40388,7 @@
+@@ -40432,6 +40435,7 @@
      " threads"
    ],
    "758cbc7852b15f50": "Append to draft",
@@ -371,10 +371,10 @@ index 6e1953f612..0b99f85162 100644
    "326db0696474b83e": "Unavailable",
    "27164853a02e45f0": "Approval required",
 diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
-index 28c9724b95..e454295776 100644
+index 9aebf6cbc4..20939a7c11 100644
 --- a/apps/web/src/i18n/translations/zh.json
 +++ b/apps/web/src/i18n/translations/zh.json
-@@ -36258,6 +36258,7 @@
+@@ -36305,6 +36305,7 @@
    "befafe8b2e7988ce": "独立 Worktree",
    "8dababf5ad7546e8": "模型效率",
    "157caf1135354798": "无法为该项目打开草稿，你的输入内容已保留。",
@@ -382,7 +382,7 @@ index 28c9724b95..e454295776 100644
    "69cbfb1272fdab0f": "复制提示词",
    "78ec783eff977f77": "新增输入",
    "a0edf03e706fffa0": "建议已过时",
-@@ -36412,6 +36413,7 @@
+@@ -36459,6 +36460,7 @@
    "aec04c7d4dbfd2fa": "时间范围",
    "374b55b2683adb75": "回复",
    "20025080a6232b35": "打开原会话以查看最新状态。",
@@ -390,7 +390,7 @@ index 28c9724b95..e454295776 100644
    "d87f14c8d9a1e099": "总览",
    "b9f013faa0494d8b": "全部展开",
    "1d3b2cf126fb5c9c": "删除审查条目",
-@@ -36864,6 +36866,7 @@
+@@ -36911,6 +36913,7 @@
      " 个会话"
    ],
    "758cbc7852b15f50": "追加到草稿末尾",
