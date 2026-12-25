@@ -1,0 +1,936 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 15:27:25 +0800
+Subject: [PATCH] fix(web): show usage limits separately for each agent account
+
+A provider average hid exhausted accounts. Keep account cards, sidebar limits and alerts distinct, and check only the selected instance and its routed sources in the picker.
+---
+ .../activity/ActivityCenterPopover.tsx        |  24 +---
+ .../activity/activityCenter.logic.test.ts     |  15 +++
+ .../activity/activityCenter.logic.ts          |  10 +-
+ .../agentBoard/BoardModelPicker.tsx           |  32 +++--
+ .../usage/SidebarFooterQuotaPill.tsx          |  69 ++++++----
+ .../usage/UsageLimitsPooled.browser.test.tsx  | 123 ++++++++++++++++++
+ .../components/usage/UsageLimitsPooled.tsx    | 114 +++++++---------
+ .../web/src/components/usage/accountQuotas.ts |  62 +++++++++
+ apps/web/src/workspace/HomePage.tsx           |  24 +---
+ apps/web/src/workspace/decisionQueue.test.ts  |  15 +++
+ apps/web/src/workspace/decisionQueue.ts       |   9 +-
+ 11 files changed, 342 insertions(+), 155 deletions(-)
+ create mode 100644 apps/web/src/components/usage/accountQuotas.ts
+
+diff --git a/apps/web/src/components/activity/ActivityCenterPopover.tsx b/apps/web/src/components/activity/ActivityCenterPopover.tsx
+index 61e3eafa03..6eea9ec09c 100644
+--- a/apps/web/src/components/activity/ActivityCenterPopover.tsx
++++ b/apps/web/src/components/activity/ActivityCenterPopover.tsx
+@@ -1,10 +1,5 @@
+ import { useAtomValue } from "@effect/atom-react";
+ import { useNavigate } from "@tanstack/react-router";
+-import {
+-  collectLimitAccounts,
+-  collectLimitPools,
+-  displayLimitWindows,
+-} from "@t3tools/shared/usageLimits";
+ import { useGT } from "gt-react";
+ import {
+   AlertCircleIcon,
+@@ -26,7 +21,7 @@ import { cn } from "../../lib/utils";
+ import { useProjects } from "../../state/entities";
+ import { environmentPresentations } from "../../state/presentation";
+ import { environmentThreadShells } from "../../state/threads";
+-import { providerClients } from "../settings/providerDriverMeta";
++import { collectAccountQuotas } from "../usage/accountQuotas";
+ import { Button } from "../ui/button";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { SidebarMenuButton } from "../ui/sidebar";
+@@ -70,22 +65,7 @@ export function ActivityCenterButton({
+   const now = Date.parse(`${nowMinute}:00Z`);
+ 
+   const projectMap = new Map(projects.map((p) => [`${p.environmentId}:${p.id}`, p.title] as const));
+-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+-  const quotaAlerts = pools.flatMap((pool) => {
+-    const windows = displayLimitWindows(pool);
+-    if (windows.length === 0) return [];
+-    const minPct = windows.reduce(
+-      (min, w) => Math.min(min, w.remainingPercent),
+-      windows[0]!.remainingPercent,
+-    );
+-    return [
+-      {
+-        driverId: String(pool.driver),
+-        label: providerClients.get(pool.driver)?.label ?? String(pool.driver),
+-        remainingPercent: minPct,
+-      },
+-    ];
+-  });
++  const quotaAlerts = collectAccountQuotas(presentations, now);
+ 
+   const { items, counts, dismissedCount } = collectActivityItems({
+     threads: [...quiet, ...live],
+diff --git a/apps/web/src/components/activity/activityCenter.logic.test.ts b/apps/web/src/components/activity/activityCenter.logic.test.ts
+index ceae2fdd2e..36892fcad7 100644
+--- a/apps/web/src/components/activity/activityCenter.logic.test.ts
++++ b/apps/web/src/components/activity/activityCenter.logic.test.ts
+@@ -7,6 +7,21 @@ const envId = EnvironmentId.make("env-1");
+ const projId = ProjectId.make("proj-1");
+ 
+ describe("collectActivityItems", () => {
++  it("dismisses one low account without dismissing another on the same driver", () => {
++    const quotaAlerts = ["Work", "Personal"].map((label) => ({
++      driverId: "codex",
++      accountKey: label,
++      label,
++      remainingPercent: 3,
++    }));
++    const input = { threads: [], quotaAlerts, projectTitleOf: () => "" };
++    const { items } = collectActivityItems(input);
++    expect(items).toHaveLength(2);
++    const dismissedKeys = new Set([items[0]!.dismissKey]);
++    const remaining = collectActivityItems({ ...input, dismissedKeys });
++    expect(remaining.items.map((item) => item.title)).toEqual([items[1]!.title]);
++  });
++
+   it("classifies needs-you, running, failed threads and low-quota alerts in priority order", () => {
+     const result = collectActivityItems({
+       threads: [
+diff --git a/apps/web/src/components/activity/activityCenter.logic.ts b/apps/web/src/components/activity/activityCenter.logic.ts
+index 37cb70c6f0..cdad3a5448 100644
+--- a/apps/web/src/components/activity/activityCenter.logic.ts
++++ b/apps/web/src/components/activity/activityCenter.logic.ts
+@@ -18,6 +18,7 @@ export interface ActivityThreadInput {
+ 
+ export interface ActivityQuotaAlertInput {
+   readonly driverId: string;
++  readonly accountKey?: string;
+   readonly label: string;
+   readonly remainingPercent: number;
+ }
+@@ -55,9 +56,10 @@ export function collectActivityItems(input: {
+ 
+   const uniqueQuotas = new Map<string, ActivityQuotaAlertInput>();
+   for (const alert of input.quotaAlerts) {
+-    const existing = uniqueQuotas.get(alert.driverId);
++    const key = alert.accountKey ?? alert.driverId;
++    const existing = uniqueQuotas.get(key);
+     if (!existing || alert.remainingPercent < existing.remainingPercent) {
+-      uniqueQuotas.set(alert.driverId, alert);
++      uniqueQuotas.set(key, alert);
+     }
+   }
+ 
+@@ -123,9 +125,9 @@ export function collectActivityItems(input: {
+     }
+   }
+ 
+-  for (const alert of uniqueQuotas.values()) {
++  for (const [key, alert] of uniqueQuotas) {
+     if (alert.remainingPercent <= 15) {
+-      const id = `quota:${alert.driverId}`;
++      const id = `quota:${key}`;
+       pushIfActive(lowQuota, {
+         id,
+         dismissKey: `${id}:low_quota:${alert.remainingPercent}`,
+diff --git a/apps/web/src/components/agentBoard/BoardModelPicker.tsx b/apps/web/src/components/agentBoard/BoardModelPicker.tsx
+index 9afa7322df..c5123cef8b 100644
+--- a/apps/web/src/components/agentBoard/BoardModelPicker.tsx
++++ b/apps/web/src/components/agentBoard/BoardModelPicker.tsx
+@@ -11,6 +11,8 @@ import {
+   collectLimitAccounts,
+   collectLimitPools,
+   displayLimitWindows,
++  instanceHubs,
++  hubRoutes,
+ } from "@t3tools/shared/usageLimits";
+ import { useGT, useMessages } from "gt-react";
+ import { AlertTriangleIcon, ChevronDownIcon } from "lucide-react";
+@@ -140,15 +142,29 @@ function BoardModelPickerInner({
+ 
+   const lowQuotaPercent = (() => {
+     if (!activeEntry) return null;
+-    const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+-    const pool = pools.find((item) => String(item.driver) === String(activeEntry.driverKind));
+-    if (!pool) return null;
+-    const windows = displayLimitWindows(pool);
+-    if (windows.length === 0) return null;
+-    const minPct = windows.reduce(
+-      (min, w) => Math.min(min, w.remainingPercent),
+-      windows[0]!.remainingPercent,
++    const presentation = presentations.get(environmentId);
++    const sources = presentation?.serverConfig?.usageLimitSources ?? [];
++    const hubs = instanceHubs(activeEntry.snapshot, sources);
++    const routes = hubRoutes(hubs, activeEntry.driverKind, activeModel);
++    const accounts = collectLimitAccounts(
++      new Map([
++        [
++          environmentId,
++          {
++            entry: presentation?.entry ?? { target: { label: "" } },
++            serverConfig: {
++              providers: [activeEntry.snapshot],
++              usageLimitSources: hubs.map((hub) => ({
++                ...hub,
++                accounts: hub.accounts.filter(routes),
++              })),
++            },
++          },
++        ],
++      ]),
+     );
++    const windows = collectLimitPools(accounts, now).flatMap(displayLimitWindows);
++    const minPct = Math.min(...windows.map((window) => window.remainingPercent));
+     return minPct <= 15 ? minPct : null;
+   })();
+ 
+diff --git a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+index ba636cffcc..c54b2b28ce 100644
+--- a/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
++++ b/apps/web/src/components/usage/SidebarFooterQuotaPill.tsx
+@@ -1,10 +1,6 @@
+ import { useAtomValue } from "@effect/atom-react";
+ import { useNavigate } from "@tanstack/react-router";
+-import {
+-  collectLimitAccounts,
+-  collectLimitPools,
+-  displayLimitWindows,
+-} from "@t3tools/shared/usageLimits";
++import { collectAccountQuotas } from "./accountQuotas";
+ import {
+   enumerateDays,
+   formatPercent,
+@@ -44,7 +40,6 @@ import {
+   formatCompactLimitLabel,
+   groupCompactLimitWindows,
+ } from "../chat/ThreadDetailsUsage.logic";
+-import { providerClients } from "../settings/providerDriverMeta";
+ import { Button } from "../ui/button";
+ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+ import { RefreshIcon } from "../ui/refresh-icon";
+@@ -207,6 +202,9 @@ function QuotaSignalRing({
+ 
+ interface QuotaRowItem {
+   readonly id: string;
++  readonly driverId: string;
++  readonly badge: number | null;
++  readonly displayName: string;
+   readonly label: string;
+   readonly color: string;
+   readonly remainingPercent: number;
+@@ -228,16 +226,11 @@ function formatResetAt(resetsAt: number, now: number, locale: string) {
+ 
+ function useAgentQuotas(now: number): readonly QuotaRowItem[] {
+   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
++  const quotas = collectAccountQuotas(presentations, now);
+   const items: QuotaRowItem[] = [];
+ 
+-  for (const pool of pools) {
+-    const driverId = String(pool.driver);
+-    const providerName = providerClients.get(pool.driver)?.label ?? driverId;
++  for (const { accountKey, driverId, badge, displayName, label, windows } of quotas) {
+     const color = DRIVER_BRAND_COLOR[driverId] ?? "#6366F1";
+-    const windows = displayLimitWindows(pool);
+-    if (windows.length === 0) continue;
+-
+     const groups = groupCompactLimitWindows(windows, (w) => w.label);
+     const geminiGroup =
+       driverId === "antigravity"
+@@ -266,8 +259,11 @@ function useAgentQuotas(now: number): readonly QuotaRowItem[] {
+       flatWindows[0]!.remainingPercent,
+     );
+     items.push({
+-      id: driverId,
+-      label: providerName,
++      id: accountKey,
++      driverId,
++      badge,
++      displayName,
++      label,
+       color,
+       remainingPercent: minPct,
+       windows: flatWindows,
+@@ -570,9 +566,12 @@ function SidebarQuotaPopoverBody({
+                 className="rounded-lg border border-border/60 bg-muted/25 px-2 py-1.5"
+               >
+                 <div className="mb-1 flex items-center justify-between">
+-                  <span className="inline-flex items-center gap-1.5 text-2xs font-medium">
+-                    <DriverLogo driverId={q.id} size={13} />
+-                    {q.label}
++                  <span className="inline-flex min-w-0 items-center gap-1.5 text-2xs font-medium">
++                    <DriverLogo driverId={q.driverId} size={13} />
++                    {q.badge !== null && (
++                      <span className="text-3xs text-muted-foreground tabular-nums">{q.badge}</span>
++                    )}
++                    <span className="min-w-0 truncate">{q.displayName}</span>
+                   </span>
+                   <span
+                     className={cn(
+@@ -772,8 +771,11 @@ function RailQuotaHoverCard({
+         {quotas.map((q) => (
+           <div key={q.id} className="space-y-1">
+             <div className="flex items-center gap-1.5">
+-              <DriverLogo driverId={q.id} size={13} />
+-              <span className="truncate text-xs font-medium text-foreground">{q.label}</span>
++              <DriverLogo driverId={q.driverId} size={13} />
++              {q.badge !== null && (
++                <span className="text-3xs text-muted-foreground tabular-nums">{q.badge}</span>
++              )}
++              <span className="truncate text-xs font-medium text-foreground">{q.displayName}</span>
+             </div>
+             <div className="space-y-1 pl-4.5">
+               {q.windows.map((w) => {
+@@ -943,6 +945,8 @@ export function SidebarFooterQuotaPill({
+       return [
+         {
+           id: quota.id,
++          driverId: quota.driverId,
++          badge: quota.badge,
+           label: quota.label,
+           windowLabel: window.label,
+           remaining: clampQuotaPercent(window.remainingPercent),
+@@ -997,18 +1001,28 @@ export function SidebarFooterQuotaPill({
+                   void navigate({ to: "/usage" });
+                 }}
+                 className={cn(
+-                  "flex min-h-8 w-10 shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg py-1.5 transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
++                  "flex max-h-[45dvh] min-h-8 w-10 shrink-0 flex-col items-center gap-1.5 overflow-y-auto rounded-lg py-1.5 [scrollbar-width:none] transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+                   active || hoverOpen
+                     ? "bg-accent text-foreground shadow-2xs"
+                     : "text-muted-foreground hover:text-foreground",
+                 )}
+               >
+-                {displayedQuotas.map(({ id, remaining }, index) => (
+-                  <span key={id} className="flex flex-col items-center gap-1.5">
++                {displayedQuotas.map(({ id, driverId, badge, remaining }, index) => (
++                  <span key={id} className="flex shrink-0 flex-col items-center gap-1.5">
+                     {index > 0 ? (
+                       <span aria-hidden="true" className="h-px w-6 bg-border/55" />
+                     ) : null}
+-                    <QuotaSignalRing driverId={id} percent={remaining} />
++                    <span className="relative flex">
++                      <QuotaSignalRing driverId={driverId} percent={remaining} />
++                      {badge !== null ? (
++                        <span
++                          aria-hidden="true"
++                          className="absolute -top-0.5 -right-0.5 min-w-3 rounded-full bg-foreground px-0.5 text-center text-3xs leading-3 font-medium text-background tabular-nums"
++                        >
++                          {badge}
++                        </span>
++                      ) : null}
++                    </span>
+                   </span>
+                 ))}
+               </button>
+@@ -1041,7 +1055,7 @@ export function SidebarFooterQuotaPill({
+               type="button"
+               aria-label={gt`View agent quotas and usage summary`}
+               className={cn(
+-                "flex max-w-full items-center gap-2 overflow-hidden rounded-md px-1.5 py-0.5 transition-colors",
++                "flex max-w-full items-center gap-2 overflow-x-auto rounded-md px-1.5 py-0.5 transition-colors",
+                 "hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+                 open && "bg-accent/80",
+               )}
+@@ -1052,7 +1066,10 @@ export function SidebarFooterQuotaPill({
+                 if (!top) return null;
+                 return (
+                   <span key={q.id} className="inline-flex shrink-0 items-center gap-1">
+-                    <DriverLogo driverId={q.id} size={13} />
++                    <DriverLogo driverId={q.driverId} size={13} />
++                    {q.badge !== null && (
++                      <span className="text-3xs text-muted-foreground tabular-nums">{q.badge}</span>
++                    )}
+                     {bottom ? (
+                       <span className="flex flex-col text-left leading-none tabular-nums">
+                         <span
+diff --git a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
+index 5052ffd153..7a29bb1629 100644
+--- a/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
++++ b/apps/web/src/components/usage/UsageLimitsPooled.browser.test.tsx
+@@ -5,6 +5,8 @@ import {
+   ProviderInstanceId,
+   type ServerProvider,
+ } from "@t3tools/contracts";
++import { createModelCapabilities, createModelSelection } from "@t3tools/shared/model";
++import { AsyncResult, AtomRegistry } from "effect/reactivity";
+ import { expect, it } from "vite-plus/test";
+ import { page } from "vite-plus/test/browser";
+ 
+@@ -14,7 +16,11 @@ import {
+   deriveProviderInstanceEntries,
+   resolveProviderInstanceInitials,
+ } from "~/providerInstances";
++import { environmentCatalog } from "../../connection/catalog";
+ import { appAtomRegistry } from "../../rpc/atomRegistry";
++import { environmentPresentations } from "../../state/presentation";
++import { BoardModelPicker } from "../agentBoard/BoardModelPicker";
++import { SidebarFooterQuotaPill } from "./SidebarFooterQuotaPill";
+ import { UsageLimitsPooled } from "./UsageLimitsPooled";
+ 
+ const now = Date.parse("2026-01-01T00:00:00.000Z");
+@@ -79,6 +85,14 @@ it.each([
+     </RegistryContext.Provider>,
+   );
+ 
++  const sections = Array.from(screen.container.querySelectorAll("section"));
++  expect(sections.map((section) => section.querySelector("h2")?.textContent)).toEqual([
++    "Claude #1",
++    "Claude #2",
++  ]);
++  expect(sections[0]?.textContent).toContain("12%");
++  expect(sections[1]?.textContent).toContain("100%");
++
+   const popoverBadge = async (segment: RegExp, left: string) => {
+     await screen.getByRole("button", { name: segment }).first().hover();
+     // The outgoing segment's panel stays mounted while the shared popover moves.
+@@ -91,3 +105,112 @@ it.each([
+     second: await popoverBadge(/100% left/, "100%"),
+   }).toEqual({ default: defaultBadge, second: secondBadge });
+ });
++
++it("keeps each Antigravity quota visible and warns only for the selected instance", async () => {
++  const environmentId = EnvironmentId.make("primary");
++  const agent = (id: string, displayName: string, usedPercent: number): ServerProvider => ({
++    ...claude(id, usedPercent, "2026-01-03T00:00:00.000Z"),
++    driver: ProviderDriverKind.make("antigravity"),
++    displayName,
++    models: [
++      {
++        slug: "gemini",
++        name: "Gemini",
++        isCustom: false,
++        capabilities: createModelCapabilities({ optionDescriptors: [] }),
++      },
++    ],
++    usageLimits: {
++      checkedAt: "2026-01-01T00:00:00.000Z",
++      windows: [
++        { id: "gemini-session", kind: "session", label: "Session", usedPercent },
++        { id: "gemini-weekly", kind: "weekly", label: "Weekly", usedPercent: 30 },
++        { id: "3p-session", kind: "session", label: "Claude and GPT session", usedPercent: 0 },
++        { id: "3p-weekly", kind: "weekly", label: "Claude and GPT weekly", usedPercent: 0 },
++      ],
++    },
++  });
++  const first = agent("antigravity", "Antigravity A", 12);
++  const second = agent("antigravity_2", "Antigravity B", 97);
++  const failed: ServerProvider = {
++    ...agent("antigravity_3", "Antigravity C", 0),
++    usageLimits: {
++      checkedAt: "2026-01-01T00:00:00.000Z",
++      windows: [],
++      unavailable: { reason: "probeFailed", message: "Could not read limits." },
++    },
++  };
++  const providers = [
++    first,
++    second,
++    failed,
++    { ...first, instanceId: ProviderInstanceId.make("same-login") },
++    { ...agent("disabled", "Disabled", 99), enabled: false },
++    claude("claudeAgent", 22, "2026-01-03T00:00:00.000Z"),
++    claude("claudeAgent_2", 99, "2026-01-04T00:00:00.000Z"),
++  ];
++  const presentations = new Map([
++    [environmentId, { entry: { target: { label: "Local" } }, serverConfig: { providers } }],
++  ]);
++  const registry = AtomRegistry.make({
++    initialValues: [
++      [
++        environmentCatalog.catalogAtom,
++        AsyncResult.success({ isReady: true, entries: new Map() }),
++        { skipInitialRun: true },
++      ],
++      [
++        environmentPresentations.presentationsWithProvidersAtom,
++        presentations,
++        { skipInitialRun: true },
++      ],
++    ],
++  });
++  registry.mount(environmentPresentations.presentationsWithProvidersAtom);
++  using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
++  const view = (selected: ServerProvider) => (
++    <RegistryContext.Provider value={registry}>
++      <SidebarFooterQuotaPill layout="vertical" />
++      <BoardModelPicker
++        environmentId={environmentId}
++        providers={providers}
++        value={createModelSelection(selected.instanceId, "gemini")}
++        onChange={() => {}}
++      />
++      <UsageLimitsPooled now={now} presentations={presentations} />
++    </RegistryContext.Provider>
++  );
++  await using screen = await render(view(second));
++  const cards = Array.from(screen.container.querySelectorAll("section")).filter((card) =>
++    card.querySelector("h2")?.textContent?.startsWith("Antigravity"),
++  );
++  expect(cards.map((card) => card.querySelector("h2")?.textContent)).toEqual([
++    "Antigravity A",
++    "Antigravity B",
++  ]);
++  for (const [index, card] of cards.entries()) {
++    expect(card.querySelectorAll("button")).toHaveLength(4);
++    expect(card.textContent).toContain(index === 0 ? "88%" : "3%");
++    expect(card.textContent).not.toContain(index === 0 ? "3%" : "88%");
++  }
++  const rail = screen.getByRole("button", { name: "Open usage details" });
++  const description = rail.element().getAttribute("aria-description");
++  expect(description?.match(/% left/g)).toHaveLength(4);
++  expect(description).toContain("Claude #1 (7d): 78% left");
++  expect(description).toContain("Claude #2 (7d): 1% left");
++  expect.soft(description).toContain("Antigravity A (5h): 88% left");
++  expect.soft(description).toContain("Antigravity B (5h): 3% left");
++  expect.soft(screen.container.textContent).toContain("Antigravity C: Could not read limits.");
++  const warning = screen.getByLabelText(/Provider quota is running low/);
++  expect.soft(warning.query()?.textContent).toBe("3%");
++  await screen.rerender(view(failed));
++  await expect.element(warning).not.toBeInTheDocument();
++  await screen.rerender(view(first));
++  await expect.element(warning).not.toBeInTheDocument();
++  await rail.hover();
++  await expect.element(page.getByText("Quota details", { exact: true })).toBeVisible();
++  const preview = page.getByRole("dialog");
++  expect(preview.element().textContent).toContain("Antigravity A");
++  expect(preview.element().textContent).toContain("Antigravity B");
++  expect(preview.element().textContent).not.toContain("1Claude #1");
++});
+diff --git a/apps/web/src/components/usage/UsageLimitsPooled.tsx b/apps/web/src/components/usage/UsageLimitsPooled.tsx
+index 25c748642b..c0e2b97035 100644
+--- a/apps/web/src/components/usage/UsageLimitsPooled.tsx
++++ b/apps/web/src/components/usage/UsageLimitsPooled.tsx
+@@ -1,11 +1,8 @@
+ import {
+   CHATGPT_USAGE_URL,
+   collectHttpQuotaSources,
+-  collectLimitAccounts,
+-  collectLimitPools,
+-  displayLimitWindows,
++  type LimitPresentations,
+   type LimitAccount,
+-  type LimitPool,
+   type LimitPoolMember,
+   type LimitPoolWindow,
+   paceRemainingPercent,
+@@ -18,7 +15,6 @@ import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/prov
+ import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
+ import {
+   createContext,
+-  Fragment,
+   type ReactNode,
+   type RefObject,
+   use,
+@@ -27,6 +23,7 @@ import {
+   useState,
+ } from "react";
+ 
++import { collectAccountQuotas } from "./accountQuotas";
+ import { ensureLocalApi } from "../../localApi";
+ import { usePrimarySettings } from "../../hooks/useSettings";
+ import { cn } from "../../lib/utils";
+@@ -93,7 +90,7 @@ function AccountChip({ email }: { readonly email: string }) {
+   );
+ }
+ 
+-type LimitPresentations = Parameters<typeof collectLimitAccounts>[0];
++type AccountQuota = ReturnType<typeof collectAccountQuotas>[number];
+ 
+ /** The model picker's initials for the instance that names this account. */
+ function pickerInitials(account: LimitAccount, presentations: LimitPresentations) {
+@@ -210,9 +207,9 @@ function SegmentPopover({
+       ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m)
+       : [];
+   return (
+-    <div className="flex w-72 max-w-[calc(100vw-3rem)] flex-col gap-2.5 text-xs">
+-      <div className="flex min-w-0 flex-col gap-0.5">
+-        <span className="flex items-center gap-2 text-sm font-medium text-foreground">
++    <div className="flex w-72 max-w-[calc(100vw-3rem)] flex-col gap-1.5 text-xs">
++      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
++        <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
+           <AccountAvatar account={account} badgeText={badgeText} />
+           <span dir="auto" className="truncate">
+             {account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver}
+@@ -224,11 +221,11 @@ function SegmentPopover({
+             ariaLabel={gt`Toggle account email visibility`}
+             revealTooltip={gt`Click to reveal email`}
+             hideTooltip={gt`Click to hide email`}
+-            className="w-fit"
++            className="w-fit max-w-full wrap-anywhere"
+           />
+         ) : null}
+       </div>
+-      <div className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
++      <div className="flex flex-col gap-0.5 border-t border-border/60 pt-1.5">
+         {account.plan ? (
+           <Row label={gt({ context: "subscription plan" })`Plan`}>{account.plan}</Row>
+         ) : null}
+@@ -243,8 +240,6 @@ function SegmentPopover({
+             {where}
+           </Row>
+         ) : null}
+-      </div>
+-      <div className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
+         <Row label={gt({ context: "remaining usage" })`Left`}>{remaining}%</Row>
+         {window.resetsAt ? (
+           <Row label={gt({ context: "when the usage window resets" })`Resets`}>
+@@ -299,19 +294,19 @@ function ActiveSegmentPopover({
+   handle,
+   actions,
+   payload,
+-  pools,
++  quotas,
+   presentations,
+   now,
+ }: {
+   readonly handle: ReturnType<typeof PopoverCreateHandle<SegmentPayload>>;
+   readonly actions: RefObject<PopoverPrimitive.Root.Actions | null>;
+   readonly payload: SegmentPayload;
+-  readonly pools: readonly LimitPool[];
++  readonly quotas: readonly AccountQuota[];
+   readonly presentations: LimitPresentations;
+   readonly now: number;
+ }) {
+-  const available = pools.some((pool) =>
+-    displayLimitWindows(pool).some((window) =>
++  const available = quotas.some(({ windows }) =>
++    windows.some((window) =>
+       window.members.some(
+         (member) =>
+           member.account.key === payload.account.key &&
+@@ -331,7 +326,7 @@ function ActiveSegmentPopover({
+     actions.current?.unmount();
+   }, [available, handle, actions]);
+   return (
+-    <PopoverPopup side="top" sideOffset={6}>
++    <PopoverPopup side="top" padding="compact" sideOffset={6}>
+       <SegmentPopover
+         {...payload}
+         badgeText={pickerInitials(payload.account, presentations)}
+@@ -485,7 +480,7 @@ function PoolBar({
+             key={member.account.key}
+             account={member.account}
+             window={member.window}
+-            reset={restores.get(member.account.key)}
++            reset={pool.columns.length > 1 ? restores.get(member.account.key) : undefined}
+             brandColor={normalizeProviderAccentColor(member.account.accentColor) ?? brandColor}
+             now={now}
+             index={position + 1}
+@@ -671,38 +666,35 @@ function PoolWindowCard({
+ }
+ 
+ function PoolSection({
+-  pool,
++  quota,
+   now,
+   externalLinkUrl,
+ }: {
+-  readonly pool: LimitPool;
++  readonly quota: AccountQuota;
+   readonly now: number;
+   readonly externalLinkUrl?: string | undefined;
+ }) {
+   const gt = useGT();
++  const { pool, label, windows, remainingPercent: lowestRemaining } = quota;
+   const color = barColor(pool.driver);
+-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+-  const windows = displayLimitWindows(pool);
+   const m = useMessages();
+-  const lowestRemaining =
+-    windows.length > 0 ? Math.min(...windows.map((window) => window.remainingPercent)) : null;
+   const groups = groupCompactLimitWindows(windows, (window) => window.label);
+   const hasNamedGroups = groups.some((group) => group.groupName !== null);
+ 
+   return (
+     <section className="rounded-xl border border-border/55 bg-card/60 px-4 py-3.5">
+       <div className="mb-3 flex items-center justify-between gap-2">
+-        <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
++        <h2 className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
+           <ProviderInstanceIcon
+             driverKind={pool.driver}
+             displayName={label}
+             indicatorBackground="var(--card)"
+-            className="size-5"
++            className="size-5 shrink-0"
+             iconClassName="size-4 text-foreground/80"
+           />
+-          {label}
++          <span className="truncate">{label}</span>
+         </h2>
+-        <div className="flex items-center gap-2">
++        <div className="flex shrink-0 items-center gap-2">
+           {externalLinkUrl ? (
+             <Button
+               variant="ghost-muted"
+@@ -713,21 +705,19 @@ function PoolSection({
+               <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+             </Button>
+           ) : null}
+-          {lowestRemaining !== null ? (
++          <span
++            className={cn(
++              "inline-flex items-center gap-1.5 text-2xs font-semibold tabular-nums",
++              limitHealthTextClass(lowestRemaining),
++            )}
++          >
+             <span
+-              className={cn(
+-                "inline-flex items-center gap-1.5 text-2xs font-semibold tabular-nums",
+-                limitHealthTextClass(lowestRemaining),
+-              )}
+-            >
+-              <span
+-                aria-hidden
+-                className="size-1.5 rounded-full"
+-                style={{ backgroundColor: limitHealthColor(lowestRemaining, color, pool.driver) }}
+-              />
+-              {lowestRemaining}%
+-            </span>
+-          ) : null}
++              aria-hidden
++              className="size-1.5 rounded-full"
++              style={{ backgroundColor: limitHealthColor(lowestRemaining, color, pool.driver) }}
++            />
++            {lowestRemaining}%
++          </span>
+         </div>
+       </div>
+ 
+@@ -800,24 +790,11 @@ export function UsageLimitsPooled({
+   const m = useMessages();
+   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
+   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
+-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
++  const quotas = collectAccountQuotas(presentations, now);
+   const quotaSources = collectHttpQuotaSources(presentations);
+-  const resolvedProviderLabels = new Set(
+-    pools
+-      .filter((pool) => displayLimitWindows(pool).length > 0)
+-      .map((pool) =>
+-        (providerClients.get(pool.driver)?.label ?? String(pool.driver)).toLowerCase(),
+-      ),
+-  );
+-  const notices = collectLimitNotices(presentations, m).filter((notice) => {
+-    const lower = notice.toLowerCase();
+-    for (const label of resolvedProviderLabels) {
+-      if (lower.includes(label)) return false;
+-    }
+-    return true;
+-  });
++  const notices = collectLimitNotices(presentations, m);
+   const allExternalLinks = collectExternalUsageLinks(presentations, m);
+-  const hasCodexPool = pools.some((pool) => pool.driver === "codex");
++  const hasCodexPool = quotas.some((quota) => quota.driverId === "codex");
+   const codexExternalLink = hasCodexPool
+     ? allExternalLinks.find((link) => link.url === CHATGPT_USAGE_URL)
+     : undefined;
+@@ -826,7 +803,7 @@ export function UsageLimitsPooled({
+     : allExternalLinks;
+   return (
+     <div className="flex flex-col gap-3.5">
+-      {pools.length === 0 &&
++      {quotas.length === 0 &&
+       notices.length === 0 &&
+       externalLinks.length === 0 &&
+       quotaSources.length === 0 ? (
+@@ -835,14 +812,13 @@ export function UsageLimitsPooled({
+         </p>
+       ) : null}
+       <SegmentPopoverContext value={segmentPopover}>
+-        {pools.map((pool) => (
+-          <Fragment key={pool.driver}>
+-            <PoolSection
+-              pool={pool}
+-              now={now}
+-              externalLinkUrl={pool.driver === "codex" ? codexExternalLink?.url : undefined}
+-            />
+-          </Fragment>
++        {quotas.map((quota) => (
++          <PoolSection
++            key={quota.accountKey}
++            quota={quota}
++            now={now}
++            externalLinkUrl={quota.driverId === "codex" ? codexExternalLink?.url : undefined}
++          />
+         ))}
+       </SegmentPopoverContext>
+       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
+@@ -852,7 +828,7 @@ export function UsageLimitsPooled({
+               handle={segmentPopover}
+               actions={segmentPopoverActions}
+               payload={payload}
+-              pools={pools}
++              quotas={quotas}
+               presentations={presentations}
+               now={now}
+             />
+diff --git a/apps/web/src/components/usage/accountQuotas.ts b/apps/web/src/components/usage/accountQuotas.ts
+new file mode 100644
+index 0000000000..367669b790
+--- /dev/null
++++ b/apps/web/src/components/usage/accountQuotas.ts
+@@ -0,0 +1,62 @@
++import {
++  collectLimitAccounts,
++  collectLimitPools,
++  displayLimitWindows,
++  type LimitPresentations,
++} from "@t3tools/shared/usageLimits";
++import { providerClients } from "../settings/providerDriverMeta";
++
++export function collectAccountQuotas(presentations: LimitPresentations, now: number) {
++  // Keep shared logins deduplicated and hub-only capacity pooled. A native account
++  // spends its own quota, even when another instance uses the same driver.
++  const accounts = collectLimitAccounts(presentations);
++  const native = accounts.filter((account) => account.environments.length > 0);
++  const hubs = accounts.filter((account) => account.environments.length === 0);
++  const rows = [
++    ...native.flatMap((account) =>
++      collectLimitPools([account], now).map((pool) => ({
++        pool,
++        key: account.key,
++        name: account.displayName,
++      })),
++    ),
++    ...collectLimitPools(hubs, now).map((pool) => ({
++      pool,
++      key: String(pool.driver),
++      name: null,
++    })),
++  ];
++  const counts = new Map<string, number>();
++  for (const { pool } of rows) {
++    counts.set(pool.driver, (counts.get(pool.driver) ?? 0) + 1);
++  }
++  const indices = new Map<string, number>();
++  return rows.flatMap(({ pool, key, name }) => {
++    const windows = displayLimitWindows(pool);
++    if (windows.length === 0) return [];
++    const driverId = String(pool.driver);
++    const provider = providerClients.get(pool.driver)?.label ?? driverId;
++    const index = (indices.get(driverId) ?? 0) + 1;
++    indices.set(driverId, index);
++    const badge = counts.get(driverId)! > 1 ? index : null;
++    const duplicate = rows.some(
++      (row) =>
++        row.key !== key &&
++        row.pool.driver === pool.driver &&
++        (row.name ?? provider) === (name ?? provider),
++    );
++    const displayName = name ?? provider;
++    return [
++      {
++        pool,
++        accountKey: key,
++        driverId,
++        badge,
++        displayName,
++        label: duplicate ? `${displayName} #${index}` : displayName,
++        windows,
++        remainingPercent: Math.min(...windows.map((window) => window.remainingPercent)),
++      },
++    ];
++  });
++}
+diff --git a/apps/web/src/workspace/HomePage.tsx b/apps/web/src/workspace/HomePage.tsx
+index c300432466..183f0d7949 100644
+--- a/apps/web/src/workspace/HomePage.tsx
++++ b/apps/web/src/workspace/HomePage.tsx
+@@ -16,11 +16,6 @@ import {
+   type RuntimeRequestId,
+   type ThreadId,
+ } from "@t3tools/contracts";
+-import {
+-  collectLimitAccounts,
+-  collectLimitPools,
+-  displayLimitWindows,
+-} from "@t3tools/shared/usageLimits";
+ import { useGT, useMessages } from "gt-react";
+ import {
+   AlertCircleIcon,
+@@ -43,7 +38,7 @@ import {
+ } from "lucide-react";
+ import { useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+ 
+-import { providerClients } from "../components/settings/providerDriverMeta";
++import { collectAccountQuotas } from "../components/usage/accountQuotas";
+ import { Button } from "../components/ui/button";
+ import { Input } from "../components/ui/input";
+ import { useNowMinute } from "../hooks/useNowMinute";
+@@ -628,22 +623,7 @@ export function HomePage() {
+   const visibleProjectFilter = projectMap.has(projectFilter) ? projectFilter : "all";
+   if (visibleProjectFilter !== projectFilter) setProjectFilter(visibleProjectFilter);
+ 
+-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+-  const quotaAlerts = pools.flatMap((pool) => {
+-    const windows = displayLimitWindows(pool);
+-    if (windows.length === 0) return [];
+-    const minPct = windows.reduce(
+-      (min, w) => Math.min(min, w.remainingPercent),
+-      windows[0]!.remainingPercent,
+-    );
+-    return [
+-      {
+-        driverId: String(pool.driver),
+-        label: providerClients.get(pool.driver)?.label ?? String(pool.driver),
+-        remainingPercent: minPct,
+-      },
+-    ];
+-  });
++  const quotaAlerts = collectAccountQuotas(presentations, now);
+ 
+   const allThreads = [...quiet, ...live];
+   const uniqueThreadMap = new Map<string, (typeof allThreads)[number]>();
+diff --git a/apps/web/src/workspace/decisionQueue.test.ts b/apps/web/src/workspace/decisionQueue.test.ts
+index 4391a66493..68864c8373 100644
+--- a/apps/web/src/workspace/decisionQueue.test.ts
++++ b/apps/web/src/workspace/decisionQueue.test.ts
+@@ -7,6 +7,21 @@ const envA = "env-a" as EnvironmentId;
+ const projA = "proj-a" as ProjectId;
+ 
+ describe("buildDecisionQueue", () => {
++  it("dismisses one low account without dismissing another on the same driver", () => {
++    const quotaAlerts = ["Work", "Personal"].map((label) => ({
++      driverId: "codex",
++      accountKey: label,
++      label,
++      remainingPercent: 3,
++    }));
++    const input = { threads: [], quotaAlerts, projectTitleOf: () => "" };
++    const { items } = buildDecisionQueue(input);
++    expect(items).toHaveLength(2);
++    const dismissedKeys = new Set([items[0]!.dismissKey]);
++    const remaining = buildDecisionQueue({ ...input, dismissedKeys });
++    expect(remaining.items.map((item) => item.title)).toEqual([items[1]!.title]);
++  });
++
+   it("deduplicates threads, orders deterministically by priority, and respects dismissed keys", () => {
+     const result = buildDecisionQueue({
+       threads: [
+diff --git a/apps/web/src/workspace/decisionQueue.ts b/apps/web/src/workspace/decisionQueue.ts
+index bbda222010..ae80876956 100644
+--- a/apps/web/src/workspace/decisionQueue.ts
++++ b/apps/web/src/workspace/decisionQueue.ts
+@@ -89,9 +89,10 @@ export function buildDecisionQueue(input: {
+ 
+   const uniqueQuotas = new Map<string, ActivityQuotaAlertInput>();
+   for (const alert of input.quotaAlerts) {
+-    const existing = uniqueQuotas.get(alert.driverId);
++    const key = alert.accountKey ?? alert.driverId;
++    const existing = uniqueQuotas.get(key);
+     if (!existing || alert.remainingPercent < existing.remainingPercent) {
+-      uniqueQuotas.set(alert.driverId, alert);
++      uniqueQuotas.set(key, alert);
+     }
+   }
+ 
+@@ -216,9 +217,9 @@ export function buildDecisionQueue(input: {
+     });
+   }
+ 
+-  for (const alert of uniqueQuotas.values()) {
++  for (const [key, alert] of uniqueQuotas) {
+     if (alert.remainingPercent <= 15) {
+-      const id = `quota:${alert.driverId}`;
++      const id = `quota:${key}`;
+       pushIfActive({
+         id,
+         dismissKey: `${id}:low_quota:${alert.remainingPercent}`,

@@ -1,0 +1,468 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 17:47:04 +0800
+Subject: [PATCH] feat(web): open HTML files and previews in the system browser
+
+HTML and PDF files could only open in the integrated browser, and the preview's own button was hidden until the address bar was hovered. File links, the file panel and the preview menu now offer the system browser directly.
+---
+ apps/web/src/browser/openFileInPreview.ts     | 75 +++++++++++++------
+ .../ChatMarkdown.permissions.browser.test.tsx | 16 ++++
+ apps/web/src/components/ChatMarkdown.tsx      | 20 +++++
+ .../src/components/chat/MarkdownFileLink.tsx  | 16 +++-
+ .../files/FilePreviewPanel.browser.test.tsx   | 23 ++++++
+ .../src/components/files/FilePreviewPanel.tsx | 37 ++++++---
+ .../components/preview/PreviewMoreMenu.tsx    |  6 ++
+ .../PreviewMoreMenu.zoom.browser.test.tsx     | 14 ++++
+ .../src/components/preview/PreviewView.tsx    |  5 +-
+ 9 files changed, 174 insertions(+), 38 deletions(-)
+
+diff --git a/apps/web/src/browser/openFileInPreview.ts b/apps/web/src/browser/openFileInPreview.ts
+index c76fec0691..55dabc9287 100644
+--- a/apps/web/src/browser/openFileInPreview.ts
++++ b/apps/web/src/browser/openFileInPreview.ts
+@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
+ import { AsyncResult } from "effect/reactivity";
+ 
+ import { resolveAssetUrl } from "~/assets/assetUrls";
++import { readLocalApi } from "~/localApi";
+ import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
+ import {
+   applyPreviewServerSnapshot,
+@@ -114,7 +115,7 @@ export async function openUrlInPreview<E>(input: {
+   });
+ }
+ 
+-export async function openFileInPreview<AssetError, PreviewError>(input: {
++interface BrowserFileInput<AssetError> {
+   readonly threadRef: ScopedThreadRef;
+   readonly filePath: string;
+   readonly workspaceRoot: string | undefined;
+@@ -123,25 +124,11 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
+     readonly environmentId: EnvironmentId;
+     readonly input: { readonly resource: AssetResource };
+   }) => Promise<AtomCommandResult<AssetCreateUrlResult, AssetError>>;
+-  readonly openPreview: OpenPreviewMutation<PreviewError>;
+-}): Promise<
+-  AtomCommandResult<
+-    void,
+-    AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
+-  >
+-> {
+-  if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+-    return AsyncResult.failure(
+-      Cause.fail(
+-        new BrowserPreviewUnavailableError({
+-          message: (await getMessages())(
+-            msg("The integrated browser is unavailable in this runtime."),
+-          ),
+-        }),
+-      ),
+-    );
+-  }
+-  const hostRef = rightPanelHostRef(input.threadRef);
++}
++
++async function createBrowserFileUrl<AssetError>(
++  input: BrowserFileInput<AssetError>,
++): Promise<AtomCommandResult<string, AssetError>> {
+   const insideWorkspace =
+     mediaFileReference(input.filePath, input.workspaceRoot).relativePath !== undefined;
+   const assetResult = await input.createAssetUrl({
+@@ -158,14 +145,56 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
+     return AsyncResult.failure(assetResult.cause);
+   }
+   const assetUrl = resolveAssetUrl(input.httpBaseUrl, assetResult.value.relativeUrl);
+-  if (assetUrl === null) {
++  return assetUrl === null
++    ? AsyncResult.failure(Cause.die(new Error("The environment returned an invalid asset URL.")))
++    : AsyncResult.success(assetUrl);
++}
++
++/** The signed URL carries its own access, so a browser without the app's session can load it. */
++export async function openFileInSystemBrowser<AssetError>(
++  input: BrowserFileInput<AssetError>,
++): Promise<AtomCommandResult<void, AssetError>> {
++  const url = await createBrowserFileUrl(input);
++  if (url._tag === "Failure") return AsyncResult.failure(url.cause);
++  try {
++    const api = readLocalApi();
++    if (!api) throw new Error((await getMessages())(msg("Link opening is unavailable.")));
++    await api.shell.openExternal(url.value);
++    return AsyncResult.success(undefined);
++  } catch (cause) {
++    return AsyncResult.failure(Cause.die(cause));
++  }
++}
++
++export async function openFileInPreview<AssetError, PreviewError>(
++  input: BrowserFileInput<AssetError> & {
++    readonly openPreview: OpenPreviewMutation<PreviewError>;
++  },
++): Promise<
++  AtomCommandResult<
++    void,
++    AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
++  >
++> {
++  if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+     return AsyncResult.failure(
+-      Cause.die(new Error("The environment returned an invalid asset URL.")),
++      Cause.fail(
++        new BrowserPreviewUnavailableError({
++          message: (await getMessages())(
++            msg("The integrated browser is unavailable in this runtime."),
++          ),
++        }),
++      ),
+     );
+   }
++  const hostRef = rightPanelHostRef(input.threadRef);
++  const assetUrl = await createBrowserFileUrl(input);
++  if (assetUrl._tag === "Failure") {
++    return AsyncResult.failure(assetUrl.cause);
++  }
+   return openUrlInPreview({
+     threadRef: hostRef,
+-    url: assetUrl,
++    url: assetUrl.value,
+     openPreview: input.openPreview,
+   });
+ }
+diff --git a/apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx b/apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx
+index f6d8fc83ea..316a64b742 100644
+--- a/apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx
++++ b/apps/web/src/components/ChatMarkdown.permissions.browser.test.tsx
+@@ -52,6 +52,7 @@ vi.mock(import("../state/session"), async (original) => {
+     (scope !== AuthOrchestrationOperateScope || id !== threadRef.environmentId || state.allowed);
+   return {
+     ...(await original()),
++    readPreparedConnection: (() => ({ httpBaseUrl: "http://127.0.0.1:3773/" })) as never,
+     readEnvironmentScope,
+     useEnvironmentScope: (id: EnvironmentId | null, scope: AuthEnvironmentScope) =>
+       useSyncExternalStore(
+@@ -242,6 +243,21 @@ it("removes host actions after revocation while keeping file preview and copying
+   expect(state.openEditor).not.toHaveBeenCalled();
+ });
+ 
++it("opens an HTML file link in the system browser", async () => {
++  using _setup = setup();
++  state.search.mockResolvedValue(
++    AsyncResult.success({ relativeUrl: "/api/assets/signed/prototype.html", expiresAt: 0 }),
++  );
++  state.choose.mockResolvedValue("open-in-system-browser");
++  await using screen = await renderMarkdown("[Prototype](docs/prototype.html)");
++  await screen.openContextMenu();
++  await vi.waitFor(() =>
++    expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(
++      "http://127.0.0.1:3773/api/assets/signed/prototype.html",
++    ),
++  );
++});
++
+ it("copies a file link path over plain http, which has no async clipboard", async () => {
+   using _setup = setup();
+   await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
+index 1b0430491b..1ba14bfd85 100644
+--- a/apps/web/src/components/ChatMarkdown.tsx
++++ b/apps/web/src/components/ChatMarkdown.tsx
+@@ -211,6 +211,7 @@ import { isPreviewSupportedInRuntime } from "../previewStateStore";
+ import {
+   isBrowserPreviewFile,
+   openFileInPreview,
++  openFileInSystemBrowser,
+   openUrlInPreview,
+   BrowserPreviewUnavailableError,
+   isBrowserSettingsReadError,
+@@ -832,6 +833,7 @@ function useChatMarkdownState(
+   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
+   const remoteOpen = useRemoteOpenResolution(environmentId);
+   const downloadFile = useFileDownload(environmentId);
++  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+   const canUseShellActions =
+     canOperateHost &&
+     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
+@@ -1091,6 +1093,19 @@ function useChatMarkdownState(
+       openPreview,
+     });
+   };
++  const openMarkdownFileInSystemBrowser = async (path: string) => {
++    const preparedConnection = threadRef ? readPreparedConnection(threadRef.environmentId) : null;
++    if (!threadRef || preparedConnection === null) {
++      throw new Error(gt`Environment is not connected.`);
++    }
++    return openFileInSystemBrowser({
++      threadRef,
++      filePath: path,
++      workspaceRoot: cwd,
++      httpBaseUrl: preparedConnection.httpBaseUrl,
++      createAssetUrl,
++    });
++  };
+   const findWorkspaceFileMatch = async (fileLinkMeta: MarkdownFileLinkMeta) => {
+     const workspaceRelativePath = fileLinkMeta.workspaceLookupPath;
+     if (
+@@ -1325,6 +1340,11 @@ function useChatMarkdownState(
+             ? () => openMarkdownFileInPreview(fileLinkMeta.filePath)
+             : undefined
+         }
++        onOpenInSystemBrowser={
++          threadRef && canReadFiles && isBrowserPreviewFile(fileLinkMeta.filePath)
++            ? () => openMarkdownFileInSystemBrowser(fileLinkMeta.filePath)
++            : undefined
++        }
+       >
+         {linkLabel}
+       </MarkdownFileLink>
+diff --git a/apps/web/src/components/chat/MarkdownFileLink.tsx b/apps/web/src/components/chat/MarkdownFileLink.tsx
+index 67b6339f37..50c32b7f9a 100644
+--- a/apps/web/src/components/chat/MarkdownFileLink.tsx
++++ b/apps/web/src/components/chat/MarkdownFileLink.tsx
+@@ -57,6 +57,7 @@ interface MarkdownFileLinkProps {
+   resolveCopyPaths: () => Promise<ReturnType<typeof markdownFileCopyPaths>>;
+   openInEditorMenuLabel: string;
+   onOpenInBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
++  onOpenInSystemBrowser?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+   onOpenMedia?: (() => void) | undefined;
+   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+   revealLabel?: string | undefined;
+@@ -86,6 +87,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
+   resolveOpenInDiff,
+   openInEditorMenuLabel,
+   onOpenInBrowser,
++  onOpenInSystemBrowser,
+   onOpenMedia,
+   onReveal,
+   revealLabel,
+@@ -148,13 +150,13 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
+     handleOpenInEditor();
+   };
+ 
+-  const handleOpenInBrowser = () => {
+-    if (!onOpenInBrowser) {
++  const handleOpenInBrowser = (open = onOpenInBrowser) => {
++    if (!open) {
+       return;
+     }
+     void (async () => {
+       try {
+-        const result = await onOpenInBrowser();
++        const result = await open();
+         if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
+           return;
+         }
+@@ -275,6 +277,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
+           ...(onOpenInBrowser
+             ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
+             : []),
++          ...(onOpenInSystemBrowser
++            ? ([{ id: "open-in-system-browser", label: gt`Open in system browser` }] as const)
++            : []),
+           ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
+           ...(onDownload && !isDirectory
+             ? ([
+@@ -303,6 +308,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
+         handleOpenInBrowser();
+         return;
+       }
++      if (clicked === "open-in-system-browser") {
++        handleOpenInBrowser(onOpenInSystemBrowser);
++        return;
++      }
+       if (clicked === "reveal") {
+         handleRevealInFileManager();
+         return;
+@@ -485,6 +494,7 @@ function areMarkdownFileLinkPropsEqual(
+     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
+     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
+     previous.onOpenInBrowser === next.onOpenInBrowser &&
++    previous.onOpenInSystemBrowser === next.onOpenInSystemBrowser &&
+     previous.onOpenMedia === next.onOpenMedia &&
+     previous.onReveal === next.onReveal &&
+     previous.resolveCopyPaths === next.resolveCopyPaths &&
+diff --git a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+index 0cb7153a40..f98b7cb367 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.browser.test.tsx
+@@ -810,6 +810,29 @@ describe("open file in preview browser", () => {
+   });
+ });
+ 
++it("opens an HTML file in the system browser", async () => {
++  using _settings = setup();
++  state.file = {
++    relativePath: "page.html",
++    contents: "<h1>page</h1>",
++    byteLength: 13,
++    truncated: false,
++  };
++  await using screen = await render(filePreview("page.html"));
++  const button = screen.getByRole("button", { name: "Open in system browser" });
++  await expect.element(button).toBeVisible();
++  const openExternal = vi.fn(async (_url: string) => true);
++  vi.stubGlobal("desktopBridge", { openExternal });
++  try {
++    await userEvent.click(button);
++    await vi.waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
++  } finally {
++    vi.unstubAllGlobals();
++  }
++  expect(openExternal.mock.calls[0]![0]).toMatch(/^http:\/\/environment\.test\//);
++  expect(state.openedBrowserUrls).toEqual([]);
++});
++
+ describe("workspace browser preview refresh", () => {
+   it.each([
+     {
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 62c9b8e77e..5f73b73dc1 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -60,7 +60,7 @@ import {
+   squashAtomCommandFailure,
+ } from "@t3tools/client-runtime/state/runtime";
+ import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
+-import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
++import { ExternalLinkIcon, FolderTree, Globe2, WrapTextIcon } from "lucide-react";
+ import * as Schema from "effect/Schema";
+ import {
+   lazy,
+@@ -75,7 +75,11 @@ import {
+   type RefObject,
+ } from "react";
+ 
+-import { isBrowserPreviewFile, openFileInPreview } from "~/browser/openFileInPreview";
++import {
++  isBrowserPreviewFile,
++  openFileInPreview,
++  openFileInSystemBrowser,
++} from "~/browser/openFileInPreview";
+ import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
+ import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
+ import { OpenInPicker } from "~/components/chat/OpenInPicker";
+@@ -1869,13 +1873,12 @@ function FilePreviewPanelContent({
+       : tableDelimiter
+         ? setRenderTablePreferred
+         : setRenderBrowserFilePreferred;
+-  const canOpenInBrowser =
+-    canOperatePreview &&
++  const canOpenInSystemBrowser =
+     previewPath !== null &&
+     attachment === undefined &&
+     !isVideo &&
+-    previewAvailable &&
+     isBrowserPreviewFile(previewPath);
++  const canOpenInBrowser = canOpenInSystemBrowser && canOperatePreview && previewAvailable;
+   // Navigating up preserves the file tab; retain the trail's path spelling to find its folder tab.
+   const navigateToFolder = (crumbPath: string) => {
+     const path =
+@@ -1963,17 +1966,21 @@ function FilePreviewPanelContent({
+     });
+   };
+ 
+-  const handleOpenInBrowser = () => {
+-    if (!canReadFiles || !canOperatePreview || !absolutePath || !environmentHttpBaseUrl) return;
++  const handleOpenInBrowser = (target: "preview" | "system") => {
++    if (!canReadFiles || !absolutePath || !environmentHttpBaseUrl) return;
++    if (target === "preview" && !canOperatePreview) return;
+     void (async () => {
+-      const result = await openFileInPreview({
++      const file = {
+         threadRef,
+         filePath: absolutePath,
+         workspaceRoot: cwd,
+         httpBaseUrl: environmentHttpBaseUrl,
+         createAssetUrl,
+-        openPreview,
+-      });
++      };
++      const result =
++        target === "system"
++          ? await openFileInSystemBrowser(file)
++          : await openFileInPreview({ ...file, openPreview });
+       if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
+         return;
+       }
+@@ -2109,11 +2116,19 @@ function FilePreviewPanelContent({
+           {canOpenInBrowser ? (
+             <FileSurfaceAction
+               label={gt`Open file in preview browser`}
+-              onPress={handleOpenInBrowser}
++              onPress={() => handleOpenInBrowser("preview")}
+             >
+               <Globe2 className="size-3.5" />
+             </FileSurfaceAction>
+           ) : null}
++          {canOpenInSystemBrowser ? (
++            <FileSurfaceAction
++              label={gt`Open in system browser`}
++              onPress={() => handleOpenInBrowser("system")}
++            >
++              <ExternalLinkIcon className="size-3.5" />
++            </FileSurfaceAction>
++          ) : null}
+           {handleSave ? (
+             <FileSurfaceAction label={gt`Save file`} onPress={handleSave}>
+               <DownloadIcon className="size-3.5" />
+diff --git a/apps/web/src/components/preview/PreviewMoreMenu.tsx b/apps/web/src/components/preview/PreviewMoreMenu.tsx
+index 606d1ed0a9..af7988a670 100644
+--- a/apps/web/src/components/preview/PreviewMoreMenu.tsx
++++ b/apps/web/src/components/preview/PreviewMoreMenu.tsx
+@@ -42,6 +42,7 @@ export interface PreviewMoreMenuActions {
+   readonly clearCache: () => void;
+   readonly openDevTools?: () => void;
+   readonly find?: () => void;
++  readonly openInSystemBrowser?: (() => void) | undefined;
+ }
+ 
+ interface Props {
+@@ -108,6 +109,11 @@ export function PreviewMoreMenu({
+             {findShortcutLabel ? <MenuShortcut>{findShortcutLabel}</MenuShortcut> : null}
+           </MenuItem>
+         ) : null}
++        {actions.openInSystemBrowser ? (
++          <MenuItem onClick={actions.openInSystemBrowser}>
++            <T>Open in system browser</T>
++          </MenuItem>
++        ) : null}
+         <MenuItem onClick={actions.hardReload} disabled={disabled}>
+           <T>Hard reload</T>
+         </MenuItem>
+diff --git a/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx b/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx
+index ae25447b86..c7d2b98f33 100644
+--- a/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx
++++ b/apps/web/src/components/preview/PreviewMoreMenu.zoom.browser.test.tsx
+@@ -55,3 +55,17 @@ it("disables only the zoom actions that cannot change the preview", async () =>
+   expect(zoomIn).not.toHaveBeenCalled();
+   expect(resetZoom).not.toHaveBeenCalled();
+ });
++
++it("opens the page in the system browser from the menu", async () => {
++  const noop = () => {};
++  const openInSystemBrowser = vi.fn();
++  await using screen = await render(
++    <PreviewMoreMenu enabled zoomFactor={1} colorScheme="system" deviceToolbarVisible={false}
++      onToggleDeviceToolbar={noop} profileName={undefined}
++      actions={{hardReload:noop,setColorScheme:noop,zoomOut:noop,zoomIn:noop,resetZoom:noop,clearCookies:noop,clearCache:noop,openInSystemBrowser}}
++    />,
++  );
++  await screen.getByRole("button",{name:"Preview menu"}).click();
++  await page.getByRole("menuitem",{name:"Open in system browser"}).click();
++  expect(openInSystemBrowser).toHaveBeenCalledOnce();
++});
+diff --git a/apps/web/src/components/preview/PreviewView.tsx b/apps/web/src/components/preview/PreviewView.tsx
+index 2af0f8d061..54b309fc71 100644
+--- a/apps/web/src/components/preview/PreviewView.tsx
++++ b/apps/web/src/components/preview/PreviewView.tsx
+@@ -1100,7 +1100,10 @@ export function PreviewView({
+                   runtimeTabId !== null &&
+                   (serverOwnsRendering || (desktopOverlay?.hasWebContents ?? false))
+                 }
+-                actions={moreMenuActions}
++                actions={{
++                  ...moreMenuActions,
++                  openInSystemBrowser: tabId && url ? handleOpenInBrowser : undefined,
++                }}
+                 {...(moveTarget
+                   ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
+                   : {})}

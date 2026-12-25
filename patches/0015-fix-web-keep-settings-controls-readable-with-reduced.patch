@@ -1,0 +1,311 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 15:27:27 +0800
+Subject: [PATCH] fix(web): keep settings controls readable with reduced
+ transparency
+
+Preserve validation feedback, visible switches and nested groups across appearance modes, including accessible errors in the model editor.
+---
+ .../CustomModelEditor.glass.browser.test.tsx  | 10 ++--
+ .../DeviceHostEditor.browser.test.tsx         | 16 +++--
+ .../LabsSettingsPanel.browser.test.tsx        | 14 ++++-
+ .../settings/ProviderModelsSection.tsx        |  3 +-
+ .../settings/SettingsGroup.browser.test.tsx   | 22 +++++++
+ .../glassReadability.browser.test.tsx         |  2 +-
+ apps/web/src/workspace/liquidGlass.css        | 59 +++++++++----------
+ 7 files changed, 80 insertions(+), 46 deletions(-)
+
+diff --git a/apps/web/src/components/settings/CustomModelEditor.glass.browser.test.tsx b/apps/web/src/components/settings/CustomModelEditor.glass.browser.test.tsx
+index 5048ebaee5..e745bb4bdb 100644
+--- a/apps/web/src/components/settings/CustomModelEditor.glass.browser.test.tsx
++++ b/apps/web/src/components/settings/CustomModelEditor.glass.browser.test.tsx
+@@ -58,14 +58,14 @@ it("keeps the real custom model editor fields in the active surface style while
+     (name.element() as HTMLInputElement).blur();
+     html.dataset.uiStyle = "liquid-glass";
+     expect(getComputedStyle(control).borderRadius).not.toBe(flatRadius);
+-    expect(alpha(getComputedStyle(control).backgroundColor)).toBeLessThan(255);
++    await expect.poll(() => alpha(getComputedStyle(control).backgroundColor)).toBeLessThan(255);
+     expect(panel).not.toBeNull();
+     await expect.element(name).toHaveValue("Synthetic benchmark");
+     html.classList.add("dark");
+-    expect(alpha(getComputedStyle(control).backgroundColor)).toBeLessThan(255);
++    await expect.poll(() => alpha(getComputedStyle(control).backgroundColor)).toBeLessThan(255);
+     html.dataset.reducedTransparency = "true";
+-    expect(alpha(getComputedStyle(control).backgroundColor)).toBe(255);
+-    expect(alpha(getComputedStyle(panel!).backgroundColor)).toBe(255);
++    await expect.poll(() => alpha(getComputedStyle(control).backgroundColor)).toBe(255);
++    await expect.poll(() => alpha(getComputedStyle(panel!).backgroundColor)).toBe(255);
+     html.dataset.uiStyle = "flat";
+     expect(getComputedStyle(control).borderRadius).toBe(flatRadius);
+     await name.click();
+@@ -80,4 +80,4 @@ it("keeps the real custom model editor fields in the active surface style while
+     else html.setAttribute("data-reduced-transparency", transparency);
+     html.classList.toggle("dark", wasDark);
+   }
+-}, 30000);
++});
+diff --git a/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx b/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx
+index 87cdc54c5a..a6d854e093 100644
+--- a/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx
++++ b/apps/web/src/components/settings/DeviceHostEditor.browser.test.tsx
+@@ -52,11 +52,15 @@ it("keeps device-host fields consistent in glass without sending any connection
+     const canvas = document.createElement("canvas");
+     canvas.width = canvas.height = 1;
+     const ctx = canvas.getContext("2d")!;
+-    ctx.fillStyle = getComputedStyle(
+-      address.element().closest('[data-slot="input-control"]')!,
+-    ).backgroundColor;
+-    ctx.fillRect(0, 0, 1, 1);
+-    expect(ctx.getImageData(0, 0, 1, 1).data[3]).toBe(255);
++    const control = address.element().closest('[data-slot="input-control"]')!;
++    await expect
++      .poll(() => {
++        ctx.clearRect(0, 0, 1, 1);
++        ctx.fillStyle = getComputedStyle(control).backgroundColor;
++        ctx.fillRect(0, 0, 1, 1);
++        return ctx.getImageData(0, 0, 1, 1).data[3];
++      })
++      .toBe(255);
+     html.dataset.uiStyle = "flat";
+     expect(getComputedStyle(address.element()).borderRadius).toBe(flat);
+     await submit.click();
+@@ -70,4 +74,4 @@ it("keeps device-host fields consistent in glass without sending any connection
+     if (transparency === null) html.removeAttribute("data-reduced-transparency");
+     else html.setAttribute("data-reduced-transparency", transparency);
+   }
+-}, 25000);
++});
+diff --git a/apps/web/src/components/settings/LabsSettingsPanel.browser.test.tsx b/apps/web/src/components/settings/LabsSettingsPanel.browser.test.tsx
+index f5c87f0909..b667e8dcd1 100644
+--- a/apps/web/src/components/settings/LabsSettingsPanel.browser.test.tsx
++++ b/apps/web/src/components/settings/LabsSettingsPanel.browser.test.tsx
+@@ -1,5 +1,9 @@
+ import "~/index.css";
+-import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
++import {
++  DEFAULT_CLIENT_SETTINGS,
++  DEFAULT_UNIFIED_SETTINGS,
++  type UnifiedSettings,
++} from "@t3tools/contracts/settings";
+ import { expect, it, vi } from "vite-plus/test";
+ import { page, userEvent } from "vite-plus/test/browser";
+ import { render } from "../../../test/render";
+@@ -10,6 +14,14 @@ const state = vi.hoisted(() => ({
+   save: vi.fn(),
+   listeners: new Set<() => void>(),
+ }));
++vi.mock(import("~/hooks/useSettings"), async (original) => ({
++  ...(await original()),
++  useClientSettingsHydrationStatus: () => "ready",
++  useClientSettings: ((selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => unknown) => {
++    const settings = { ...DEFAULT_CLIENT_SETTINGS, labsWarningAccepted: true };
++    return selector ? selector(settings) : settings;
++  }) as never,
++}));
+ vi.mock(import("./useScopedSettings"), async (original) => {
+   const { useSyncExternalStore } = await import("react");
+   const subscribe = (fn: () => void) => {
+diff --git a/apps/web/src/components/settings/ProviderModelsSection.tsx b/apps/web/src/components/settings/ProviderModelsSection.tsx
+index aa726efb8d..55f424fbfd 100644
+--- a/apps/web/src/components/settings/ProviderModelsSection.tsx
++++ b/apps/web/src/components/settings/ProviderModelsSection.tsx
+@@ -538,8 +538,7 @@ export function ProviderModelsSection({
+       {canAddCustomModel && isAdding ? (
+         <p
+           id={customModelErrorId}
+-          aria-live="polite"
+-          aria-atomic="true"
++          role="alert"
+           className={cn("text-xs text-destructive", error && "mt-2")}
+         >
+           {error}
+diff --git a/apps/web/src/components/settings/SettingsGroup.browser.test.tsx b/apps/web/src/components/settings/SettingsGroup.browser.test.tsx
+index 6dbe3cdedf..82617a6e63 100644
+--- a/apps/web/src/components/settings/SettingsGroup.browser.test.tsx
++++ b/apps/web/src/components/settings/SettingsGroup.browser.test.tsx
+@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
+ import { page } from "vite-plus/test/browser";
+ import "~/index.css";
+ import { render } from "../../../test/render";
++import { Switch } from "../ui/switch";
+ import { SettingsGroup } from "./SettingsGroup";
+ 
+ it.each(["light", "dark"] as const)(
+@@ -60,3 +61,24 @@ it.each(["light", "dark"] as const)(
+     }
+   },
+ );
++
++it("keeps the switch thumb visible when transparency is reduced", async () => {
++  const root = document.documentElement;
++  const style = root.getAttribute("data-ui-style");
++  const transparency = root.getAttribute("data-reduced-transparency");
++  root.dataset.uiStyle = "liquid-glass";
++  root.dataset.reducedTransparency = "true";
++  try {
++    await using screen = await render(<Switch aria-label="Example" />);
++    const thumb = screen
++      .getByRole("switch", { name: "Example" })
++      .element()
++      .querySelector('[data-slot="switch-thumb"]')!;
++    await expect.poll(() => getComputedStyle(thumb).backgroundColor).toBe("rgb(255, 255, 255)");
++  } finally {
++    if (style === null) root.removeAttribute("data-ui-style");
++    else root.setAttribute("data-ui-style", style);
++    if (transparency === null) root.removeAttribute("data-reduced-transparency");
++    else root.setAttribute("data-reduced-transparency", transparency);
++  }
++});
+diff --git a/apps/web/src/workspace/glassReadability.browser.test.tsx b/apps/web/src/workspace/glassReadability.browser.test.tsx
+index 9062c2362e..eb30ee6a6c 100644
+--- a/apps/web/src/workspace/glassReadability.browser.test.tsx
++++ b/apps/web/src/workspace/glassReadability.browser.test.tsx
+@@ -96,7 +96,7 @@ it("keeps content cards opaque when transparency is reduced", async () => {
+     },
+   };
+   updateUiStylePreferences({ uiStyle: "liquid-glass", reducedTransparency: true });
+-  await using screen = await render(<div data-settings-group-variant="default">Preferences</div>);
++  await using screen = await render(<div data-settings-group-variant="grouped">Preferences</div>);
+   const style = getComputedStyle(screen.getByText("Preferences").element());
+   expect(style.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+   expect(style.backgroundImage).toBe("none");
+diff --git a/apps/web/src/workspace/liquidGlass.css b/apps/web/src/workspace/liquidGlass.css
+index 1730bfdaaa..fb64ea35f2 100644
+--- a/apps/web/src/workspace/liquidGlass.css
++++ b/apps/web/src/workspace/liquidGlass.css
+@@ -831,14 +831,12 @@ select[data-space-lead-select] {
+   transition-property: none;
+ }
+ 
+-html[data-ui-style="liquid-glass"] select[data-space-lead-select],
+-html[data-ui-style="liquid-glass"] select[data-review-select] {
++html[data-ui-style="liquid-glass"] select[data-space-lead-select] {
+   border-color: var(--lg-border-outer);
+   border-radius: var(--lg-radius-control);
+ }
+ 
+ html[data-ui-style="liquid-glass"] select[data-fleet-host-filter]:focus-visible,
+-html[data-ui-style="liquid-glass"] select[data-review-select]:focus-visible,
+ html[data-ui-style="liquid-glass"] select[data-space-lead-select]:focus-visible,
+ html[data-ui-style="liquid-glass"] input[data-fleet-search]:focus-visible {
+   outline: 2px solid var(--ring);
+@@ -1381,7 +1379,8 @@ html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
+       );
+     --lg-card-edge:
+       inset 0 1px 0 rgb(255 255 255 / 20%), inset 0 0 0 1px rgb(255 255 255 / 6%),
+-      0 0 0 0.5px rgb(0 0 0 / 60%), 0 9px 24px -16px rgb(0 0 0 / 65%);
++      inset 0 -1px 0 rgb(255 255 255 / 5%), 0 0 0 0.5px rgb(0 0 0 / 60%),
++      0 9px 24px -16px rgb(0 0 0 / 65%);
+     --lg-card-edge-hover:
+       inset 0 1px 0 rgb(255 255 255 / 26%), inset 0 0 0 1px rgb(255 255 255 / 9%),
+       0 0 0 0.5px rgb(0 0 0 / 65%), 0 14px 32px -18px rgb(0 0 0 / 72%);
+@@ -1418,17 +1417,21 @@ html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"])
+ }
+ 
+ html[data-ui-style="liquid-glass"][data-reduced-transparency="true"] {
+-  --lg-fill: var(--muted);
+-  --lg-fill-hover: var(--accent);
+-  --lg-fill-quiet: var(--muted);
++  --lg-fill: color-mix(in srgb, var(--foreground) 7%, var(--card));
++  --lg-fill-hover: color-mix(in srgb, var(--foreground) 11%, var(--card));
++  --lg-fill-quiet: color-mix(in srgb, var(--foreground) 4%, var(--card));
++  --lg-thumb: #ffffff;
++  --lg-content-shadow: var(--lg-shadow-standard);
+   --lg-ambient-bg: var(--background);
+ }
+ 
+ @media (prefers-reduced-transparency: reduce) {
+   html[data-ui-style="liquid-glass"] {
+-    --lg-fill: var(--muted);
+-    --lg-fill-hover: var(--accent);
+-    --lg-fill-quiet: var(--muted);
++    --lg-fill: color-mix(in srgb, var(--foreground) 7%, var(--card));
++    --lg-fill-hover: color-mix(in srgb, var(--foreground) 11%, var(--card));
++    --lg-fill-quiet: color-mix(in srgb, var(--foreground) 4%, var(--card));
++    --lg-thumb: #ffffff;
++    --lg-content-shadow: var(--lg-shadow-standard);
+     --lg-ambient-bg: var(--background);
+   }
+ }
+@@ -1490,7 +1493,8 @@ html[data-ui-style="liquid-glass"]
+   box-shadow: var(--lg-card-edge-hover, var(--lg-content-shadow));
+ }
+ 
+-html[data-ui-style="liquid-glass"] [data-settings-group-variant] {
++html[data-ui-style="liquid-glass"]
++  [data-settings-group-variant="grouped"]:not(:where([data-provider-detail] *)) {
+   border-color: transparent;
+   background-color: var(--lg-card-base, var(--card));
+   background-image: var(--lg-card-fill, none);
+@@ -1531,8 +1535,7 @@ html[data-ui-style="liquid-glass"]
+     [data-home-project-filter],
+     [data-space-lead-select],
+     [data-fleet-host-filter],
+-    [data-fleet-search],
+-    [data-review-select]
++    [data-fleet-search]
+   ) {
+   border-color: transparent !important;
+   border-radius: 10px;
+@@ -1543,6 +1546,14 @@ html[data-ui-style="liquid-glass"]
+     box-shadow var(--lg-transition);
+ }
+ 
++html[data-ui-style="liquid-glass"]
++  :is([data-slot="input-control"], [data-slot="textarea-control"]):has([aria-invalid="true"]),
++html[data-ui-style="liquid-glass"] [data-slot="select-trigger"][aria-invalid="true"],
++html[data-ui-style="liquid-glass"]
++  :is(input, select, textarea)[class*="border"][aria-invalid="true"] {
++  border-color: color-mix(in oklab, var(--destructive) 64%, transparent) !important;
++}
++
+ html[data-ui-style="liquid-glass"]
+   :is([data-slot="input-control"], [data-slot="textarea-control"])::before {
+   box-shadow: none !important;
+@@ -1556,8 +1567,7 @@ html[data-ui-style="liquid-glass"]
+         [data-home-project-filter],
+         [data-space-lead-select],
+         [data-fleet-host-filter],
+-        [data-fleet-search],
+-        [data-review-select]
++        [data-fleet-search]
+       )
+   ):focus-within {
+   background-color: var(--lg-surface-card) !important;
+@@ -1627,7 +1637,9 @@ html[data-ui-style="liquid-glass"]
+   [role="radiogroup"]:where([data-activity-filter], .inline-flex, .rounded-lg)
+   [role="radio"][aria-checked="true"],
+ html[data-ui-style="liquid-glass"] [data-slot="toggle"]:is([data-pressed], [aria-pressed="true"]),
+-html[data-ui-style="liquid-glass"] .ade-workspace-canvas [aria-pressed="true"],
++html[data-ui-style="liquid-glass"]
++  .ade-workspace-canvas
++  [aria-pressed="true"]:not([data-board-card]),
+ html[data-ui-style="liquid-glass"] [data-glass-highlight].bg-background {
+   border-radius: 999px;
+   background-color: var(--lg-surface-pill-active) !important;
+@@ -1867,13 +1879,6 @@ html[data-ui-style="liquid-glass"] [data-activity-filter] [aria-checked="true"]
+   box-shadow: none !important;
+ }
+ 
+-html[data-ui-style="liquid-glass"]
+-  .ade-workspace-canvas:has([data-review-select])
+-  > .ade-page-header {
+-  width: min(calc(100% - 48px), 56rem);
+-  margin-inline: auto;
+-}
+-
+ @media not (prefers-reduced-transparency: reduce) {
+   html[data-ui-style="liquid-glass"]:not([data-reduced-transparency="true"]) {
+     & [data-thread-details-panel="inline"] [data-thread-details-card].dropdown-glass {
+@@ -1950,11 +1955,3 @@ html[data-ui-style="liquid-glass"]
+     }
+   }
+ }
+-
+-@media (max-width: 767px) {
+-  html[data-ui-style="liquid-glass"]
+-    .ade-workspace-canvas:has([data-review-select])
+-    > .ade-page-header {
+-    width: calc(100% - 24px);
+-  }
+-}

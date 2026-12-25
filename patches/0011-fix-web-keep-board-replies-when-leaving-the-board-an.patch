@@ -1,0 +1,512 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:07:23 +0800
+Subject: [PATCH] fix(web): keep board replies when leaving the board and drop
+ stale notices
+
+Opening a thread from the decision strip unmounted the board and threw away a
+half-written reply. Drafts now live outside the board and last until the window
+closes. A reply that is still being sent stays locked after leaving, so the kept
+draft cannot be sent twice; an unconfirmed one unlocks once its thread is opened.
+
+The ignored and snoozed notices now disappear when the project changes, or when
+the request is restored or handled elsewhere.
+---
+ .../BoardDecisionAndSettings.browser.test.tsx |  79 +++++++++++
+ apps/web/src/workspace/BoardDecisionStrip.tsx | 124 ++++++++----------
+ apps/web/src/workspace/boardReplyState.ts     |  87 ++++++++++++
+ 3 files changed, 222 insertions(+), 68 deletions(-)
+ create mode 100644 apps/web/src/workspace/boardReplyState.ts
+
+diff --git a/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx b/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx
+index 2c6f6ed3f7..8b9e61d701 100644
+--- a/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx
++++ b/apps/web/src/workspace/BoardDecisionAndSettings.browser.test.tsx
+@@ -37,6 +37,7 @@ import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+ import { Route as agentBoardFileRoute } from "../routes/_chat.agent-board";
+ import { Route as homeFileRoute } from "../routes/_chat.home";
+ import { Route as spacesFileRoute } from "../routes/_chat.spaces";
++import { resetBoardReplyStateForTests } from "./boardReplyState";
+ import { decisionRequestDismissKey, DISMISSED_STORAGE_KEY } from "./decisionQueue";
+ import { parseHarnessState } from "./harnessStore";
+ import { resetQuickAskDraftStoreForTests } from "./QuickAskBar";
+@@ -260,6 +261,7 @@ vi.mock("../state/use-orchestration-command", () => ({
+ }));
+ 
+ function makeRouter(initialEntry: string) {
++  resetBoardReplyStateForTests();
+   const root = createRootRoute({ component: Outlet });
+   const shell = createRoute({ getParentRoute: () => root, id: "_chat", component: Outlet });
+   const board = createRoute({
+@@ -686,6 +688,7 @@ async function renderQuestionBoard(mode: "two" | "mixed") {
+   const board = screen.getByRole("region", { name: "Needs you" });
+   return {
+     screen,
++    router,
+     board,
+     registry,
+     refresh,
+@@ -1101,6 +1104,82 @@ it("does not treat a confirmed command rejection as an unconfirmed response", as
+   expect(respondToApproval.mock.calls).toHaveLength(count + 1);
+ });
+ 
++async function leaveBoardAndReturn(harness: Awaited<ReturnType<typeof renderQuestionBoard>>) {
++  await harness.card("first").getByRole("button", { name: "Open thread", exact: true }).click();
++  await expect.element(harness.screen.getByText("Thread view")).toBeVisible();
++  harness.router.history.back();
++  await expect.element(harness.card("first")).toBeVisible();
++}
++
++it("keeps Board reply drafts with their requests after opening a thread and returning", async () => {
++  await page.viewport(1280, 820);
++  await using harness = await renderQuestionBoard("two");
++  await harness.card("first").getByPlaceholder(replyInput).fill("Half-written reply");
++  await leaveBoardAndReturn(harness);
++  await expect
++    .element(harness.card("first").getByPlaceholder(replyInput))
++    .toHaveValue("Half-written reply");
++  await expect.element(harness.card("second").getByPlaceholder(replyInput)).toHaveValue("");
++});
++
++it("keeps an in-flight reply locked after leaving the Board, and unlocks an unconfirmed one once its thread was opened", async () => {
++  await page.viewport(1280, 820);
++  await using harness = await renderQuestionBoard("two");
++  const first = harness.card("first");
++  const reply = first.getByRole("button", { name: "Reply", exact: true });
++  const result = Promise.withResolvers<ReturnType<typeof syntheticUnconfirmedResponse>>();
++  const count = respondToUserInput.mock.calls.length;
++  respondToUserInput.mockImplementationOnce(() => result.promise);
++  try {
++    await first.getByPlaceholder(replyInput).fill("Sent once");
++    await reply.click();
++    await leaveBoardAndReturn(harness);
++    await expect.element(first.getByPlaceholder(replyInput)).toHaveValue("Sent once");
++    await expect.element(reply).toBeDisabled();
++    expect(respondToUserInput.mock.calls).toHaveLength(count + 1);
++    result.resolve(syntheticUnconfirmedResponse());
++    await expect.element(first.getByText(unconfirmedMessage)).toBeVisible();
++    await leaveBoardAndReturn(harness);
++    await expect.element(first.getByText(unconfirmedMessage)).not.toBeInTheDocument();
++    await expect.element(reply).toBeEnabled();
++  } finally {
++    result.resolve(syntheticUnconfirmedResponse());
++  }
++});
++
++it("drops the ignored notice after switching project or once the request ends elsewhere", async () => {
++  await page.viewport(1280, 820);
++  await using harness = await renderQuestionBoard("mixed");
++  const approval = harness.board.getByRole("article").filter({ hasText: "git status" });
++  const notice = harness.board.getByText('Ignored "Deploy verification thread".');
++  const pickProject = async (from: string, to: RegExp) => {
++    await harness.screen.getByRole("combobox", { name: from, exact: true }).click();
++    await page.getByRole("listbox").getByRole("option", { name: to }).click();
++  };
++  await approval.getByRole("button", { name: "Ignore", exact: true }).click();
++  await expect.element(notice).toBeVisible();
++  await pickProject("Alpha Workspace", /Beta Workspace/);
++  await expect.element(harness.board.getByText("Beta review thread")).toBeVisible();
++  await expect.element(notice).not.toBeInTheDocument();
++  await pickProject("Beta Workspace", /Alpha Workspace/);
++  await expect.element(harness.card("first")).toBeVisible();
++  await expect.element(notice).not.toBeInTheDocument();
++
++  await harness.board.getByRole("button", { name: "Restore ignored (1)", exact: true }).click();
++  await approval.getByRole("button", { name: "Ignore", exact: true }).click();
++  await expect.element(notice).toBeVisible();
++  const resolved = fixture.resolved;
++  if (!resolved) throw new Error("Missing Board request fixture");
++  const release = harness.registry.mount(resolved);
++  try {
++    harness.registry.set(resolved, "resolved");
++    await expect.element(notice).not.toBeInTheDocument();
++    await expect.element(harness.card("first")).toBeVisible();
++  } finally {
++    release();
++  }
++});
++
+ it("offers a local append on the Board without opening a new thread or losing the existing attachment", async () => {
+   await page.viewport(960, 840);
+   resetQuickAskDraftStoreForTests();
+diff --git a/apps/web/src/workspace/BoardDecisionStrip.tsx b/apps/web/src/workspace/BoardDecisionStrip.tsx
+index 01ad2dff31..567006c618 100644
+--- a/apps/web/src/workspace/BoardDecisionStrip.tsx
++++ b/apps/web/src/workspace/BoardDecisionStrip.tsx
+@@ -54,6 +54,7 @@ import {
+   threadEnvironment,
+ } from "../state/threads";
+ import { useOrchestrationCommand } from "../state/use-orchestration-command";
++import { boardReplyDrafts, boardResponseStates, type BoardResponseState } from "./boardReplyState";
+ import {
+   decisionRequestDismissKey,
+   dismissDecisionKey,
+@@ -129,33 +130,8 @@ const boardDecisionsAtom = Atom.family((projectFilterKey: string) =>
+   }).pipe(Atom.setIdleTTL(0)),
+ );
+ 
+-// Board-lifetime state: hiding a card must not erase its draft or unlock an in-flight request.
+-function createBoardKeyedState<T>(initialValue: T) {
+-  const values = new Map<string, T>();
+-  const listeners = new Map<string, Set<() => void>>();
+-  return {
+-    get: (key: string) => values.get(key) ?? initialValue,
+-    subscribe(key: string, listener: () => void) {
+-      const subscribers = listeners.get(key) ?? new Set<() => void>();
+-      subscribers.add(listener);
+-      listeners.set(key, subscribers);
+-      return () => {
+-        subscribers.delete(listener);
+-        if (subscribers.size === 0) listeners.delete(key);
+-      };
+-    },
+-    set(key: string, value: T) {
+-      if ((values.get(key) ?? initialValue) === value) return;
+-      if (value !== initialValue) values.set(key, value);
+-      else values.delete(key);
+-      for (const listener of listeners.get(key) ?? []) listener();
+-    },
+-  };
+-}
+-
+ const emptyReply = () => "";
+-type ResponseState = "idle" | "sending" | "unconfirmed" | "acknowledged";
+-const idleResponse = (): ResponseState => "idle";
++const idleResponse = (): BoardResponseState => "idle";
+ const boardReplyKey = (
+   environmentId: EnvironmentId,
+   threadId: ThreadId,
+@@ -166,8 +142,6 @@ const boardReplyKey = (
+ function BoardThreadDecisionCard({
+   item,
+   subtitle,
+-  replyDrafts,
+-  pendingResponses,
+   onReceipt,
+   onDismiss,
+   onSnooze,
+@@ -175,8 +149,6 @@ function BoardThreadDecisionCard({
+ }: {
+   readonly item: BoardDecision;
+   readonly subtitle: string;
+-  readonly replyDrafts: ReturnType<typeof createBoardKeyedState<string>>;
+-  readonly pendingResponses: ReturnType<typeof createBoardKeyedState<ResponseState>>;
+   readonly onReceipt: (
+     message: string,
+     target?: { environmentId: EnvironmentId; threadId: ThreadId },
+@@ -196,8 +168,8 @@ function BoardThreadDecisionCard({
+   });
+ 
+   const subscribePending = (listener: () => void) =>
+-    pendingResponses.subscribe(effectiveDismissKey, listener);
+-  const readPending = () => pendingResponses.get(effectiveDismissKey);
++    boardResponseStates.subscribe(effectiveDismissKey, listener);
++  const readPending = () => boardResponseStates.get(effectiveDismissKey);
+   const responseState = useSyncExternalStore(subscribePending, readPending, idleResponse);
+   const busy = responseState === "sending";
+   const unconfirmed = responseState === "unconfirmed";
+@@ -216,29 +188,35 @@ function BoardThreadDecisionCard({
+       ? boardReplyKey(environmentId, threadId, activeUserInput.requestId, firstQuestion.id)
+       : null;
+   const subscribe = (listener: () => void) =>
+-    customReplyKey ? replyDrafts.subscribe(customReplyKey, listener) : () => {};
+-  const readReply = () => (customReplyKey ? replyDrafts.get(customReplyKey) : "");
++    customReplyKey ? boardReplyDrafts.subscribe(customReplyKey, listener) : () => {};
++  const readReply = () => (customReplyKey ? boardReplyDrafts.get(customReplyKey) : "");
+   const customReply = useSyncExternalStore(subscribe, readReply, emptyReply);
+ 
++  const openRequestThread = () => {
++    // The unconfirmed notice asks for this check, so a retry is allowed after it.
++    if (readPending() === "unconfirmed") boardResponseStates.set(effectiveDismissKey, "idle");
++    onOpenThread(environmentId, threadId);
++  };
++
+   async function runResponse<T extends AtomCommandResult<unknown, unknown>>(
+     send: () => Promise<T>,
+   ): Promise<{ result: T } | null> {
+     // Request-scoped state also survives a project switch or collapsing the strip.
+     if (readPending() !== "idle") return null;
+-    pendingResponses.set(effectiveDismissKey, "sending");
++    boardResponseStates.set(effectiveDismissKey, "sending");
+     try {
+       setErrorText(null);
+       const result = await send();
+       if (isAtomCommandInterrupted(result) || isAtomCommandOutcomeUnknown(result)) {
+-        pendingResponses.set(effectiveDismissKey, "unconfirmed");
++        boardResponseStates.set(effectiveDismissKey, "unconfirmed");
+         return null;
+       }
+       // A successful command can precede the host's updated pending-request projection.
+       // Retain the per-request lock until that request leaves the list; never send it again.
+-      if (result._tag === "Success") pendingResponses.set(effectiveDismissKey, "acknowledged");
++      if (result._tag === "Success") boardResponseStates.set(effectiveDismissKey, "acknowledged");
+       return { result };
+     } finally {
+-      if (readPending() === "sending") pendingResponses.set(effectiveDismissKey, "idle");
++      if (readPending() === "sending") boardResponseStates.set(effectiveDismissKey, "idle");
+     }
+   }
+ 
+@@ -276,7 +254,7 @@ function BoardThreadDecisionCard({
+     const trimmed = answer.trim();
+     if (!trimmed) return;
+     const draftKey = boardReplyKey(environmentId, threadId, requestId, questionId);
+-    const submittedDraft = replyDrafts.get(draftKey);
++    const submittedDraft = boardReplyDrafts.get(draftKey);
+     const response = await runResponse(() =>
+       respondToUserInput({
+         environmentId,
+@@ -290,7 +268,7 @@ function BoardThreadDecisionCard({
+       setErrorText(thrownErrorMessage(error, m) ?? gt`Failed to submit response.`);
+       return;
+     }
+-    if (replyDrafts.get(draftKey) === submittedDraft) replyDrafts.set(draftKey, "");
++    if (boardReplyDrafts.get(draftKey) === submittedDraft) boardReplyDrafts.set(draftKey, "");
+     onReceipt(gt`Sent reply to "${item.title}".`, { environmentId, threadId });
+   };
+ 
+@@ -321,12 +299,7 @@ function BoardThreadDecisionCard({
+         </div>
+ 
+         <div className="flex shrink-0 items-center gap-1">
+-          <Button
+-            type="button"
+-            size="xs"
+-            variant="outline"
+-            onClick={() => onOpenThread(environmentId, threadId)}
+-          >
++          <Button type="button" size="xs" variant="outline" onClick={openRequestThread}>
+             <span>{gt`Open thread`}</span>
+             <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+           </Button>
+@@ -411,12 +384,7 @@ function BoardThreadDecisionCard({
+                 <p className="mt-0.5 truncate text-muted-foreground">{firstQuestion.question}</p>
+               ) : null}
+             </div>
+-            <Button
+-              type="button"
+-              size="xs"
+-              variant="outline"
+-              onClick={() => onOpenThread(environmentId, threadId)}
+-            >
++            <Button type="button" size="xs" variant="outline" onClick={openRequestThread}>
+               <span>{gt`Answer in thread`}</span>
+               <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+             </Button>
+@@ -464,7 +432,8 @@ function BoardThreadDecisionCard({
+                   size="sm"
+                   value={customReply}
+                   onChange={(event) => {
+-                    if (customReplyKey) replyDrafts.set(customReplyKey, event.currentTarget.value);
++                    if (customReplyKey)
++                      boardReplyDrafts.set(customReplyKey, event.currentTarget.value);
+                   }}
+                   placeholder={gt`Write a quick reply...`}
+                   disabled={busy || acknowledged || !canOperate || userInputUnavailable}
+@@ -523,13 +492,14 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+   const snoozedUntilByKey = useSnoozedDecisions();
+ 
+   const [collapsed, setCollapsed] = useState(false);
+-  const [replyDrafts] = useState(() => createBoardKeyedState(""));
+-  const [pendingResponses] = useState(() => createBoardKeyedState<ResponseState>("idle"));
+   const [receipt, setReceipt] = useState<{
+     readonly message: string;
+-    readonly undoDismissKey?: string | undefined;
++    readonly projectFilterKey: string;
++    /** Set for an ignored or snoozed request: the notice only holds while that is still true. */
++    readonly hiddenKey?: string | undefined;
+     readonly target?: { environmentId: EnvironmentId; threadId: ThreadId } | undefined;
+   } | null>(null);
++  if (receipt && receipt.projectFilterKey !== projectFilterKey) setReceipt(null);
+ 
+   const envLabel = projectEnvironmentLabels(projects, environmentIdentities);
+   const projectLabelByKey = new Map(
+@@ -551,10 +521,22 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+     else actionItems.push(item);
+   }
+ 
++  const visibleReceipt =
++    receipt?.projectFilterKey === projectFilterKey &&
++    (!receipt.hiddenKey ||
++      ignoredKeys.includes(receipt.hiddenKey) ||
++      snoozedKeys.includes(receipt.hiddenKey))
++      ? receipt
++      : null;
++  const undoKey =
++    visibleReceipt?.hiddenKey && ignoredKeys.includes(visibleReceipt.hiddenKey)
++      ? visibleReceipt.hiddenKey
++      : null;
++  const receiptTarget = visibleReceipt?.target;
+   const activeSnoozedCount = snoozedKeys.length;
+   const activeDismissedCount = ignoredKeys.length;
+   const hasRestoreControls = activeSnoozedCount > 0 || activeDismissedCount > 0;
+-  if (actionItems.length === 0 && !hasRestoreControls && !receipt) {
++  if (actionItems.length === 0 && !hasRestoreControls && !visibleReceipt) {
+     return null;
+   }
+ 
+@@ -627,35 +609,35 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+         </div>
+       </div>
+ 
+-      {receipt ? (
++      {visibleReceipt ? (
+         <div
+           role="status"
+           className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/85 px-3 py-1.5 text-xs"
+         >
+           <span className="flex items-center gap-1.5 text-foreground">
+             <CheckCircle2Icon aria-hidden="true" className="size-3.5 text-primary" />
+-            <span>{receipt.message}</span>
++            <span>{visibleReceipt.message}</span>
+           </span>
+           <div className="flex items-center gap-1.5">
+-            {receipt.undoDismissKey && ignoredKeys.includes(receipt.undoDismissKey) ? (
++            {undoKey ? (
+               <Button
+                 type="button"
+                 size="xs"
+                 variant="ghost"
+                 onClick={() => {
+-                  restoreDecisionKey(receipt.undoDismissKey!);
++                  restoreDecisionKey(undoKey);
+                   setReceipt(null);
+                 }}
+               >
+                 {gt`Undo`}
+               </Button>
+             ) : null}
+-            {receipt.target ? (
++            {receiptTarget ? (
+               <Button
+                 type="button"
+                 size="xs"
+                 variant="ghost"
+-                onClick={() => openThread(receipt.target!.environmentId, receipt.target!.threadId)}
++                onClick={() => openThread(receiptTarget.environmentId, receiptTarget.threadId)}
+               >
+                 {gt`Open thread`}
+               </Button>
+@@ -679,18 +661,24 @@ export function BoardDecisionStrip({ projectFilterKey }: { readonly projectFilte
+             <BoardThreadDecisionCard
+               key={item.dismissKey}
+               item={item}
+-              replyDrafts={replyDrafts}
+-              pendingResponses={pendingResponses}
+               subtitle={projectLabelByKey.get(`${item.environmentId}:${item.projectId}`) ?? ""}
+               onOpenThread={openThread}
+-              onReceipt={(message, target) => setReceipt({ message, target })}
++              onReceipt={(message, target) => setReceipt({ message, target, projectFilterKey })}
+               onDismiss={(key) => {
+                 dismissDecisionKey(key);
+-                setReceipt({ message: gt`Ignored "${item.title}".`, undoDismissKey: key });
++                setReceipt({
++                  message: gt`Ignored "${item.title}".`,
++                  projectFilterKey,
++                  hiddenKey: key,
++                });
+               }}
+               onSnooze={(key, durationMs) => {
+                 snoozeDecisionKey(key, durationMs);
+-                setReceipt({ message: gt`Snoozed "${item.title}" for 1h.` });
++                setReceipt({
++                  message: gt`Snoozed "${item.title}" for 1h.`,
++                  projectFilterKey,
++                  hiddenKey: key,
++                });
+               }}
+             />
+           ))}
+diff --git a/apps/web/src/workspace/boardReplyState.ts b/apps/web/src/workspace/boardReplyState.ts
+new file mode 100644
+index 0000000000..42a4a7b676
+--- /dev/null
++++ b/apps/web/src/workspace/boardReplyState.ts
+@@ -0,0 +1,87 @@
++const DRAFTS_STORAGE_KEY = "t3code:board-decision:reply-drafts:v1";
++const MAX_STORED_DRAFTS = 50;
++
++export type BoardResponseState = "idle" | "sending" | "unconfirmed" | "acknowledged";
++
++function createKeyedState<T>(
++  initialValue: T,
++  values = new Map<string, T>(),
++  onChange?: (values: ReadonlyMap<string, T>) => void,
++) {
++  const listeners = new Map<string, Set<() => void>>();
++  return {
++    get: (key: string) => values.get(key) ?? initialValue,
++    subscribe(key: string, listener: () => void) {
++      const subscribers = listeners.get(key) ?? new Set<() => void>();
++      subscribers.add(listener);
++      listeners.set(key, subscribers);
++      return () => {
++        subscribers.delete(listener);
++        if (subscribers.size === 0) listeners.delete(key);
++      };
++    },
++    set(key: string, value: T) {
++      if ((values.get(key) ?? initialValue) === value) return;
++      if (value !== initialValue) values.set(key, value);
++      else values.delete(key);
++      onChange?.(values);
++      for (const listener of listeners.get(key) ?? []) listener();
++    },
++    clear() {
++      const keys = [...values.keys()];
++      values.clear();
++      onChange?.(values);
++      for (const key of keys) for (const listener of listeners.get(key) ?? []) listener();
++    },
++  };
++}
++
++export function parseStoredReplyDrafts(raw: string | null): Map<string, string> {
++  if (!raw) return new Map();
++  try {
++    const entries: unknown = JSON.parse(raw);
++    if (!Array.isArray(entries)) return new Map();
++    return new Map(
++      entries.filter(
++        (entry): entry is [string, string] =>
++          Array.isArray(entry) &&
++          entry.length === 2 &&
++          typeof entry[0] === "string" &&
++          typeof entry[1] === "string",
++      ),
++    );
++  } catch {
++    return new Map();
++  }
++}
++
++function readStoredDrafts() {
++  try {
++    return parseStoredReplyDrafts(sessionStorage.getItem(DRAFTS_STORAGE_KEY));
++  } catch {
++    return new Map<string, string>();
++  }
++}
++
++function storeDrafts(drafts: ReadonlyMap<string, string>) {
++  try {
++    if (drafts.size === 0) sessionStorage.removeItem(DRAFTS_STORAGE_KEY);
++    else {
++      sessionStorage.setItem(
++        DRAFTS_STORAGE_KEY,
++        JSON.stringify([...drafts].slice(-MAX_STORED_DRAFTS)),
++      );
++    }
++  } catch {
++    // Storage can be full or blocked; the in-memory draft still survives navigation.
++  }
++}
++
++// Both outlive the Board: leaving it must not erase a draft or unlock an in-flight request.
++export const boardReplyDrafts = createKeyedState("", readStoredDrafts(), storeDrafts);
++export const boardResponseStates = createKeyedState<BoardResponseState>("idle");
++
++export function resetBoardReplyStateForTests(): void {
++  boardReplyDrafts.clear();
++  boardResponseStates.clear();
++}

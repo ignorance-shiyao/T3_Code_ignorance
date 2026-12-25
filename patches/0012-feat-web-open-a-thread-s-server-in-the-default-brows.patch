@@ -1,0 +1,479 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ignorance-shiyao <52310567+ignorance-shiyao@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:07:23 +0800
+Subject: [PATCH] feat(web): open a thread's server in the default browser with
+ one click
+
+Server rows opened the default browser only on a modified click, which is easy to
+miss. Each row now has a button for it that uses the same path, including port
+forwarding for remote environments.
+---
+ .../chat/ThreadServersPanel.browser.test.tsx  | 12 +++
+ .../components/chat/ThreadServersPanel.tsx    | 97 ++++++++++++-------
+ apps/web/src/i18n/translations/de.json        |  8 ++
+ apps/web/src/i18n/translations/en.json        |  8 ++
+ apps/web/src/i18n/translations/es.json        |  8 ++
+ apps/web/src/i18n/translations/fr.json        |  8 ++
+ apps/web/src/i18n/translations/ja.json        |  8 ++
+ apps/web/src/i18n/translations/ko.json        |  8 ++
+ apps/web/src/i18n/translations/pl.json        |  8 ++
+ apps/web/src/i18n/translations/pt-BR.json     |  8 ++
+ apps/web/src/i18n/translations/ru.json        |  8 ++
+ apps/web/src/i18n/translations/sv.json        |  8 ++
+ apps/web/src/i18n/translations/zh.json        |  7 ++
+ 13 files changed, 162 insertions(+), 34 deletions(-)
+
+diff --git a/apps/web/src/components/chat/ThreadServersPanel.browser.test.tsx b/apps/web/src/components/chat/ThreadServersPanel.browser.test.tsx
+index a755482738..4b6b789f19 100644
+--- a/apps/web/src/components/chat/ThreadServersPanel.browser.test.tsx
++++ b/apps/web/src/components/chat/ThreadServersPanel.browser.test.tsx
+@@ -135,6 +135,18 @@ it("opens a remote server in the system browser through the forward a modified c
+   );
+ });
+ 
++it("opens a remote server in the system browser from the row's button", async () => {
++  setup();
++  await using _screen = await render(panel("button"));
++  await page.getByText("localhost:3001", { exact: true }).hover();
++  await page
++    .getByRole("button", { name: "Open localhost:3001 in your default browser", exact: true })
++    .click();
++  await vi.waitFor(() =>
++    expect(mocks.shell.openExternal.mock.calls).toEqual([["http://localhost:45000/"]]),
++  );
++});
++
+ it("skips re-renders on unrelated environment config updates when servers are listed", async () => {
+   setup();
+ 
+diff --git a/apps/web/src/components/chat/ThreadServersPanel.tsx b/apps/web/src/components/chat/ThreadServersPanel.tsx
+index 03923f7d27..bc04f4cd2e 100644
+--- a/apps/web/src/components/chat/ThreadServersPanel.tsx
++++ b/apps/web/src/components/chat/ThreadServersPanel.tsx
+@@ -15,7 +15,14 @@ import {
+ import { isLoopbackHost } from "@t3tools/shared/preview";
+ import { useMessages, T, useGT, Var } from "gt-react";
+ 
+-import { CableIcon, GlobeIcon, SquareIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
++import {
++  CableIcon,
++  ExternalLinkIcon,
++  GlobeIcon,
++  SquareIcon,
++  ChevronDownIcon,
++  ChevronUpIcon,
++} from "lucide-react";
+ import { memo, type MouseEvent, useState } from "react";
+ 
+ import {
+@@ -116,42 +123,46 @@ function ThreadServersList(props: ThreadServersPanelProps) {
+     );
+   };
+ 
++  const openInSystemBrowser = async (server: DiscoveredLocalServer) => {
++    // This machine's browser reaches another environment's loopback only through a forward.
++    // Starting a forward runs the probe; only a confirmed local environment opens directly.
++    const forwarding = forwardable && locality !== "local";
++    const url = forwarding
++      ? await forwardPort(props.environmentId, server.port, m).then(
++          (forward) => forwardedUrl(forward, server.url),
++          (error: unknown) => {
++            reportFailure(gt`Could not forward port ${{ port: server.port }}`, error);
++            return null;
++          },
++        )
++      : resolveExternalServerUrl(props.environmentId, server.url);
++    if (url === null) return;
++    // Without a forward, a remote environment's localhost would open this machine's instead.
++    if (
++      !forwarding &&
++      locality !== "local" &&
++      tunnelsEnvironmentLoopback(readEnvironment(props.environmentId)?.entry.target) &&
++      isLoopbackHost(new URL(url).hostname)
++    ) {
++      reportFailure(
++        gt`Unable to open in browser`,
++        new Error(
++          gt`localhost:${{ port: server.port }} runs on another machine, and port forwarding isn't available for it right now.`,
++        ),
++      );
++      return;
++    }
++    await readLocalApi()
++      ?.shell.openExternal(url)
++      .catch((error: unknown) => reportFailure(gt`Unable to open in browser`, error));
++  };
++
+   const open = async (server: DiscoveredLocalServer, event: MouseEvent<HTMLElement>) => {
+     if (event.button > 1) return;
+     // Like links: modified and middle clicks go to the system browser.
+     if (event.metaKey || event.ctrlKey || event.button === 1) {
+       event.preventDefault();
+-      // This machine's browser reaches another environment's loopback only through a forward.
+-      // Starting a forward runs the probe; only a confirmed local environment opens directly.
+-      const forwarding = forwardable && locality !== "local";
+-      const url = forwarding
+-        ? await forwardPort(props.environmentId, server.port, m).then(
+-            (forward) => forwardedUrl(forward, server.url),
+-            (error: unknown) => {
+-              reportFailure(gt`Could not forward port ${{ port: server.port }}`, error);
+-              return null;
+-            },
+-          )
+-        : resolveExternalServerUrl(props.environmentId, server.url);
+-      if (url === null) return;
+-      // Without a forward, a remote environment's localhost would open this machine's instead.
+-      if (
+-        !forwarding &&
+-        locality !== "local" &&
+-        tunnelsEnvironmentLoopback(readEnvironment(props.environmentId)?.entry.target) &&
+-        isLoopbackHost(new URL(url).hostname)
+-      ) {
+-        reportFailure(
+-          gt`Unable to open in browser`,
+-          new Error(
+-            gt`localhost:${{ port: server.port }} runs on another machine, and port forwarding isn't available for it right now.`,
+-          ),
+-        );
+-        return;
+-      }
+-      await readLocalApi()
+-        ?.shell.openExternal(url)
+-        .catch((error: unknown) => reportFailure(gt`Unable to open in browser`, error));
++      await openInSystemBrowser(server);
+       return;
+     }
+     const result = await openDiscoveredPort({ threadRef, port: server, openPreview });
+@@ -196,7 +207,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
+           const key = serverKey(server);
+           const stoppable = canStop && supportsStop && server.pid !== null;
+           const forward = findPortForward(forwards, props.environmentId, server.port);
+-          const actionCount = Number(stoppable) + Number(canForward);
++          const actionCount = Number(canOpen) + Number(stoppable) + Number(canForward);
+           return (
+             <li
+               key={key}
+@@ -219,12 +230,13 @@ function ThreadServersList(props: ThreadServersPanelProps) {
+                   }
+                 >
+                   <GlobeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+-                  {/* The end padding keeps text clear of the stop button. */}
++                  {/* The end padding keeps text clear of the row's buttons. */}
+                   <span
+                     className={cn(
+                       "flex min-w-0 flex-1 flex-col gap-0.5",
+                       actionCount === 1 && "pe-6",
+                       actionCount === 2 && "pe-12",
++                      actionCount === 3 && "pe-18",
+                     )}
+                   >
+                     <span className="truncate text-sm font-medium leading-4 text-foreground/85">
+@@ -263,6 +275,23 @@ function ThreadServersList(props: ThreadServersPanelProps) {
+                       "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
+                   )}
+                 >
++                  {canOpen ? (
++                    <SharedTooltipTrigger
++                      render={
++                        <ThreadDetailsControl
++                          size="icon-xs"
++                          variant="ghost"
++                          part="icon"
++                          aria-label={gt`Open localhost:${{ port: server.port }} in your default browser`}
++                          onClick={() => void openInSystemBrowser(server)}
++                        />
++                      }
++                      label={<T>Open in your default browser</T>}
++                      side="left"
++                    >
++                      <ExternalLinkIcon aria-hidden className="size-3.5" />
++                    </SharedTooltipTrigger>
++                  ) : null}
+                   {canForward ? (
+                     <SharedTooltipTrigger
+                       render={
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index cf1671c67f..d69c74e103 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -19596,6 +19596,13 @@
+   ],
+   "7e061a21f32d4640": "Agent",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "localhost:",
++    [
++      "port"
++    ],
++    " im Standardbrowser öffnen"
++  ],
+   "934e34d29c3f289b": [
+     "Weiterleitung von localhost:",
+     [
+@@ -19625,6 +19632,7 @@
+     },
+     " für deinen Browser."
+   ],
++  "9943b2d944e019e8": "Im Standardbrowser öffnen",
+   "b24eb03e35d6ddef": [
+     "An localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 3e7e01bf2b..3e345bb218 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -19571,6 +19571,13 @@
+   ],
+   "7e061a21f32d4640": "Agent",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "Open localhost:",
++    [
++      "port"
++    ],
++    " in your default browser"
++  ],
+   "934e34d29c3f289b": [
+     "Stop forwarding localhost:",
+     [
+@@ -19598,6 +19605,7 @@
+     },
+     " for your browser."
+   ],
++  "9943b2d944e019e8": "Open in your default browser",
+   "b24eb03e35d6ddef": [
+     "Forwarded to localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 11ddd3e913..035e1786ba 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -19588,6 +19588,13 @@
+   ],
+   "7e061a21f32d4640": "Agente",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "Abrir localhost:",
++    [
++      "port"
++    ],
++    " en tu navegador predeterminado"
++  ],
+   "934e34d29c3f289b": [
+     "Dejar de reenviar localhost:",
+     [
+@@ -19615,6 +19622,7 @@
+     },
+     " para tu navegador."
+   ],
++  "9943b2d944e019e8": "Abrir en tu navegador predeterminado",
+   "b24eb03e35d6ddef": [
+     "Reenviado a localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index 669daa42ea..19ebebd46d 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -19418,6 +19418,13 @@
+   ],
+   "7e061a21f32d4640": "Agent",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "Ouvrir localhost:",
++    [
++      "port"
++    ],
++    " dans votre navigateur par défaut"
++  ],
+   "934e34d29c3f289b": [
+     "Arrêter de rediriger localhost:",
+     [
+@@ -19445,6 +19452,7 @@
+     },
+     " pour votre navigateur."
+   ],
++  "9943b2d944e019e8": "Ouvrir dans votre navigateur par défaut",
+   "b24eb03e35d6ddef": [
+     "Redirigé vers localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index f4efec0437..aa66dc96b3 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -17073,6 +17073,13 @@
+   ],
+   "7e061a21f32d4640": "エージェント",
+   "96dbbbeda9fe9308": "ターミナル",
++  "9dcf24d68233b261": [
++    "localhost:",
++    [
++      "port"
++    ],
++    " を既定のブラウザで開く"
++  ],
+   "934e34d29c3f289b": [
+     "localhost:",
+     [
+@@ -17102,6 +17109,7 @@
+     },
+     " で自分のブラウザーで開きます。"
+   ],
++  "9943b2d944e019e8": "既定のブラウザで開く",
+   "b24eb03e35d6ddef": [
+     "このマシンの localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 501b0fbbf5..0a807faeb9 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -17125,6 +17125,13 @@
+   ],
+   "7e061a21f32d4640": "에이전트",
+   "96dbbbeda9fe9308": "터미널",
++  "9dcf24d68233b261": [
++    "기본 브라우저에서 localhost:",
++    [
++      "port"
++    ],
++    " 열기"
++  ],
+   "934e34d29c3f289b": [
+     "localhost:",
+     [
+@@ -17154,6 +17161,7 @@
+     },
+     "하면 내 브라우저에서 엽니다."
+   ],
++  "9943b2d944e019e8": "기본 브라우저에서 열기",
+   "b24eb03e35d6ddef": [
+     "이 컴퓨터의 localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index b898f171e9..2f8c55db0e 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -24481,6 +24481,13 @@
+   ],
+   "7e061a21f32d4640": "Agent",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "Otwórz localhost:",
++    [
++      "port"
++    ],
++    " w domyślnej przeglądarce"
++  ],
+   "934e34d29c3f289b": [
+     "Zatrzymaj przekierowanie localhost:",
+     [
+@@ -24508,6 +24515,7 @@
+     },
+     " dla Twojej przeglądarki."
+   ],
++  "9943b2d944e019e8": "Otwórz w domyślnej przeglądarce",
+   "b24eb03e35d6ddef": [
+     "Przekierowano na localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index 7e2d04811b..e8f18b5b8e 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -19551,6 +19551,13 @@
+   ],
+   "7e061a21f32d4640": "Agente",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "Abrir localhost:",
++    [
++      "port"
++    ],
++    " no seu navegador padrão"
++  ],
+   "934e34d29c3f289b": [
+     "Parar de encaminhar localhost:",
+     [
+@@ -19578,6 +19585,7 @@
+     },
+     " para o seu navegador."
+   ],
++  "9943b2d944e019e8": "Abrir no seu navegador padrão",
+   "b24eb03e35d6ddef": [
+     "Encaminhada para localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index 0fcc1b2509..8a36a81e5f 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -24609,6 +24609,13 @@
+   ],
+   "7e061a21f32d4640": "Агент",
+   "96dbbbeda9fe9308": "Терминал",
++  "9dcf24d68233b261": [
++    "Открыть localhost:",
++    [
++      "port"
++    ],
++    " в браузере по умолчанию"
++  ],
+   "934e34d29c3f289b": [
+     "Остановить перенаправление localhost:",
+     [
+@@ -24636,6 +24643,7 @@
+     },
+     " — в вашем браузере."
+   ],
++  "9943b2d944e019e8": "Открыть в браузере по умолчанию",
+   "b24eb03e35d6ddef": [
+     "Перенаправлен на localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 38f08ae2ae..6ffd607e29 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -19547,6 +19547,13 @@
+   ],
+   "7e061a21f32d4640": "Agent",
+   "96dbbbeda9fe9308": "Terminal",
++  "9dcf24d68233b261": [
++    "Öppna localhost:",
++    [
++      "port"
++    ],
++    " i din standardwebbläsare"
++  ],
+   "934e34d29c3f289b": [
+     "Sluta vidarebefordra localhost:",
+     [
+@@ -19574,6 +19581,7 @@
+     },
+     " för din webbläsare."
+   ],
++  "9943b2d944e019e8": "Öppna i din standardwebbläsare",
+   "b24eb03e35d6ddef": [
+     "Vidarebefordrad till localhost:",
+     {
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 27c7b90270..0f8529f6bb 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -17210,6 +17210,12 @@
+   ],
+   "7e061a21f32d4640": "智能体",
+   "96dbbbeda9fe9308": "终端",
++  "9dcf24d68233b261": [
++    "在默认浏览器中打开 localhost:",
++    [
++      "port"
++    ]
++  ],
+   "934e34d29c3f289b": [
+     "停止转发 localhost:",
+     [
+@@ -17237,6 +17243,7 @@
+     },
+     " 以在你的浏览器中打开。"
+   ],
++  "9943b2d944e019e8": "在默认浏览器中打开",
+   "b24eb03e35d6ddef": [
+     "已转发到本机的 localhost:",
+     {
